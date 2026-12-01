@@ -361,6 +361,16 @@ export async function obtenerDisponibilidadRango(
 
 export type EtiquetaCliente = 'vip' | 'frecuente' | 'nueva' | 'atencion'
 
+export function calcularEtiquetaAutomatica(
+    completados: number,
+    ausencias: number
+): EtiquetaCliente {
+    if (ausencias >= 2) return 'atencion'
+    if (completados >= 5) return 'vip'
+    if (completados >= 2) return 'frecuente'
+    return 'nueva'
+}
+
 export interface FichaCRMManual {
     key: string
     nombre: string
@@ -368,7 +378,7 @@ export interface FichaCRMManual {
     email?: string
     fecha_nacimiento?: string
     notas_tecnicas?: string
-    etiqueta?: EtiquetaCliente
+    etiqueta?: EtiquetaCliente | 'auto'
     dias_recordatorio_service?: number
     oculto?: boolean
 }
@@ -393,6 +403,7 @@ export interface ResumenCliente {
     fecha_nacimiento?: string
     notas_tecnicas?: string
     etiqueta?: EtiquetaCliente
+    etiquetaManual?: boolean
     dias_recordatorio_service: number
     totalTurnos: number
     completados: number
@@ -545,7 +556,7 @@ export function construirFichasClientes(
             precioFinal
         })
 
-        if (efectivo === 'completado' || efectivo === 'confirmado') {
+        if (efectivo === 'completado' || (efectivo === 'confirmado' && r.fecha <= hoyArg)) {
             prev.completados += 1
             prev.totalInvertido += precioFinal
         }
@@ -600,13 +611,18 @@ export function construirFichasClientes(
             if (crm.notas_tecnicas !== undefined) {
                 existente.notas_tecnicas = crm.notas_tecnicas || undefined
             }
-            if (crm.etiqueta !== undefined) {
+            if (crm.etiqueta && crm.etiqueta !== 'auto') {
                 existente.etiqueta = crm.etiqueta
+                existente.etiquetaManual = true
+            } else if (crm.etiqueta === 'auto') {
+                existente.etiqueta = undefined
+                existente.etiquetaManual = false
             }
             if (crm.dias_recordatorio_service !== undefined && crm.dias_recordatorio_service >= 5) {
                 existente.dias_recordatorio_service = crm.dias_recordatorio_service
             }
         } else {
+            const esManual = !!crm.etiqueta && crm.etiqueta !== 'auto'
             map.set(crmKey, {
                 key: crmKey,
                 celularNorm: normalizarCelular(crm.celular),
@@ -615,7 +631,8 @@ export function construirFichasClientes(
                 email: crm.email || undefined,
                 fecha_nacimiento: crm.fecha_nacimiento || undefined,
                 notas_tecnicas: crm.notas_tecnicas || undefined,
-                etiqueta: crm.etiqueta || 'nueva',
+                etiqueta: esManual ? (crm.etiqueta as EtiquetaCliente) : 'nueva',
+                etiquetaManual: esManual,
                 dias_recordatorio_service: crm.dias_recordatorio_service || 18,
                 totalTurnos: 0,
                 completados: 0,
@@ -660,10 +677,8 @@ export function construirFichasClientes(
             !item.proximoTurno
 
         if (!item.etiqueta) {
-            if (item.ausencias >= 2) item.etiqueta = 'atencion'
-            else if (item.completados >= 5) item.etiqueta = 'vip'
-            else if (item.completados >= 2) item.etiqueta = 'frecuente'
-            else item.etiqueta = 'nueva'
+            item.etiquetaManual = false
+            item.etiqueta = calcularEtiquetaAutomatica(item.completados, item.ausencias)
         }
     }
 

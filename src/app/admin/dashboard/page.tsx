@@ -2,7 +2,11 @@ import { redirect } from 'next/navigation'
 import { createServiceClient } from '@/lib/supabase/service'
 import { requireAdminUser } from '@/lib/auth-admin'
 import AgendaCalendar from '@/components/AgendaCalendar'
-import { getConfigCompleta, autoConfirmarPendientesVencidos } from '@/lib/reservas-server'
+import {
+    getConfigCompleta,
+    autoConfirmarPendientesVencidos,
+    obtenerFichasCRM
+} from '@/lib/reservas-server'
 import { formatearDuracionLegible, resumirDiasYHorarios } from '@/lib/utils'
 
 export const dynamic = 'force-dynamic'
@@ -19,11 +23,14 @@ export default async function AdminAgendaPage() {
     // Ejecutar auto-confirmación de turnos pendientes que hayan superado la ventana máxima (10 min)
     await autoConfirmarPendientesVencidos(configData.minutos_autoconfirmacion)
 
-    const reservasRes = await supabase
-        .from('reservas')
-        .select('*')
-        .order('fecha', { ascending: true })
-        .order('horario', { ascending: true })
+    const [reservasRes, fichasCRM] = await Promise.all([
+        supabase
+            .from('reservas')
+            .select('*')
+            .order('fecha', { ascending: true })
+            .order('horario', { ascending: true }),
+        obtenerFichasCRM()
+    ])
 
     if (reservasRes.error) {
         console.error('Error fetching reservas:', reservasRes.error)
@@ -53,6 +60,7 @@ export default async function AdminAgendaPage() {
                 <AgendaCalendar
                     initialReservas={reservasRes.data || []}
                     config={configData}
+                    fichasCRM={fichasCRM}
                 />
             </div>
         </div>

@@ -84,7 +84,12 @@ interface RecordatoriosMananaPanelProps {
     config: any
     historialPorCliente: Map<
         string,
-        { totalTurnos: number; completados: number; ausencias: number }
+        {
+            totalTurnos: number
+            completados: number
+            ausencias: number
+            etiqueta?: 'vip' | 'frecuente' | 'nueva' | 'atencion'
+        }
     >
     onOpenTurno: (reserva: Reserva) => void
     onIrAGrillaFecha: (fechaStr: string) => void
@@ -623,6 +628,28 @@ export default function RecordatoriosMananaPanel({
                                                 >
                                                     {estadoCfg.label}
                                                 </span>
+
+                                                {hist?.etiqueta && (
+                                                    <span
+                                                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                                                            hist.etiqueta === 'vip'
+                                                                ? 'bg-amber-100 text-amber-800 border-amber-300'
+                                                                : hist.etiqueta === 'frecuente'
+                                                                  ? 'bg-pink-100 text-pink-800 border-pink-300'
+                                                                  : hist.etiqueta === 'atencion'
+                                                                    ? 'bg-red-100 text-red-700 border-red-200'
+                                                                    : 'bg-sky-100 text-sky-800 border-sky-200'
+                                                        }`}
+                                                    >
+                                                        {hist.etiqueta === 'vip'
+                                                            ? '👑 VIP'
+                                                            : hist.etiqueta === 'frecuente'
+                                                              ? '💖 Frecuente'
+                                                              : hist.etiqueta === 'atencion'
+                                                                ? '⚠️ Ausencias'
+                                                                : '🆕 Nueva'}
+                                                    </span>
+                                                )}
 
                                                 {meta.ocupaBloqueSiguiente && (
                                                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-orange-100 text-orange-800 border border-orange-300">

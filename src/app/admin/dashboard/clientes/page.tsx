@@ -59,6 +59,7 @@ export default async function AdminClientesPage() {
                 nombreNegocio={cfg.nombre_negocio}
                 horariosBase={horariosBase}
                 servicios={serviciosRes.data || []}
+                config={cfg}
             />
         </div>
     )

@@ -8,6 +8,7 @@ import {
     guardarKvConfig,
     EtiquetaCliente
 } from '@/lib/reservas-server'
+import { notificarCambioServidor } from '@/lib/realtime-server'
 import { normalizarCelular } from '@/lib/utils'
 
 export async function guardarFichaClienteAction(input: {
@@ -17,7 +18,7 @@ export async function guardarFichaClienteAction(input: {
     email?: string
     fecha_nacimiento?: string
     notas_tecnicas?: string
-    etiqueta?: EtiquetaCliente
+    etiqueta?: EtiquetaCliente | 'auto'
     reservaIds?: number[]
 }) {
     const { authorized } = await requireAdminUser()
@@ -32,7 +33,7 @@ export async function guardarFichaClienteAction(input: {
     const email = (input.email || '').trim()
     const fechaNac = (input.fecha_nacimiento || '').trim()
     const notas = (input.notas_tecnicas || '').trim()
-    const etiqueta = input.etiqueta || 'frecuente'
+    const etiqueta = input.etiqueta || 'auto'
 
     const fichas = await obtenerFichasCRM()
     const celNorm = normalizarCelular(celular)
@@ -40,7 +41,9 @@ export async function guardarFichaClienteAction(input: {
         input.keyOriginal ||
         (celNorm ? celNorm : `nombre:${nombre.toLowerCase()}`)
 
+    const prev = fichas[finalKey]
     fichas[finalKey] = {
+        ...(prev || {}),
         key: finalKey,
         nombre,
         celular,
@@ -69,6 +72,41 @@ export async function guardarFichaClienteAction(input: {
             .in('id', input.reservaIds)
     }
 
+    notificarCambioServidor('all', { clienteKey: finalKey }).catch(() => {})
+    revalidatePath('/admin/dashboard/clientes')
+    revalidatePath('/admin/dashboard')
+    return { success: true }
+}
+
+export async function cambiarEtiquetaClienteAction(input: {
+    key: string
+    nombre: string
+    celular: string
+    etiqueta: EtiquetaCliente | 'auto'
+}) {
+    const { authorized } = await requireAdminUser()
+    if (!authorized) return { error: 'No autorizado' }
+
+    const fichas = await obtenerFichasCRM()
+    const prev = fichas[input.key]
+    fichas[input.key] = {
+        ...(prev || {
+            key: input.key,
+            nombre: input.nombre,
+            celular: input.celular
+        }),
+        key: input.key,
+        nombre: prev?.nombre || input.nombre,
+        celular: prev?.celular ?? input.celular,
+        etiqueta: input.etiqueta,
+        oculto: false
+    }
+
+    await guardarKvConfig([
+        { clave: 'clientes_crm', valor: JSON.stringify(fichas) }
+    ])
+
+    notificarCambioServidor('all', { clienteKey: input.key }).catch(() => {})
     revalidatePath('/admin/dashboard/clientes')
     revalidatePath('/admin/dashboard')
     return { success: true }

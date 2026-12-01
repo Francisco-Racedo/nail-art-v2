@@ -65,6 +65,7 @@ interface TurnoModalProps {
         totalTurnos: number
         completados: number
         ausencias: number
+        etiqueta?: 'vip' | 'frecuente' | 'nueva' | 'atencion'
     }
     onUpdated?: (updatedReservaPartial?: Record<string, any>) => void
 }
@@ -825,6 +826,27 @@ export default function TurnoModal({
                                     ⭐ {historialCliente.completados} servicios realizados
                                     {historialCliente.ausencias > 0 &&
                                         ` • ⚠️ ${historialCliente.ausencias} ausencias`}
+                                </span>
+                            )}
+                            {historialCliente?.etiqueta && (
+                                <span
+                                    className={`px-2.5 py-1 rounded-full text-xs font-bold border ${
+                                        historialCliente.etiqueta === 'vip'
+                                            ? 'bg-amber-100 text-amber-800 border-amber-300'
+                                            : historialCliente.etiqueta === 'frecuente'
+                                              ? 'bg-pink-100 text-pink-800 border-pink-300'
+                                              : historialCliente.etiqueta === 'atencion'
+                                                ? 'bg-red-100 text-red-700 border-red-200'
+                                                : 'bg-sky-100 text-sky-800 border-sky-200'
+                                    }`}
+                                >
+                                    {historialCliente.etiqueta === 'vip'
+                                        ? '👑 Clienta VIP'
+                                        : historialCliente.etiqueta === 'frecuente'
+                                          ? '💖 Frecuente'
+                                          : historialCliente.etiqueta === 'atencion'
+                                            ? '⚠️ Revisar ausencias'
+                                            : '🆕 Nueva'}
                                 </span>
                             )}
                             {esCumple && (

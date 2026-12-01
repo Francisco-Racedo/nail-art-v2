@@ -77,10 +77,12 @@ const dayNamesLong = [
 
 export default function AgendaCalendar({
     initialReservas,
-    config
+    config,
+    fichasCRM = {}
 }: {
     initialReservas: Reserva[]
     config: any
+    fichasCRM?: Record<string, { etiqueta?: 'vip' | 'frecuente' | 'nueva' | 'atencion' | 'auto' }>
 }) {
     const router = useRouter()
     const [reservasList, setReservasList] = useState<Reserva[]>(initialReservas)
@@ -296,25 +298,52 @@ export default function AgendaCalendar({
         }
     }
 
-    // Mapa de historial por cliente (celular normalizado)
+    // Mapa de historial por cliente (celular normalizado) incluyendo etiqueta CRM manual o automática
     const historialPorCliente = useMemo(() => {
+        const hoyStr = getHoyUTC3()
         const map = new Map<
             string,
-            { totalTurnos: number; completados: number; ausencias: number }
+            {
+                totalTurnos: number
+                completados: number
+                ausencias: number
+                etiqueta?: 'vip' | 'frecuente' | 'nueva' | 'atencion'
+            }
         >()
         for (const r of reservasList) {
+            const norm = normalizarCelular(r.celular)
+            const nombreLimpio = (r.nombre || '').toLowerCase().trim()
             const key =
-                normalizarCelular(r.celular) ||
-                `nombre:${(r.nombre || '').toLowerCase().trim()}`
+                norm && norm !== '3813013850'
+                    ? norm
+                    : norm === '3813013850'
+                      ? `${norm}_${nombreLimpio}`
+                      : `nombre:${nombreLimpio}`
             const ef = getEstadoEfectivo(r)
             const cur = map.get(key) || { totalTurnos: 0, completados: 0, ausencias: 0 }
             cur.totalTurnos += 1
-            if (ef === 'confirmado' || ef === 'completado') cur.completados += 1
+            if (ef === 'completado' || (ef === 'confirmado' && r.fecha <= hoyStr)) {
+                cur.completados += 1
+            }
             if (ef === 'ausente') cur.ausencias += 1
             map.set(key, cur)
         }
+        for (const [k, cur] of map.entries()) {
+            const crmEt = fichasCRM?.[k]?.etiqueta
+            if (crmEt && crmEt !== 'auto') {
+                cur.etiqueta = crmEt
+            } else if (cur.ausencias >= 2) {
+                cur.etiqueta = 'atencion'
+            } else if (cur.completados >= 5) {
+                cur.etiqueta = 'vip'
+            } else if (cur.completados >= 2) {
+                cur.etiqueta = 'frecuente'
+            } else {
+                cur.etiqueta = 'nueva'
+            }
+        }
         return map
-    }, [reservasList])
+    }, [reservasList, fichasCRM])
 
     // Lista de turnos PENDIENTES futuros para confirmar con 1 toque
     const pendientesFuturos = useMemo(() => {

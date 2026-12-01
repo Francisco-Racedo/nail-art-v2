@@ -31,10 +31,20 @@ import {
 } from 'lucide-react'
 import GiftCardModal from '../GiftCardModal'
 import BottomSheetModal, { ConfirmBottomSheetModal } from '../ui/BottomSheetModal'
-import { celularParaWhatsapp, getHoyArgentina } from '@/lib/utils'
+import WhatsAppActionPrompt, { abrirWhatsAppSeguro } from '../ui/WhatsAppActionPrompt'
+import {
+    celularParaWhatsapp,
+    getHoyArgentina,
+    getHorariosDelDia,
+    esServicioPrincipal,
+    formatearOpcionServicio,
+    formatearDuracionLegible,
+    ConfigHorariosBase
+} from '@/lib/utils'
 import type { ResumenCliente, EtiquetaCliente } from '@/lib/reservas-server'
 import {
     guardarFichaClienteAction,
+    cambiarEtiquetaClienteAction,
     eliminarFichaClienteAction
 } from '@/app/admin/dashboard/clientes/actions'
 import { crearTurnoManualAdmin } from '@/app/admin/actions'
@@ -43,6 +53,8 @@ type FiltroClientes =
     | 'todas'
     | 'nuevas'
     | 'frecuentes'
+    | 'solo_vip'
+    | 'solo_frecuentes'
     | 'con_turno_futuro'
     | 'sin_turno_futuro'
     | 'service'
@@ -85,6 +97,8 @@ const ETIQUETAS_FILTRO: Record<FiltroClientes, string> = {
     todas: 'Todas',
     nuevas: 'Nuevas (1 servicio)',
     frecuentes: 'Frecuentes / VIP',
+    solo_vip: '👑 Solo VIP',
+    solo_frecuentes: '💖 Solo Frecuentes',
     con_turno_futuro: 'Con Turno Futuro',
     sin_turno_futuro: 'Sin Próximo Turno',
     service: 'Para Service (+18 d)',
@@ -94,6 +108,13 @@ const ETIQUETAS_FILTRO: Record<FiltroClientes, string> = {
     fidelidad_12: '12° Servicio / 10% OFF',
     con_ausencias: 'Con Ausencias',
     sin_celular: 'Sin Celular'
+}
+
+function calcularEtiquetaAutoLocal(completados: number, ausencias: number): EtiquetaCliente {
+    if (ausencias >= 2) return 'atencion'
+    if (completados >= 5) return 'vip'
+    if (completados >= 2) return 'frecuente'
+    return 'nueva'
 }
 
 const ETIQUETA_BADGE: Record<
@@ -135,19 +156,35 @@ export default function ClientesPanel({
     clientes,
     nombreNegocio,
     horariosBase,
-    servicios
+    servicios,
+    config
 }: {
     clientes: ResumenCliente[]
     nombreNegocio: string
     horariosBase: string[]
     servicios: { id: number; nombre: string; precio: number; categoria: string }[]
+    config?: ConfigHorariosBase & { intervalo_minutos?: number }
 }) {
     const router = useRouter()
+    const [listaClientes, setListaClientes] = useState<ResumenCliente[]>(clientes)
+    useEffect(() => {
+        setListaClientes(clientes)
+    }, [clientes])
+
     const [busqueda, setBusqueda] = useState('')
     const [filtro, setFiltro] = useState<FiltroClientes>('todas')
     const [orden, setOrden] = useState<OrdenClientes>('recientes')
     const [elementosPorPagina, setElementosPorPagina] = useState<number>(10)
     const [paginaActual, setPaginaActual] = useState<number>(1)
+    const [actualizandoEtiquetaKey, setActualizandoEtiquetaKey] = useState<string | null>(null)
+    const [wppPendienteCard, setWppPendienteCard] = useState<{
+        key: string
+        titulo: string
+        destinatario: string
+        url: string
+        texto: string
+        bloqueado: boolean
+    } | null>(null)
 
     // Resetear a página 1 cuando cambia filtro, búsqueda, orden o cantidad por página
     useEffect(() => {
@@ -168,7 +205,7 @@ export default function ClientesPanel({
     const [formFechaNac, setFormFechaNac] = useState('')
     const [formEmail, setFormEmail] = useState('')
     const [formNotas, setFormNotas] = useState('')
-    const [formEtiqueta, setFormEtiqueta] = useState<EtiquetaCliente>('frecuente')
+    const [formEtiqueta, setFormEtiqueta] = useState<EtiquetaCliente | 'auto'>('auto')
     const [guardandoFicha, setGuardandoFicha] = useState(false)
     const [confirmOcultarOpen, setConfirmOcultarOpen] = useState(false)
 
@@ -185,39 +222,42 @@ export default function ClientesPanel({
     // Métricas superiores de cartera ampliadas
     const kpis = useMemo(() => {
         return {
-            total: clientes.length,
-            nuevas: clientes.filter(c => c.completados === 1).length,
-            frecuentes: clientes.filter(
-                c => c.etiqueta === 'vip' || c.etiqueta === 'frecuente' || c.completados >= 2
+            total: listaClientes.length,
+            nuevas: listaClientes.filter(c => c.etiqueta === 'nueva' || c.completados <= 1).length,
+            frecuentes: listaClientes.filter(
+                c => c.etiqueta === 'vip' || c.etiqueta === 'frecuente'
             ).length,
-            conTurnoFuturo: clientes.filter(c => !!c.proximoTurno).length,
-            sinTurnoFuturo: clientes.filter(c => !c.proximoTurno).length,
-            paraService: clientes.filter(c => c.necesitaService).length,
-            inactivas: clientes.filter(
+            soloVip: listaClientes.filter(c => c.etiqueta === 'vip').length,
+            soloFrecuentes: listaClientes.filter(c => c.etiqueta === 'frecuente').length,
+            conTurnoFuturo: listaClientes.filter(c => !!c.proximoTurno).length,
+            sinTurnoFuturo: listaClientes.filter(c => !c.proximoTurno).length,
+            paraService: listaClientes.filter(c => c.necesitaService).length,
+            inactivas: listaClientes.filter(
                 c => (c.diasDesdeUltimoTurno ?? 0) >= 45 && !c.proximoTurno
             ).length,
-            cumpleHoy: clientes.filter(c => c.esCumpleHoy).length,
-            cumpleSemana: clientes.filter(c => c.esCumpleSemana).length,
-            cumpleMes: clientes.filter(c => c.esCumpleMes).length,
-            fidelidad12: clientes.filter(c => c.completados >= 11).length,
-            conAusencias: clientes.filter(c => c.ausencias > 0).length,
-            sinCelular: clientes.filter(c => !c.celularDisplay).length
+            cumpleHoy: listaClientes.filter(c => c.esCumpleHoy).length,
+            cumpleSemana: listaClientes.filter(c => c.esCumpleSemana).length,
+            cumpleMes: listaClientes.filter(c => c.esCumpleMes).length,
+            fidelidad12: listaClientes.filter(c => c.completados >= 11).length,
+            conAusencias: listaClientes.filter(c => c.ausencias > 0 || c.etiqueta === 'atencion').length,
+            sinCelular: listaClientes.filter(c => !c.celularDisplay).length
         }
-    }, [clientes])
+    }, [listaClientes])
 
     // Filtrado y Ordenamiento
     const filtradosYOrdenados = useMemo(() => {
         const q = busqueda.toLowerCase().trim()
-        const filtradas = clientes.filter(c => {
-            if (filtro === 'nuevas' && c.completados !== 1) return false
+        const filtradas = listaClientes.filter(c => {
+            if (filtro === 'nuevas' && c.etiqueta !== 'nueva' && c.completados !== 1) return false
             if (
                 filtro === 'frecuentes' &&
                 c.etiqueta !== 'vip' &&
-                c.etiqueta !== 'frecuente' &&
-                c.completados < 2
+                c.etiqueta !== 'frecuente'
             ) {
                 return false
             }
+            if (filtro === 'solo_vip' && c.etiqueta !== 'vip') return false
+            if (filtro === 'solo_frecuentes' && c.etiqueta !== 'frecuente') return false
             if (filtro === 'con_turno_futuro' && !c.proximoTurno) return false
             if (filtro === 'sin_turno_futuro' && !!c.proximoTurno) return false
             if (filtro === 'service' && !c.necesitaService) return false
@@ -230,7 +270,7 @@ export default function ClientesPanel({
             if (filtro === 'cumple_hoy' && !c.esCumpleHoy) return false
             if (filtro === 'cumple_mes' && !c.esCumpleMes) return false
             if (filtro === 'fidelidad_12' && c.completados < 11) return false
-            if (filtro === 'con_ausencias' && c.ausencias <= 0) return false
+            if (filtro === 'con_ausencias' && c.ausencias <= 0 && c.etiqueta !== 'atencion') return false
             if (filtro === 'sin_celular' && !!c.celularDisplay) return false
 
             if (!q) return true
@@ -258,7 +298,7 @@ export default function ClientesPanel({
             if (diasA !== diasB) return diasA - diasB
             return b.completados - a.completados
         })
-    }, [clientes, busqueda, filtro, orden])
+    }, [listaClientes, busqueda, filtro, orden])
 
     // Paginación
     const totalElementos = filtradosYOrdenados.length
@@ -287,7 +327,7 @@ export default function ClientesPanel({
         setFormFechaNac('')
         setFormEmail('')
         setFormNotas('')
-        setFormEtiqueta('nueva')
+        setFormEtiqueta('auto')
         setModalFichaOpen(true)
     }
 
@@ -299,8 +339,52 @@ export default function ClientesPanel({
         setFormFechaNac(c.fecha_nacimiento || '')
         setFormEmail(c.email || '')
         setFormNotas(c.notas_tecnicas || '')
-        setFormEtiqueta(c.etiqueta || 'frecuente')
+        setFormEtiqueta(c.etiquetaManual && c.etiqueta ? c.etiqueta : 'auto')
         setModalFichaOpen(true)
+    }
+
+    const handleCambiarEtiquetaRapida = async (
+        c: ResumenCliente,
+        nuevaSeleccion: EtiquetaCliente | 'auto'
+    ) => {
+        const esManual = nuevaSeleccion !== 'auto'
+        const etiquetaFinal = esManual
+            ? (nuevaSeleccion as EtiquetaCliente)
+            : calcularEtiquetaAutoLocal(c.completados, c.ausencias)
+
+        setActualizandoEtiquetaKey(c.key)
+        setListaClientes(prev =>
+            prev.map(item =>
+                item.key === c.key
+                    ? { ...item, etiqueta: etiquetaFinal, etiquetaManual: esManual }
+                    : item
+            )
+        )
+
+        try {
+            const res = await cambiarEtiquetaClienteAction({
+                key: c.key,
+                nombre: c.nombre,
+                celular: c.celularDisplay,
+                etiqueta: nuevaSeleccion
+            })
+            if (res.error) {
+                toast.error(res.error)
+                setListaClientes(clientes)
+            } else {
+                toast.success(
+                    esManual
+                        ? `Estado de ${c.nombre} actualizado a ${ETIQUETA_BADGE[etiquetaFinal].label}`
+                        : `Estado de ${c.nombre} puesto en Automático (${ETIQUETA_BADGE[etiquetaFinal].label})`
+                )
+                router.refresh()
+            }
+        } catch {
+            toast.error('No se pudo actualizar el estado de la clienta')
+            setListaClientes(clientes)
+        } finally {
+            setActualizandoEtiquetaKey(null)
+        }
     }
 
     const handleGuardarFicha = async (e: React.FormEvent) => {
@@ -389,17 +473,46 @@ export default function ClientesPanel({
         setGuardandoTurno(false)
     }
 
-    const linkSaludoCumple = (c: ResumenCliente) => {
+    const payloadSaludoCumple = (c: ResumenCliente) => {
         const num = celularParaWhatsapp(c.celularDisplay)
         const msg = `¡Hola *${c.nombre}*! 🎂✨\nDesde *${nombreNegocio}* queremos desearte un muy feliz cumpleaños y regalarte un beneficio especial en tu próximo turno con nosotras. ¡Escribinos cuando quieras coordinar tu día! 💅🎉`
-        return `https://wa.me/${num}?text=${encodeURIComponent(msg)}`
+        return {
+            url: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`,
+            texto: msg
+        }
     }
 
-    const linkRecordatorioService = (c: ResumenCliente) => {
+    const payloadRecordatorioService = (c: ResumenCliente) => {
         const num = celularParaWhatsapp(c.celularDisplay)
         const msg = `¡Hola *${c.nombre}*! 👋✨\nTe escribimos de *${nombreNegocio}*. Ya pasaron unos ${c.diasDesdeUltimoTurno || 20} días desde tu último servicio y queríamos consultarte si te gustaría agendar tu próximo turno de mantenimiento/service para mantener tus uñas impecables. 💅💖`
-        return `https://wa.me/${num}?text=${encodeURIComponent(msg)}`
+        return {
+            url: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`,
+            texto: msg
+        }
     }
+
+    const payloadWhatsappDirecto = (c: ResumenCliente) => {
+        const num = celularParaWhatsapp(c.celularDisplay)
+        const msg = `¡Hola *${c.nombre}*! 👋 Te escribimos de *${nombreNegocio}*. 💅`
+        return {
+            url: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`,
+            texto: msg
+        }
+    }
+
+    const serviciosPrincipales = useMemo(
+        () => servicios.filter(s => esServicioPrincipal(s)),
+        [servicios]
+    )
+
+    const disponibilidadTurnoDirecto = useMemo(() => {
+        if (!turnoFecha) return { cerrado: false, horarios: horariosBase }
+        if (config) {
+            const res = getHorariosDelDia(turnoFecha, config)
+            return { cerrado: res.cerrado, horarios: res.horarios, motivo: res.motivo }
+        }
+        return { cerrado: false, horarios: horariosBase }
+    }, [turnoFecha, config, horariosBase])
 
     return (
         <div className="w-full space-y-6">
@@ -641,7 +754,11 @@ export default function ClientesPanel({
                                 className="bg-stone-50 hover:bg-stone-100 border border-stone-200 text-stone-700 text-xs font-bold px-3.5 py-2 rounded-2xl focus:outline-none focus:border-rose-400 cursor-pointer transition appearance-none pr-8 shadow-2xs"
                             >
                                 <option value="">⚡ Más Filtros...</option>
-                                <option value="nuevas">🆕 Nuevas (1 servicio) ({kpis.nuevas})</option>
+                                <option value="solo_vip">👑 Solo VIP ({kpis.soloVip})</option>
+                                <option value="solo_frecuentes">
+                                    💖 Solo Frecuentes ({kpis.soloFrecuentes})
+                                </option>
+                                <option value="nuevas">🆕 Nuevas ({kpis.nuevas})</option>
                                 <option value="con_turno_futuro">
                                     📅 Con Turno Agendado ({kpis.conTurnoFuturo})
                                 </option>
@@ -864,12 +981,46 @@ export default function ClientesPanel({
                                                     <h3 className="font-extrabold text-base text-stone-900 truncate">
                                                         {c.nombre}
                                                     </h3>
-                                                    <div className="flex items-center gap-1.5">
-                                                        <span
-                                                            className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${badgeEtiqueta.cls}`}
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        <select
+                                                            aria-label={`Cambiar estado de ${c.nombre}`}
+                                                            disabled={actualizandoEtiquetaKey === c.key}
+                                                            value={
+                                                                c.etiquetaManual && c.etiqueta
+                                                                    ? c.etiqueta
+                                                                    : 'auto'
+                                                            }
+                                                            onChange={e =>
+                                                                handleCambiarEtiquetaRapida(
+                                                                    c,
+                                                                    e.target.value as
+                                                                        | EtiquetaCliente
+                                                                        | 'auto'
+                                                                )
+                                                            }
+                                                            title={
+                                                                c.etiquetaManual
+                                                                    ? 'Estado fijado manualmente (tocá para cambiar o volver a Automático)'
+                                                                    : 'Estado automático según servicios (tocá para fijar manualmente)'
+                                                            }
+                                                            className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border cursor-pointer focus:outline-none focus:ring-2 focus:ring-rose-300 transition ${badgeEtiqueta.cls}`}
                                                         >
-                                                            {badgeEtiqueta.label}
-                                                        </span>
+                                                            <option value="auto" className="bg-white text-stone-800">
+                                                                ✨ Auto ({ETIQUETA_BADGE[calcularEtiquetaAutoLocal(c.completados, c.ausencias)].label})
+                                                            </option>
+                                                            <option value="vip" className="bg-white text-amber-800">
+                                                                👑 Clienta VIP (Manual)
+                                                            </option>
+                                                            <option value="frecuente" className="bg-white text-pink-800">
+                                                                💖 Frecuente (Manual)
+                                                            </option>
+                                                            <option value="nueva" className="bg-white text-sky-800">
+                                                                🆕 Nueva (Manual)
+                                                            </option>
+                                                            <option value="atencion" className="bg-white text-red-700">
+                                                                ⚠️ Revisar ausencias (Manual)
+                                                            </option>
+                                                        </select>
                                                         {c.esCumpleHoy ? (
                                                             <span className="bg-gradient-to-r from-rose-500 to-amber-500 text-white text-[10px] font-black px-2.5 py-0.5 rounded-full shadow-2xs animate-pulse">
                                                                 🎂 ¡Cumple HOY!
@@ -1042,37 +1193,65 @@ export default function ClientesPanel({
                                         <div className="flex items-center gap-2 flex-1">
                                             {/* Acción Primaria Inteligente */}
                                             {c.esCumpleHoy && c.celularDisplay ? (
-                                                <a
-                                                    href={linkSaludoCumple(c)}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="flex-1 bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white text-xs font-bold py-2.5 px-3 rounded-2xl flex items-center justify-center gap-1.5 shadow-2xs transition"
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const p = payloadSaludoCumple(c)
+                                                        const { bloqueado } = abrirWhatsAppSeguro(p.url)
+                                                        setWppPendienteCard({
+                                                            key: c.key,
+                                                            titulo: 'Saludo de Cumpleaños',
+                                                            destinatario: c.nombre,
+                                                            url: p.url,
+                                                            texto: p.texto,
+                                                            bloqueado
+                                                        })
+                                                    }}
+                                                    className="flex-1 bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white text-xs font-bold py-2.5 px-3 rounded-2xl flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
                                                 >
                                                     <Cake className="w-3.5 h-3.5" />
                                                     <span>Saludar Hoy</span>
-                                                </a>
+                                                </button>
                                             ) : c.necesitaService && c.celularDisplay ? (
-                                                <a
-                                                    href={linkRecordatorioService(c)}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold py-2.5 px-3 rounded-2xl flex items-center justify-center gap-1.5 shadow-2xs transition"
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const p = payloadRecordatorioService(c)
+                                                        const { bloqueado } = abrirWhatsAppSeguro(p.url)
+                                                        setWppPendienteCard({
+                                                            key: c.key,
+                                                            titulo: 'Recordar Service',
+                                                            destinatario: c.nombre,
+                                                            url: p.url,
+                                                            texto: p.texto,
+                                                            bloqueado
+                                                        })
+                                                    }}
+                                                    className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold py-2.5 px-3 rounded-2xl flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
                                                 >
                                                     <BellRing className="w-3.5 h-3.5" />
                                                     <span>Recordar Service</span>
-                                                </a>
+                                                </button>
                                             ) : c.celularDisplay ? (
-                                                <a
-                                                    href={`https://wa.me/${celularParaWhatsapp(
-                                                        c.celularDisplay
-                                                    )}`}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-2.5 px-3 rounded-2xl flex items-center justify-center gap-1.5 shadow-2xs transition"
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const p = payloadWhatsappDirecto(c)
+                                                        const { bloqueado } = abrirWhatsAppSeguro(p.url)
+                                                        setWppPendienteCard({
+                                                            key: c.key,
+                                                            titulo: 'Mensaje por WhatsApp',
+                                                            destinatario: c.nombre,
+                                                            url: p.url,
+                                                            texto: p.texto,
+                                                            bloqueado
+                                                        })
+                                                    }}
+                                                    className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-2.5 px-3 rounded-2xl flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
                                                 >
                                                     <Send className="w-3.5 h-3.5" />
                                                     <span>WhatsApp</span>
-                                                </a>
+                                                </button>
                                             ) : (
                                                 <button
                                                     type="button"
@@ -1090,14 +1269,15 @@ export default function ClientesPanel({
                                                 onClick={() => {
                                                     setClienteAgendar(c)
                                                     setTurnoServicio(
-                                                        servicios[0]
-                                                            ? `${servicios[0].nombre} ($${Number(
-                                                                  servicios[0].precio
-                                                              ).toLocaleString('es-AR')})`
+                                                        serviciosPrincipales[0]
+                                                            ? formatearOpcionServicio(
+                                                                  serviciosPrincipales[0].nombre,
+                                                                  serviciosPrincipales[0].precio
+                                                              )
                                                             : ''
                                                     )
                                                 }}
-                                                className="bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold py-2.5 px-3 rounded-2xl flex items-center justify-center gap-1.5 shadow-2xs transition"
+                                                className="bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold py-2.5 px-3 rounded-2xl flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
                                             >
                                                 <CalendarPlus className="w-3.5 h-3.5" />
                                                 <span>Dar Turno</span>
@@ -1134,6 +1314,24 @@ export default function ClientesPanel({
                                             </button>
                                         </div>
                                     </div>
+
+                                    {wppPendienteCard?.key === c.key && (
+                                        <WhatsAppActionPrompt
+                                            isOpen={true}
+                                            titulo={wppPendienteCard.titulo}
+                                            destinatario={wppPendienteCard.destinatario}
+                                            wppUrl={wppPendienteCard.url}
+                                            mensajeTexto={wppPendienteCard.texto}
+                                            popupBloqueado={wppPendienteCard.bloqueado}
+                                            confirmLabel="✓ Ya lo envié"
+                                            cancelLabel="✕ Cerrar"
+                                            onConfirm={() => {
+                                                toast.success(`Mensaje a ${c.nombre} confirmado ✓`)
+                                                setWppPendienteCard(null)
+                                            }}
+                                            onCancel={() => setWppPendienteCard(null)}
+                                        />
+                                    )}
                                 </div>
                             )
                         })}
@@ -1402,14 +1600,15 @@ export default function ClientesPanel({
                         <select
                             value={formEtiqueta}
                             onChange={e =>
-                                setFormEtiqueta(e.target.value as EtiquetaCliente)
+                                setFormEtiqueta(e.target.value as EtiquetaCliente | 'auto')
                             }
                             className="w-full p-3 rounded-xl border border-stone-200 text-sm text-stone-900 bg-white"
                         >
-                            <option value="vip">👑 Clienta VIP</option>
-                            <option value="frecuente">💖 Clienta Frecuente</option>
-                            <option value="nueva">🆕 Clienta Nueva</option>
-                            <option value="atencion">⚠️ Revisar por ausencias</option>
+                            <option value="auto">✨ Automático (según servicios realizados)</option>
+                            <option value="vip">👑 Clienta VIP (Fijar manual)</option>
+                            <option value="frecuente">💖 Clienta Frecuente (Fijar manual)</option>
+                            <option value="nueva">🆕 Clienta Nueva (Fijar manual)</option>
+                            <option value="atencion">⚠️ Revisar por ausencias (Fijar manual)</option>
                         </select>
                     </div>
 
@@ -1509,15 +1708,23 @@ export default function ClientesPanel({
 
                     <div>
                         <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
-                            Bloque Horario (1h 30m)
+                            Bloque Horario ({formatearDuracionLegible(config?.intervalo_minutos || 90)})
                         </label>
+                        {disponibilidadTurnoDirecto.cerrado && (
+                            <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5 mb-2">
+                                ⚠️ Este día figura cerrado en la configuración ({disponibilidadTurnoDirecto.motivo || 'Sin atención'}). Podés elegir un horario habitual si es una excepción.
+                            </p>
+                        )}
                         <div className="grid grid-cols-3 gap-2">
-                            {horariosBase.map(h => (
+                            {(disponibilidadTurnoDirecto.horarios.length > 0
+                                ? disponibilidadTurnoDirecto.horarios
+                                : horariosBase
+                            ).map(h => (
                                 <button
                                     key={h}
                                     type="button"
                                     onClick={() => setTurnoHorario(h)}
-                                    className={`py-2.5 rounded-xl text-xs font-bold border transition ${
+                                    className={`py-2.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
                                         turnoHorario === h
                                             ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm'
                                             : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-emerald-50'
@@ -1539,14 +1746,14 @@ export default function ClientesPanel({
                             onChange={e => setTurnoServicio(e.target.value)}
                             className="w-full p-3 rounded-xl border border-stone-200 text-sm font-semibold text-stone-900 bg-white"
                         >
-                            {servicios.map(s => (
-                                <option
-                                    key={s.id}
-                                    value={`${s.nombre} ($${Number(s.precio).toLocaleString('es-AR')})`}
-                                >
-                                    {s.nombre} (${Number(s.precio).toLocaleString('es-AR')})
-                                </option>
-                            ))}
+                            {serviciosPrincipales.map(s => {
+                                const val = formatearOpcionServicio(s.nombre, s.precio)
+                                return (
+                                    <option key={s.id} value={val}>
+                                        {val}
+                                    </option>
+                                )
+                            })}
                         </select>
                     </div>
                 </form>

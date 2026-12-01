@@ -38,7 +38,8 @@ import {
     validarTransicionEstado
 } from './agendaTypes'
 import {
-    generarHorariosDisponibles,
+    getHorariosDelDia,
+    formatearDuracionLegible,
     celularParaWhatsapp,
     ADICIONALES_CATALOGO,
     esServicioPrincipal,
@@ -216,13 +217,7 @@ export default function TurnoModal({
                 if (Array.isArray(data.horariosBase) && data.horariosBase.length > 0) {
                     setHorariosDelDia(data.horariosBase)
                 } else {
-                    setHorariosDelDia(
-                        generarHorariosDisponibles(
-                            config?.hora_inicio || '10:00',
-                            config?.hora_fin || '22:00',
-                            config?.intervalo_minutos || 120
-                        )
-                    )
+                    setHorariosDelDia(getHorariosDelDia(nuevaFecha, config).horarios)
                 }
                 if (Array.isArray(data.ocupados)) {
                     setOcupadosDelDia(
@@ -675,11 +670,7 @@ export default function TurnoModal({
         const base =
             horariosDelDia.length > 0
                 ? horariosDelDia
-                : generarHorariosDisponibles(
-                      config?.hora_inicio || '10:00',
-                      config?.hora_fin || '22:00',
-                      config?.intervalo_minutos || 120
-                  )
+                : getHorariosDelDia(nuevaFecha, config).horarios
         // Si el turno actual tiene un horario que no está en base y estamos viendo su misma fecha, incluirlo ordenado
         const set = new Set<string>(base)
         if (nuevaFecha === modalData.fecha && modalData.hora) {
@@ -1262,7 +1253,7 @@ export default function TurnoModal({
                         <label className="flex items-center justify-between gap-3 bg-amber-50/70 border border-amber-200 rounded-2xl px-4 py-3 mb-4 cursor-pointer">
                             <div>
                                 <span className="text-xs font-bold text-stone-800 block">
-                                    ⏱️ Servicio largo: ocupar también el bloque siguiente (+1h 30m)
+                                    ⏱️ Servicio largo: ocupar también el bloque siguiente (+{formatearDuracionLegible(config?.intervalo_minutos || 90)})
                                 </span>
                                 <span className="text-[11px] text-stone-500">
                                     Activalo si el trabajo incluye retirado + diseño complejo (ej: 2 horas o más).

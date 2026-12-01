@@ -33,6 +33,10 @@ import {
 import {
     generarHorariosDisponibles,
     generarHorariosBaseParaFecha,
+    getHorariosDelDia,
+    mergeHorarioSemanal,
+    normalizarListaHorarios,
+    formatearDuracionLegible,
     HORARIOS_ESTANDAR_HABITUALES,
     HORARIOS_DOMINGO_DICIEMBRE,
     normalizarCelular,
@@ -250,6 +254,7 @@ export default function AgendaCalendar({
     // Panel de Configuración de Horarios del Día (Horario Especial / Reducido / Cerrado)
     const [showConfigHorarios, setShowConfigHorarios] = useState(false)
     const [horariosConfigSel, setHorariosConfigSel] = useState<string[]>([])
+    const [horarioCustomDia, setHorarioCustomDia] = useState('')
     const [motivoConfigDia, setMotivoConfigDia] = useState('')
     const [guardandoConfigDia, setGuardandoConfigDia] = useState(false)
 
@@ -428,22 +433,17 @@ export default function AgendaCalendar({
             }
             setMotivoConfigDia(jornadaEspecialDelDia.motivo || '')
         } else {
-            const isSun = selectedDate.getDay() === 0
-            const isSunDec = isSun && selectedDate.getMonth() === 11
-            if (isSunDec) {
-                setHorariosConfigSel([...HORARIOS_DOMINGO_DICIEMBRE])
-            } else if (isSun) {
-                setHorariosConfigSel([])
-            } else {
-                setHorariosConfigSel([...HORARIOS_ESTANDAR_HABITUALES])
-            }
+            const resDia = getHorariosDelDia(selectedDayStr, {
+                horario_semanal: config?.horario_semanal,
+                fechas_nocturno_habilitado: config?.fechas_nocturno_habilitado
+            })
+            setHorariosConfigSel(resDia.cerrado ? [] : [...resDia.horarios])
             setMotivoConfigDia('')
         }
-    }, [selectedDayStr, jornadaEspecialDelDia, selectedDate])
+    }, [selectedDayStr, jornadaEspecialDelDia, config?.horario_semanal, config?.fechas_nocturno_habilitado])
 
     const infoEstadoDia = useMemo(() => {
         const isSun = selectedDate.getDay() === 0
-        const isSunDec = isSun && selectedDate.getMonth() === 11
         if (jornadaEspecialDelDia?.tipo === 'cerrado') {
             return {
                 badge: '🔴 Cerrado',
@@ -463,37 +463,37 @@ export default function AgendaCalendar({
                 }
             }
             return {
-                badge: `⚡ Especial: ${count} turnos`,
+                badge: `⚡ Especial: ${count} ${count === 1 ? 'turno' : 'turnos'}`,
                 detalle: (jornadaEspecialDelDia.horarios || []).join(', ') + ' hs',
                 tipo: 'reducido'
             }
         }
-        if (isSunDec) {
+        const resSemanal = getHorariosDelDia(selectedDayStr, {
+            horario_semanal: config?.horario_semanal,
+            fechas_nocturno_habilitado: config?.fechas_nocturno_habilitado
+        })
+        if (resSemanal.cerrado) {
             return {
-                badge: '☀️ Domingo Verano',
-                detalle: '11:00 a 16:00 hs (4 turnos)',
-                tipo: 'habitual'
-            }
-        }
-        if (isSun) {
-            return {
-                badge: '⚪ Domingo Habitual',
-                detalle: 'Cerrado',
+                badge: isSun ? '⚪ Domingo Cerrado' : '⚪ Día Cerrado',
+                detalle: 'Cerrado por configuración semanal',
                 tipo: 'cerrado'
             }
         }
+        const hs = resSemanal.horarios
         return {
-            badge: '🟢 Horario Habitual',
-            detalle: '08:30 a 18:00 hs (6 turnos)',
+            badge: isSun ? `☀️ Domingo Activo (${hs.length})` : `🟢 Horario Habitual (${hs.length} turnos)`,
+            detalle: hs.length > 0 ? `${hs[0]} a ${hs[hs.length - 1]} hs (${hs.length} turnos)` : 'Sin turnos',
             tipo: 'habitual'
         }
-    }, [selectedDate, jornadaEspecialDelDia])
+    }, [selectedDate, selectedDayStr, jornadaEspecialDelDia, config?.horario_semanal, config?.fechas_nocturno_habilitado])
+
+    const intervaloActual = Number(config?.intervalo_minutos) || 90
 
     const formatearFin = (h: string) => {
         const parts = (h || '08:30').split(':')
         let hora = parseInt(parts[0], 10) || 0
         let min = parseInt(parts[1], 10) || 0
-        min += 90
+        min += intervaloActual
         hora += Math.floor(min / 60)
         min = min % 60
         return `${String(hora).padStart(2, '0')}:${String(min).padStart(2, '0')} hs`
@@ -966,6 +966,9 @@ export default function AgendaCalendar({
                 setSelectedDate={handleSelectDate}
                 reservas={reservasList}
                 jornadasEspeciales={localJornadas}
+                horarioSemanal={config?.horario_semanal}
+                horaInicio={config?.hora_inicio}
+                horaFin={config?.hora_fin}
                 mesesVisiblesCliente={mesesCliente}
                 onChangeMesesVisiblesCliente={handleCambiarMesesCliente}
             />
@@ -1133,10 +1136,25 @@ export default function AgendaCalendar({
                         <div className="flex flex-wrap gap-2">
                             <button
                                 type="button"
-                                onClick={() => setHorariosConfigSel([...HORARIOS_ESTANDAR_HABITUALES])}
+                                onClick={() => {
+                                    const semanal = mergeHorarioSemanal(config?.horario_semanal)
+                                    const hsDia = semanal[String(selectedDate.getDay())]?.horarios || []
+                                    const generados = generarHorariosDisponibles(
+                                        config?.hora_inicio || '08:30',
+                                        config?.hora_fin || '20:00',
+                                        intervaloActual
+                                    )
+                                    setHorariosConfigSel(
+                                        hsDia.length > 0
+                                            ? [...hsDia]
+                                            : generados.length > 0
+                                              ? generados
+                                              : [...HORARIOS_ESTANDAR_HABITUALES]
+                                    )
+                                }}
                                 className="text-xs font-bold px-3 py-1.5 rounded-xl border border-stone-200 bg-white hover:bg-rose-50 hover:border-rose-300 text-stone-700 transition shadow-2xs cursor-pointer"
                             >
-                                🌿 Semana Completa (08:30 a 18:00)
+                                🌿 Horario Habitual ({formatearDuracionLegible(intervaloActual)})
                             </button>
                             <button
                                 type="button"
@@ -1179,10 +1197,14 @@ export default function AgendaCalendar({
                         <div>
                             <p className="text-[11px] font-bold text-stone-700 uppercase tracking-wider mb-2 flex items-center gap-1.5">
                                 <Sun className="w-3.5 h-3.5 text-amber-500" />
-                                Turnos de Semana y Sábados (Turnos de 1h 30m):
+                                Turnos de Semana y Sábados (Turnos de {formatearDuracionLegible(intervaloActual)}):
                             </p>
                             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                                {HORARIOS_ESTANDAR_HABITUALES.map(h => {
+                                {normalizarListaHorarios([
+                                    ...HORARIOS_ESTANDAR_HABITUALES,
+                                    ...(mergeHorarioSemanal(config?.horario_semanal)[String(selectedDate.getDay())]?.horarios || []),
+                                    ...horariosConfigSel.filter(h => !HORARIOS_DOMINGO_DICIEMBRE.includes(h) && h !== '21:00')
+                                ]).map(h => {
                                     const activo = horariosConfigSel.includes(h)
                                     const fin = formatearFin(h)
                                     return (
@@ -1293,6 +1315,37 @@ export default function AgendaCalendar({
                                         </button>
                                     )
                                 })()}
+                            </div>
+                        </div>
+                        {/* Agregar horario personalizado para esta fecha puntual */}
+                        <div className="bg-stone-50 border border-stone-200/80 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-stone-700 uppercase tracking-wider">
+                                + Agregar otro horario puntual:
+                            </span>
+                            <div className="flex items-center gap-2">
+                                <input
+                                    type="time"
+                                    value={horarioCustomDia}
+                                    onChange={e => setHorarioCustomDia(e.target.value)}
+                                    className="bg-white border border-stone-200 rounded-xl px-2.5 py-1.5 text-xs font-bold text-stone-800"
+                                />
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const clean = (horarioCustomDia || '').trim().substring(0, 5)
+                                        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(clean)) {
+                                            toast.error('Ingresá una hora válida (HH:MM).')
+                                            return
+                                        }
+                                        setHorariosConfigSel(prev =>
+                                            normalizarListaHorarios([...prev, clean])
+                                        )
+                                        setHorarioCustomDia('')
+                                    }}
+                                    className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-black text-white text-xs font-bold transition cursor-pointer"
+                                >
+                                    Agregar
+                                </button>
                             </div>
                         </div>
                     </div>

@@ -29,9 +29,7 @@ import {
     getHoyUTC3
 } from './agendaTypes'
 import {
-    generarHorariosDisponibles,
-    HORARIOS_DOMINGO_DICIEMBRE,
-    HORARIO_NOCTURNO_EXTRA,
+    getHorariosDelDia,
     obtenerLabelsAdicionales,
     normalizarCelular,
     getAhoraArgentina
@@ -228,21 +226,12 @@ export default function PanoramaTurnosPanel({
         }
     }, [modoPeriodo, cursorFecha])
 
-    // Procesar cada día del período contemplando Domingos habilitados, jornadas especiales y turnos reservados
+    // Procesar cada día del período contemplando horario semanal, domingos habilitados, jornadas especiales y turnos reservados
     const diasAnalizados = useMemo(() => {
         const fechasNocturno: string[] = Array.isArray(config?.fechas_nocturno_habilitado)
             ? config.fechas_nocturno_habilitado
             : []
-        const fechasDomingoExtra: string[] = Array.isArray(config?.fechas_domingo_habilitado)
-            ? config.fechas_domingo_habilitado
-            : []
         const listaJornadas: any[] = Array.isArray(localJornadas) ? localJornadas : []
-
-        const horariosHabitualesBase = generarHorariosDisponibles(
-            config?.hora_inicio || '08:30',
-            config?.hora_fin || '20:00',
-            config?.intervalo_minutos || 90
-        )
 
         // Indexar reservas por fecha
         const reservasPorFecha = new Map<string, Reserva[]>()
@@ -257,71 +246,40 @@ export default function PanoramaTurnosPanel({
             const dt = parseFechaLocal(fechaStr)
             const dayOfWeek = dt.getDay() // 0 = Domingo
             const isSunday = dayOfWeek === 0
-            const isSundayDec = isSunday && dt.getMonth() === 11
             const tieneNocturno = fechasNocturno.includes(fechaStr)
-            const tieneDomingoHabilitado = fechasDomingoExtra.includes(fechaStr)
             const jornada = listaJornadas.find((j: any) => j.fecha === fechaStr)
 
-            // Determinar bloques horarios habilitados para este día
-            let horariosHabilitados: string[] = []
-            let cerradoConfig = false
+            const resDia = getHorariosDelDia(fechaStr, {
+                horario_semanal: config?.horario_semanal,
+                jornadas_especiales: listaJornadas,
+                fechas_nocturno_habilitado: fechasNocturno
+            })
+
+            const horariosHabilitados = resDia.horarios
+            const cerradoConfig = resDia.cerrado
             let etiquetaJornada = '🟢 Horario Habitual'
             let tipoJornada: 'habitual' | 'especial' | 'domingo_activo' | 'cerrado' =
                 'habitual'
 
-            if (jornada?.tipo === 'cerrado') {
-                horariosHabilitados = []
-                cerradoConfig = true
-                etiquetaJornada = jornada.motivo
+            if (cerradoConfig) {
+                etiquetaJornada = jornada?.motivo
                     ? `🔴 Cerrado (${jornada.motivo})`
-                    : '🔴 Día Cerrado'
+                    : isSunday
+                      ? '⚪ Domingo (Cerrado)'
+                      : '🔴 Día Cerrado'
                 tipoJornada = 'cerrado'
-            } else if (jornada?.tipo === 'reducido') {
-                const hs = Array.isArray(jornada.horarios) ? [...jornada.horarios] : []
-                if (hs.length === 0) {
-                    horariosHabilitados = []
-                    cerradoConfig = true
-                    etiquetaJornada = jornada.motivo
-                        ? `🔴 Cerrado (${jornada.motivo})`
-                        : '🔴 Cerrado'
-                    tipoJornada = 'cerrado'
-                } else {
-                    if (tieneNocturno && !hs.includes(HORARIO_NOCTURNO_EXTRA)) {
-                        hs.push(HORARIO_NOCTURNO_EXTRA)
-                    }
-                    horariosHabilitados = hs.sort()
-                    cerradoConfig = false
-                    if (isSunday) {
-                        etiquetaJornada = `☀️ Domingo Habilitado (${horariosHabilitados.length} turnos)`
-                        tipoJornada = 'domingo_activo'
-                    } else {
-                        etiquetaJornada = `⚡ Horario Especial (${horariosHabilitados.length} turnos)`
-                        tipoJornada = 'especial'
-                    }
-                }
-            } else if (isSunday) {
-                if (isSundayDec || tieneDomingoHabilitado) {
-                    const hs = [...HORARIOS_DOMINGO_DICIEMBRE]
-                    if (tieneNocturno && !hs.includes(HORARIO_NOCTURNO_EXTRA)) {
-                        hs.push(HORARIO_NOCTURNO_EXTRA)
-                    }
-                    horariosHabilitados = hs.sort()
-                    cerradoConfig = false
+            } else if (resDia.origen === 'jornada_especial') {
+                if (isSunday) {
                     etiquetaJornada = `☀️ Domingo Habilitado (${horariosHabilitados.length} turnos)`
                     tipoJornada = 'domingo_activo'
                 } else {
-                    horariosHabilitados = []
-                    cerradoConfig = true
-                    etiquetaJornada = '⚪ Domingo (Cerrado)'
-                    tipoJornada = 'cerrado'
+                    etiquetaJornada = `⚡ Horario Especial (${horariosHabilitados.length} turnos)`
+                    tipoJornada = 'especial'
                 }
+            } else if (isSunday) {
+                etiquetaJornada = `☀️ Domingo Activo (${horariosHabilitados.length} turnos)`
+                tipoJornada = 'domingo_activo'
             } else {
-                const hs = [...horariosHabitualesBase]
-                if (tieneNocturno && !hs.includes(HORARIO_NOCTURNO_EXTRA)) {
-                    hs.push(HORARIO_NOCTURNO_EXTRA)
-                }
-                horariosHabilitados = hs.sort()
-                cerradoConfig = false
                 etiquetaJornada = tieneNocturno
                     ? '🌙 Habitual + Nocturno (21 hs)'
                     : '🟢 Horario Habitual'

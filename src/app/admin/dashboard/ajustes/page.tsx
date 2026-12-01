@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { requireAdminUser } from '@/lib/auth-admin'
 import AjustesClient from '@/components/AjustesClient'
 import { getConfigCompleta } from '@/lib/reservas-server'
+import { formatearDuracionLegible } from '@/lib/utils'
 
 export const dynamic = 'force-dynamic'
 
@@ -25,8 +26,8 @@ export default async function AdminAjustesPage() {
             <div className="mb-6">
                 <h2 className="text-2xl font-bold text-stone-900 mb-1">Ajustes & Servicios</h2>
                 <p className="text-stone-500 text-sm">
-                    Configuración en tiempo real del negocio, horarios (turnos de 1h 30m), meses del
-                    calendario y catálogo de servicios.
+                    Configuración en tiempo real del negocio, días y horarios de atención (turnos de{' '}
+                    {formatearDuracionLegible(configData.intervalo_minutos)}), meses del calendario y catálogo de servicios.
                 </p>
             </div>
 

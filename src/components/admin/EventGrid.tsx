@@ -10,8 +10,8 @@ import {
 } from 'lucide-react'
 import { Reserva, ESTADO_CONFIG, checkCumple, getEstadoEfectivo } from './agendaTypes'
 import {
-    generarHorariosDisponibles,
-    generarHorariosBaseParaFecha,
+    getHorariosDelDia,
+    formatearDuracionLegible,
     parseReservaMeta,
     calcularDesgloseReserva,
     obtenerLabelsAdicionales
@@ -74,30 +74,16 @@ export default function EventGrid({
         return `${base} border-l-amber-500 bg-white/95 backdrop-blur-sm`
     }
 
-    const esDomDic = isSunday && selectedDateStr.split('-')[1] === '12'
-    const diaCerrado =
-        jornadaEspecial?.tipo === 'cerrado' ||
-        (jornadaEspecial?.tipo === 'reducido' &&
-            Array.isArray(jornadaEspecial.horarios) &&
-            jornadaEspecial.horarios.length === 0) ||
-        (isSunday && !jornadaEspecial && !esDomDic)
-
-    const isNocturnoHabilitado =
-        Array.isArray(config?.fechas_nocturno_habilitado) &&
-        config.fechas_nocturno_habilitado.includes(selectedDateStr)
-
-    const todosLosHorarios = generarHorariosBaseParaFecha(
-        selectedDateStr,
-        isNocturnoHabilitado
-    )
-
-    const horariosGrilla = diaCerrado
-        ? []
-        : jornadaEspecial?.tipo === 'reducido' &&
-            Array.isArray(jornadaEspecial.horarios) &&
-            jornadaEspecial.horarios.length > 0
-          ? jornadaEspecial.horarios
-          : todosLosHorarios
+    const configParaFecha = {
+        ...(config || {}),
+        jornadas_especiales: jornadaEspecial
+            ? [jornadaEspecial]
+            : config?.jornadas_especiales
+    }
+    const resultadoDia = getHorariosDelDia(selectedDateStr, configParaFecha)
+    const diaCerrado = resultadoDia.cerrado
+    const todosLosHorarios = resultadoDia.horarios
+    const horariosGrilla = diaCerrado ? [] : todosLosHorarios
 
     // Detectar si un turno anterior tiene ocupaBloqueSiguiente
     const bloqueadosPorTurnoLargo = new Map<string, Reserva>()
@@ -136,7 +122,7 @@ export default function EventGrid({
                         Grilla Horaria del Día
                     </h3>
                     <p className="text-stone-500 font-medium text-sm capitalize">
-                        {selectedDateLabel} • Turnos de 1h 30m (Hora Argentina)
+                        {selectedDateLabel} • Turnos de {formatearDuracionLegible(intervalo)} (Hora Argentina)
                     </p>
                 </div>
                 <span className="text-xs font-bold px-3 py-1.5 rounded-full bg-stone-100 text-stone-700 border border-stone-200">

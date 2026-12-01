@@ -7,6 +7,7 @@ import AgendadorTurnos from '@/components/AgendadorTurnos'
 import FloatingCTA from '@/components/FloatingCTA'
 import SeccionesPersonalizadas from '@/components/SeccionesPersonalizadas'
 import { getConfigCompleta } from '@/lib/reservas-server'
+import { resumirDiasYHorarios } from '@/lib/utils'
 import { MapPin, Clock, Sparkles } from 'lucide-react'
 
 export const dynamic = 'force-dynamic'
@@ -15,6 +16,11 @@ export default async function HomePage() {
     const cfg = await getConfigCompleta()
     const nombreNegocio = cfg.nombre_negocio || 'Pintaditas Nails'
     const cms = cfg.cms
+    const { diasTexto, horarioTexto } = resumirDiasYHorarios(
+        cfg.horario_semanal,
+        cfg.hora_inicio,
+        cfg.hora_fin
+    )
 
     return (
         <main className="font-sans bg-gradient-to-br from-[#F9ECE6] via-[#FDF8F5] to-[#F5E4DC] p-2 sm:p-4 md:p-6 lg:p-10 min-h-screen">
@@ -73,7 +79,7 @@ export default async function HomePage() {
                                 </a>
                                 <span className="inline-flex items-center gap-1.5 bg-white/90 px-4 py-2 rounded-full border border-rose-200/80 shadow-sm">
                                     <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                                    Lunes a Sábado • {cfg.hora_inicio} a {cfg.hora_fin} hs
+                                    {diasTexto} • {horarioTexto}
                                 </span>
                             </div>
                             {cms.footer.derechos && (

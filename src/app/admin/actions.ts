@@ -20,6 +20,7 @@ import {
     guardarKvConfig,
     JornadaEspecial
 } from '@/lib/reservas-server'
+import { notificarCambioServidor } from '@/lib/realtime-server'
 
 const loginAttemptMap = new Map<string, { fails: number; lockUntil: number }>()
 
@@ -352,7 +353,9 @@ export async function guardarJornadaEspecialAction(jornada: JornadaEspecial) {
     const nuevas = [...resto, jornada].sort((a, b) => a.fecha.localeCompare(b.fecha))
 
     await guardarKvConfig([{ clave: 'jornadas_especiales', valor: JSON.stringify(nuevas) }])
+    notificarCambioServidor('config', { fecha: jornada.fecha }).catch(() => {})
     revalidatePath('/', 'layout')
+    revalidatePath('/admin/dashboard')
     return { success: true, jornadas: nuevas }
 }
 
@@ -363,7 +366,9 @@ export async function eliminarJornadaEspecialAction(fecha: string) {
     const cfg = await getConfigCompleta()
     const nuevas = cfg.jornadas_especiales.filter(j => j.fecha !== fecha)
     await guardarKvConfig([{ clave: 'jornadas_especiales', valor: JSON.stringify(nuevas) }])
+    notificarCambioServidor('config', { fecha }).catch(() => {})
     revalidatePath('/', 'layout')
+    revalidatePath('/admin/dashboard')
     return { success: true, jornadas: nuevas }
 }
 
@@ -387,6 +392,7 @@ export async function toggleTurnoNocturnoAction(fecha: string, habilitar?: boole
         { clave: 'fechas_nocturno_habilitado', valor: JSON.stringify(nuevaLista) }
     ])
 
+    notificarCambioServidor('config', { fecha: fNorm, nocturno: shouldEnable }).catch(() => {})
     revalidatePath('/', 'layout')
     revalidatePath('/admin/dashboard')
 
@@ -399,6 +405,7 @@ export async function actualizarMesesVisiblesAction(meses: number) {
 
     const valorLimpio = Math.max(1, Math.min(12, Number(meses) || 3))
     await guardarKvConfig([{ clave: 'meses_visibles_cliente', valor: String(valorLimpio) }])
+    notificarCambioServidor('config', { meses: valorLimpio }).catch(() => {})
     revalidatePath('/', 'layout')
     revalidatePath('/admin/dashboard')
     revalidatePath('/admin/dashboard/ajustes')

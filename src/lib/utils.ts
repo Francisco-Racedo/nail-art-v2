@@ -41,6 +41,216 @@ export function formatearBloqueHorario(horario: string, intervaloMinutos = 90): 
     return `${horario} a ${fin} hs`
 }
 
+export interface HorarioDiaSemana {
+    abierto: boolean
+    horarios: string[]
+}
+
+export type HorarioSemanal = Record<string, HorarioDiaSemana>
+
+export const DIAS_SEMANA_ORDEN: { key: string; label: string; corto: string }[] = [
+    { key: '1', label: 'Lunes', corto: 'Lun' },
+    { key: '2', label: 'Martes', corto: 'Mar' },
+    { key: '3', label: 'Miércoles', corto: 'Mié' },
+    { key: '4', label: 'Jueves', corto: 'Jue' },
+    { key: '5', label: 'Viernes', corto: 'Vie' },
+    { key: '6', label: 'Sábado', corto: 'Sáb' },
+    { key: '0', label: 'Domingo', corto: 'Dom' }
+]
+
+export const DEFAULT_HORARIO_SEMANAL: HorarioSemanal = {
+    '1': { abierto: true, horarios: [...HORARIOS_ESTANDAR_HABITUALES] },
+    '2': { abierto: true, horarios: [...HORARIOS_ESTANDAR_HABITUALES] },
+    '3': { abierto: true, horarios: [...HORARIOS_ESTANDAR_HABITUALES] },
+    '4': { abierto: true, horarios: [...HORARIOS_ESTANDAR_HABITUALES] },
+    '5': { abierto: true, horarios: [...HORARIOS_ESTANDAR_HABITUALES] },
+    '6': { abierto: true, horarios: [...HORARIOS_ESTANDAR_HABITUALES] },
+    '0': { abierto: false, horarios: [] }
+}
+
+export function normalizarListaHorarios(horarios?: unknown): string[] {
+    if (!Array.isArray(horarios)) return []
+    const valid = new Set<string>()
+    for (const h of horarios) {
+        if (typeof h !== 'string') continue
+        const clean = h.trim().substring(0, 5)
+        if (/^([01]\d|2[0-3]):[0-5]\d$/.test(clean)) {
+            valid.add(clean)
+        }
+    }
+    return Array.from(valid).sort()
+}
+
+export function mergeHorarioSemanal(raw?: string | Partial<HorarioSemanal> | null): HorarioSemanal {
+    const base: HorarioSemanal = {
+        '0': { ...DEFAULT_HORARIO_SEMANAL['0'], horarios: [...DEFAULT_HORARIO_SEMANAL['0'].horarios] },
+        '1': { ...DEFAULT_HORARIO_SEMANAL['1'], horarios: [...DEFAULT_HORARIO_SEMANAL['1'].horarios] },
+        '2': { ...DEFAULT_HORARIO_SEMANAL['2'], horarios: [...DEFAULT_HORARIO_SEMANAL['2'].horarios] },
+        '3': { ...DEFAULT_HORARIO_SEMANAL['3'], horarios: [...DEFAULT_HORARIO_SEMANAL['3'].horarios] },
+        '4': { ...DEFAULT_HORARIO_SEMANAL['4'], horarios: [...DEFAULT_HORARIO_SEMANAL['4'].horarios] },
+        '5': { ...DEFAULT_HORARIO_SEMANAL['5'], horarios: [...DEFAULT_HORARIO_SEMANAL['5'].horarios] },
+        '6': { ...DEFAULT_HORARIO_SEMANAL['6'], horarios: [...DEFAULT_HORARIO_SEMANAL['6'].horarios] }
+    }
+    if (!raw) return base
+    try {
+        const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+        if (!parsed || typeof parsed !== 'object') return base
+        for (const k of ['0', '1', '2', '3', '4', '5', '6']) {
+            const entry = (parsed as any)[k]
+            if (entry && typeof entry === 'object') {
+                const horariosNorm = normalizarListaHorarios(entry.horarios)
+                base[k] = {
+                    abierto: Boolean(entry.abierto) && horariosNorm.length > 0,
+                    horarios: horariosNorm
+                }
+            }
+        }
+        return base
+    } catch {
+        return base
+    }
+}
+
+export function formatearDuracionLegible(minutos?: number | string | null): string {
+    const mins = Math.max(15, Number(minutos) || 90)
+    const h = Math.floor(mins / 60)
+    const m = mins % 60
+    if (h === 0) return `${m} min`
+    if (m === 0) return `${h}h`
+    return `${h}h ${m}m`
+}
+
+export function resumirDiasYHorarios(
+    horarioSemanal?: HorarioSemanal | null,
+    fallbackInicio = '08:30',
+    fallbackFin = '20:00'
+): { diasTexto: string; horarioTexto: string } {
+    const hs = horarioSemanal ? mergeHorarioSemanal(horarioSemanal) : DEFAULT_HORARIO_SEMANAL
+    const ordenDias = [
+        { k: '1', nombre: 'Lunes' },
+        { k: '2', nombre: 'Martes' },
+        { k: '3', nombre: 'Miércoles' },
+        { k: '4', nombre: 'Jueves' },
+        { k: '5', nombre: 'Viernes' },
+        { k: '6', nombre: 'Sábado' },
+        { k: '0', nombre: 'Domingo' }
+    ]
+    const abiertos = ordenDias.filter(d => hs[d.k]?.abierto && hs[d.k].horarios.length > 0)
+
+    let diasTexto = 'Sin días habilitados'
+    if (abiertos.length === 7) {
+        diasTexto = 'Lunes a Domingo'
+    } else if (abiertos.length === 6 && !hs['0']?.abierto) {
+        diasTexto = 'Lunes a Sábado'
+    } else if (abiertos.length === 5 && !hs['6']?.abierto && !hs['0']?.abierto) {
+        diasTexto = 'Lunes a Viernes'
+    } else if (abiertos.length > 0) {
+        diasTexto = abiertos.map(d => d.nombre).join(', ')
+    }
+
+    const todosSlots = abiertos.flatMap(d => hs[d.k].horarios).sort()
+    const primero = todosSlots[0] || fallbackInicio
+    const ultimo = todosSlots[todosSlots.length - 1] || fallbackFin
+    const horarioTexto = `${primero} a ${ultimo} hs`
+
+    return { diasTexto, horarioTexto }
+}
+
+export interface ConfigHorariosBase {
+    horario_semanal?: HorarioSemanal | null
+    jornadas_especiales?: {
+        fecha: string
+        tipo: 'cerrado' | 'reducido'
+        horarios?: string[]
+        motivo?: string
+    }[]
+    fechas_nocturno_habilitado?: string[]
+}
+
+export function getHorariosDelDia(
+    fecha: string,
+    config?: ConfigHorariosBase | null
+): {
+    cerrado: boolean
+    horarios: string[]
+    origen: 'jornada_especial' | 'semanal'
+    motivo?: string
+} {
+    const fNorm = (fecha || '').substring(0, 10)
+    const partes = fNorm.split('-').map(Number)
+    if (partes.length < 3 || isNaN(partes[0])) {
+        return {
+            cerrado: false,
+            horarios: [...HORARIOS_ESTANDAR_HABITUALES],
+            origen: 'semanal'
+        }
+    }
+
+    const d = new Date(partes[0], partes[1] - 1, partes[2])
+    const dayOfWeek = d.getDay() // 0 = Domingo ... 6 = Sábado
+    const tieneNocturno =
+        Array.isArray(config?.fechas_nocturno_habilitado) &&
+        config!.fechas_nocturno_habilitado!.includes(fNorm)
+
+    const jornada = config?.jornadas_especiales?.find(j => j.fecha === fNorm)
+
+    // 1. Prioridad máxima: Jornada especial para la fecha puntual (feriados, domingos habilitados o días cerrados/reducidos)
+    if (jornada) {
+        if (jornada.tipo === 'cerrado') {
+            return {
+                cerrado: true,
+                horarios: [],
+                origen: 'jornada_especial',
+                motivo: jornada.motivo || 'Cerrado'
+            }
+        }
+        const hsEspecial = normalizarListaHorarios(jornada.horarios)
+        if (hsEspecial.length === 0) {
+            return {
+                cerrado: true,
+                horarios: [],
+                origen: 'jornada_especial',
+                motivo: jornada.motivo || 'Sin horarios habilitados'
+            }
+        }
+        if (tieneNocturno && !hsEspecial.includes(HORARIO_NOCTURNO_EXTRA)) {
+            hsEspecial.push(HORARIO_NOCTURNO_EXTRA)
+            hsEspecial.sort()
+        }
+        return {
+            cerrado: false,
+            horarios: hsEspecial,
+            origen: 'jornada_especial',
+            motivo: jornada.motivo
+        }
+    }
+
+    // 2. Configuración semanal del negocio (Lunes a Domingo)
+    const semanal = mergeHorarioSemanal(config?.horario_semanal)
+    const diaCfg = semanal[String(dayOfWeek)]
+
+    if (!diaCfg || !diaCfg.abierto || diaCfg.horarios.length === 0) {
+        return {
+            cerrado: true,
+            horarios: [],
+            origen: 'semanal',
+            motivo: dayOfWeek === 0 ? 'Domingo (cerrado)' : 'Día cerrado'
+        }
+    }
+
+    const hs = [...diaCfg.horarios]
+    if (tieneNocturno && !hs.includes(HORARIO_NOCTURNO_EXTRA)) {
+        hs.push(HORARIO_NOCTURNO_EXTRA)
+        hs.sort()
+    }
+
+    return {
+        cerrado: false,
+        horarios: hs,
+        origen: 'semanal'
+    }
+}
+
 export function esDomingoDiciembre(fecha: string): boolean {
     const partes = (fecha || '').substring(0, 10).split('-').map(Number)
     if (partes.length < 3 || isNaN(partes[0])) return false
@@ -50,29 +260,31 @@ export function esDomingoDiciembre(fecha: string): boolean {
 
 export function generarHorariosBaseParaFecha(
     fecha: string,
-    nocturnoHabilitado = false
+    nocturnoHabilitado = false,
+    config?: ConfigHorariosBase | null
 ): string[] {
+    if (config) {
+        const cfgConNocturno: ConfigHorariosBase = nocturnoHabilitado
+            ? {
+                  ...config,
+                  fechas_nocturno_habilitado: Array.from(
+                      new Set([...(config.fechas_nocturno_habilitado || []), fecha.substring(0, 10)])
+                  )
+              }
+            : config
+        return getHorariosDelDia(fecha, cfgConNocturno).horarios
+    }
+
     const partes = (fecha || '').substring(0, 10).split('-').map(Number)
     if (partes.length < 3 || isNaN(partes[0])) return [...HORARIOS_ESTANDAR_HABITUALES]
     const d = new Date(partes[0], partes[1] - 1, partes[2])
     const dayOfWeek = d.getDay() // 0 = Domingo
-    const mes = partes[1]
 
     if (dayOfWeek === 0) {
-        // Domingo
-        if (mes === 12) {
-            // Domingos de Diciembre: temporada verano reducida 11:00 a 16:00 hs (último turno 16:00)
-            const dom = [...HORARIOS_DOMINGO_DICIEMBRE]
-            if (nocturnoHabilitado && !dom.includes(HORARIO_NOCTURNO_EXTRA)) {
-                dom.push(HORARIO_NOCTURNO_EXTRA)
-            }
-            return dom
-        }
-        // Resto del año: domingos cerrados
+        // Domingos cerrados por defecto salvo que la dueña los habilite
         return []
     }
 
-    // Lunes a Sábado:
     const base = [...HORARIOS_ESTANDAR_HABITUALES]
     if (nocturnoHabilitado && !base.includes(HORARIO_NOCTURNO_EXTRA)) {
         base.push(HORARIO_NOCTURNO_EXTRA)
@@ -88,17 +300,7 @@ export function generarHorariosDisponibles(
     const intervalo =
         typeof intervaloMinutos === 'string'
             ? parseInt(intervaloMinutos, 10) || 90
-            : Math.max(15, intervaloMinutos || 90)
-
-    // Si coincide con la configuración por defecto de verano (08:30 a 20:00 / 22:00 con 90m),
-    // devolvemos los turnos estándar de mañana y tarde
-    if (
-        (horaInicio === '08:30' || !horaInicio) &&
-        (horaFin === '20:00' || horaFin === '22:00' || !horaFin) &&
-        intervalo === 90
-    ) {
-        return [...HORARIOS_ESTANDAR_HABITUALES]
-    }
+            : Math.max(15, Number(intervaloMinutos) || 90)
 
     const horarios: string[] = []
     const [hi, mi] = (horaInicio || '08:30').split(':').map(Number)

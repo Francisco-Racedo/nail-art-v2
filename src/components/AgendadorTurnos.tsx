@@ -11,8 +11,8 @@ import Link from 'next/link'
 import { Sparkles, Calendar, User, Cake, Phone, CheckCircle2, X } from 'lucide-react'
 import CalendarioReserva from './CalendarioReserva'
 import {
-    generarHorariosDisponibles,
-    generarHorariosBaseParaFecha,
+    getHorariosDelDia,
+    formatearDuracionLegible,
     getHoyArgentina,
     getFinMesesSiguientesArgentina,
     ADICIONALES_CATALOGO,
@@ -63,9 +63,9 @@ interface Servicio {
 }
 
 const DEFAULT_CONFIG: Config = {
-    hora_inicio: '10:00',
-    hora_fin: '22:00',
-    intervalo_minutos: 120,
+    hora_inicio: '08:30',
+    hora_fin: '20:00',
+    intervalo_minutos: 90,
     nombre_negocio: 'Pintaditas Nails',
     whatsapp_numero: '5493813013850',
     pagos_habilitados: false,
@@ -213,7 +213,7 @@ export default function AgendadorTurnos() {
     const horariosBase: string[] =
         diaPuntual?.horariosBase ||
         infoDiaSeleccionado?.horariosBase ||
-        generarHorariosBaseParaFecha(fecha, false)
+        getHorariosDelDia(fecha, config as any).horarios
 
     const ocupados: { horario: string; estado: string }[] =
         diaPuntual?.ocupados || infoDiaSeleccionado?.ocupados || []
@@ -424,7 +424,7 @@ export default function AgendadorTurnos() {
                             />
 
                             <h3 className="block text-[#2C2421]/85 text-sm mb-2.5 font-semibold mt-5">
-                                Horarios Disponibles (turnos de 1h 30m)
+                                Horarios Disponibles (turnos de {formatearDuracionLegible(config.intervalo_minutos)})
                             </h3>
 
                             {fecha ? (

@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { requireAdminUser } from '@/lib/auth-admin'
 import AgendaCalendar from '@/components/AgendaCalendar'
 import { getConfigCompleta, autoConfirmarPendientesVencidos } from '@/lib/reservas-server'
+import { formatearDuracionLegible, resumirDiasYHorarios } from '@/lib/utils'
 
 export const dynamic = 'force-dynamic'
 
@@ -28,6 +29,13 @@ export default async function AdminAgendaPage() {
         console.error('Error fetching reservas:', reservasRes.error)
     }
 
+    const { horarioTexto } = resumirDiasYHorarios(
+        configData.horario_semanal,
+        configData.hora_inicio,
+        configData.hora_fin
+    )
+    const duracionTexto = formatearDuracionLegible(configData.intervalo_minutos)
+
     return (
         <div className="w-full animate-in fade-in duration-500">
             <div className="mb-6 pt-2 pb-6 border-b border-stone-200">
@@ -36,7 +44,7 @@ export default async function AdminAgendaPage() {
                 </p>
                 <h2 className="text-3xl font-black text-stone-900 mb-2">Agenda y Turnos</h2>
                 <p className="text-stone-500 text-sm">
-                    Turnos de 1h 30m (08:30 a 20:00), confirmación en máx.{' '}
+                    Turnos de {duracionTexto} ({horarioTexto}), confirmación en máx.{' '}
                     {configData.minutos_autoconfirmacion} min, reprogramaciones e imprevistos.
                 </p>
             </div>

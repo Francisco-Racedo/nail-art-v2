@@ -14,7 +14,12 @@ import {
     Trash2,
     KeyRound,
     Eye,
-    EyeOff
+    EyeOff,
+    Plus,
+    X,
+    Copy,
+    Wand2,
+    AlertTriangle
 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
@@ -24,6 +29,15 @@ import {
 } from '@/app/admin/dashboard/ajustes/actions'
 import type { AdminAutorizado } from '@/lib/auth-admin'
 import { ConfirmBottomSheetModal } from '@/components/ui/BottomSheetModal'
+import {
+    DIAS_SEMANA_ORDEN,
+    HorarioSemanal,
+    HORARIOS_ESTANDAR_HABITUALES,
+    formatearDuracionLegible,
+    generarHorariosDisponibles,
+    getHoyArgentina,
+    normalizarListaHorarios
+} from '@/lib/utils'
 
 interface TabNegocioProps {
     nombreNegocio: string
@@ -42,6 +56,8 @@ interface TabNegocioProps {
     setMinutosAuto: (v: number) => void
     pagosHabilitados: boolean
     setPagosHabilitados: (v: boolean) => void
+    horarioSemanal: HorarioSemanal
+    setHorarioSemanal: React.Dispatch<React.SetStateAction<HorarioSemanal>>
     guardandoConfig: boolean
     handleSaveConfig: (e: React.FormEvent<HTMLFormElement>) => void
 }
@@ -63,9 +79,19 @@ export default function TabNegocio({
     setMinutosAuto,
     pagosHabilitados,
     setPagosHabilitados,
+    horarioSemanal,
+    setHorarioSemanal,
     guardandoConfig,
     handleSaveConfig
 }: TabNegocioProps) {
+    // Estado local para agregar horarios personalizados por día
+    const [nuevoHorarioPorDia, setNuevoHorarioPorDia] = useState<Record<string, string>>({})
+    const [conflictosPendientes, setConflictosPendientes] = useState<
+        { id: number; nombre: string; fecha: string; horario: string }[]
+    >([])
+    const [confirmConflictosOpen, setConfirmConflictosOpen] = useState(false)
+    const [pendingFormEvent, setPendingFormEvent] =
+        useState<React.FormEvent<HTMLFormElement> | null>(null)
     // Estado para Gestión de Cuentas Administradoras (EXCLUSIVO SOPORTE TÉCNICO)
     const [esSoporteTecnico, setEsSoporteTecnico] = useState(false)
     const [admins, setAdmins] = useState<AdminAutorizado[]>([])
@@ -154,31 +180,163 @@ export default function TabNegocio({
         }
     }
 
-    // Cálculo en vivo de turnos generados por día
-    const turnosEstimados = useMemo(() => {
-        const [hi, mi] = (horaInicio || '08:30').split(':').map(Number)
-        const [hf, mf] = (horaFin || '20:00').split(':').map(Number)
-        const totalMins = hf * 60 + mf - (hi * 60 + mi)
-        if (totalMins <= 0 || !intervaloMinutos) return []
+    // Cálculo en vivo de turnos generados según apertura, cierre y duración
+    const turnosEstimados = useMemo(
+        () => generarHorariosDisponibles(horaInicio || '08:30', horaFin || '20:00', intervaloMinutos),
+        [horaInicio, horaFin, intervaloMinutos]
+    )
 
-        const slots: string[] = []
-        let cur = hi * 60 + mi
-        const fin = hf * 60 + mf
-        while (cur + intervaloMinutos <= fin) {
-            const h = Math.floor(cur / 60)
-            const m = cur % 60
-            slots.push(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`)
-            cur += intervaloMinutos
+    const toggleDiaAbierto = (dayKey: string) => {
+        setHorarioSemanal(prev => {
+            const actual = prev[dayKey] || { abierto: false, horarios: [] }
+            const nuevoAbierto = !actual.abierto
+            const horariosFallback =
+                actual.horarios.length > 0
+                    ? actual.horarios
+                    : turnosEstimados.length > 0
+                      ? [...turnosEstimados]
+                      : [...HORARIOS_ESTANDAR_HABITUALES]
+            return {
+                ...prev,
+                [dayKey]: {
+                    abierto: nuevoAbierto,
+                    horarios: nuevoAbierto ? horariosFallback : actual.horarios
+                }
+            }
+        })
+    }
+
+    const quitarHorarioDeDia = (dayKey: string, hora: string) => {
+        setHorarioSemanal(prev => {
+            const actual = prev[dayKey] || { abierto: true, horarios: [] }
+            const restantes = actual.horarios.filter(h => h !== hora)
+            return {
+                ...prev,
+                [dayKey]: {
+                    abierto: restantes.length > 0 ? actual.abierto : false,
+                    horarios: restantes
+                }
+            }
+        })
+    }
+
+    const agregarHorarioADia = (dayKey: string) => {
+        const raw = (nuevoHorarioPorDia[dayKey] || '').trim().substring(0, 5)
+        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(raw)) {
+            toast.error('Ingresá una hora válida (formato HH:MM).')
+            return
         }
-        return slots
-    }, [horaInicio, horaFin, intervaloMinutos])
+        setHorarioSemanal(prev => {
+            const actual = prev[dayKey] || { abierto: true, horarios: [] }
+            const nuevos = normalizarListaHorarios([...actual.horarios, raw])
+            return {
+                ...prev,
+                [dayKey]: {
+                    abierto: true,
+                    horarios: nuevos
+                }
+            }
+        })
+        setNuevoHorarioPorDia(prev => ({ ...prev, [dayKey]: '' }))
+    }
+
+    const aplicarFranjaADia = (dayKey: string) => {
+        if (turnosEstimados.length === 0) {
+            toast.error('Revisá la hora de apertura, cierre y duración antes de generar turnos.')
+            return
+        }
+        setHorarioSemanal(prev => ({
+            ...prev,
+            [dayKey]: {
+                abierto: true,
+                horarios: [...turnosEstimados]
+            }
+        }))
+        toast.success(`Franja aplicada (${turnosEstimados.length} turnos)`)
+    }
+
+    const aplicarFranjaATodosAbiertos = () => {
+        if (turnosEstimados.length === 0) {
+            toast.error('Revisá la hora de apertura, cierre y duración antes de generar turnos.')
+            return
+        }
+        setHorarioSemanal(prev => {
+            const next: HorarioSemanal = { ...prev }
+            for (const d of DIAS_SEMANA_ORDEN) {
+                if (next[d.key]?.abierto) {
+                    next[d.key] = { abierto: true, horarios: [...turnosEstimados] }
+                }
+            }
+            return next
+        })
+        toast.success(`Franja de ${turnosEstimados.length} turnos aplicada a todos los días abiertos`)
+    }
+
+    const copiarHorariosDeDia = (sourceKey: string, incluirDomingo: boolean) => {
+        const origen = horarioSemanal[sourceKey]
+        if (!origen) return
+        setHorarioSemanal(prev => {
+            const next: HorarioSemanal = { ...prev }
+            for (const d of DIAS_SEMANA_ORDEN) {
+                if (!incluirDomingo && d.key === '0') continue
+                next[d.key] = {
+                    abierto: origen.abierto && origen.horarios.length > 0,
+                    horarios: [...origen.horarios]
+                }
+            }
+            return next
+        })
+        toast.success(
+            incluirDomingo
+                ? 'Horarios copiados a toda la semana (Lunes a Domingo)'
+                : 'Horarios copiados de Lunes a Sábado'
+        )
+    }
+
+    const onSubmitConVerificacion = async (e: React.FormEvent<HTMLFormElement>) => {
+        e.preventDefault()
+        // Verificar si hay turnos futuros que quedarían fuera del nuevo horario semanal
+        try {
+            const res = await fetch('/api/reservas', { cache: 'no-store' })
+            if (res.ok) {
+                const data = await res.json()
+                const hoyStr = getHoyArgentina()
+                const afectados: { id: number; nombre: string; fecha: string; horario: string }[] = []
+                for (const r of data?.reservas || []) {
+                    if (!r.fecha || r.fecha < hoyStr) continue
+                    const ef = r.estadoEfectivo || r.estado
+                    if (ef === 'cancelado' || ef === 'rechazado' || ef === 'ausente' || ef === 'completado') continue
+                    const [y, m, d] = r.fecha.split('-').map(Number)
+                    const dayKey = String(new Date(y, m - 1, d).getDay())
+                    const hClean = (r.horario || '').substring(0, 5)
+                    const cfgDia = horarioSemanal[dayKey]
+                    if (!cfgDia?.abierto || !cfgDia.horarios.includes(hClean)) {
+                        afectados.push({
+                            id: r.id,
+                            nombre: r.nombre || 'Clienta',
+                            fecha: r.fecha,
+                            horario: hClean
+                        })
+                    }
+                }
+                if (afectados.length > 0) {
+                    setConflictosPendientes(afectados)
+                    setPendingFormEvent(e)
+                    setConfirmConflictosOpen(true)
+                    return
+                }
+            }
+        } catch {}
+
+        handleSaveConfig(e)
+    }
 
     const isValidWpp = /^\d{10,15}$/.test(whatsappNumero.trim())
     const wppLink = isValidWpp ? `https://wa.me/${whatsappNumero.trim()}` : null
 
     return (
         <div className="space-y-6 animate-in fade-in">
-            <form onSubmit={handleSaveConfig} className="space-y-6">
+            <form onSubmit={onSubmitConVerificacion} className="space-y-6">
                 {/* 1. Identidad de Marca y WhatsApp */}
                 <div className="bg-white border border-stone-200/90 rounded-3xl p-6 sm:p-8 shadow-xs">
                     <div className="flex items-center gap-3 mb-6 pb-4 border-b border-stone-100">
@@ -253,78 +411,233 @@ export default function TabNegocio({
                     </div>
                 </div>
 
-                {/* 2. Horarios Habituales y Capacidad Operativa */}
-                <div className="bg-white border border-stone-200/90 rounded-3xl p-6 sm:p-8 shadow-xs">
-                    <div className="flex items-center gap-3 mb-6 pb-4 border-b border-stone-100">
-                        <div className="w-10 h-10 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
-                            <Clock className="w-5 h-5" />
-                        </div>
-                        <div>
-                            <h3 className="text-base font-black text-stone-900">
-                                Horarios de Atención & Turnos
-                            </h3>
-                            <p className="text-xs text-stone-500">
-                                Franja horaria base para lunes a sábado y duración de cada sesión.
-                            </p>
-                        </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 mb-5">
-                        <div>
-                            <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1.5">
-                                Hora de Apertura
-                            </label>
-                            <input
-                                type="time"
-                                value={horaInicio}
-                                onChange={e => setHoraInicio(e.target.value)}
-                                className="w-full bg-stone-50/80 hover:bg-white focus:bg-white border border-stone-200 focus:border-rose-400 focus:ring-2 focus:ring-rose-200 rounded-xl p-3 text-stone-900 text-sm font-semibold transition"
-                            />
-                        </div>
-                        <div>
-                            <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1.5">
-                                Hora de Cierre
-                            </label>
-                            <input
-                                type="time"
-                                value={horaFin}
-                                onChange={e => setHoraFin(e.target.value)}
-                                className="w-full bg-stone-50/80 hover:bg-white focus:bg-white border border-stone-200 focus:border-rose-400 focus:ring-2 focus:ring-rose-200 rounded-xl p-3 text-stone-900 text-sm font-semibold transition"
-                            />
-                        </div>
-                        <div>
-                            <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1.5">
-                                Duración por Turno (Minutos)
-                            </label>
-                            <input
-                                type="number"
-                                min={15}
-                                max={240}
-                                step={15}
-                                value={intervaloMinutos}
-                                onChange={e => setIntervaloMinutos(Number(e.target.value))}
-                                className="w-full bg-stone-50/80 hover:bg-white focus:bg-white border border-stone-200 focus:border-rose-400 focus:ring-2 focus:ring-rose-200 rounded-xl p-3 text-stone-900 text-sm font-semibold transition"
-                            />
-                        </div>
-                    </div>
-
-                    {/* Tarjeta de capacidad diaria en tiempo real */}
-                    <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5">
-                            <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
+                {/* 2. Horarios Habituales, Días de Atención y Capacidad Operativa */}
+                <div className="bg-white border border-stone-200/90 rounded-3xl p-6 sm:p-8 shadow-xs space-y-6">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-stone-100">
+                        <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600 shrink-0">
+                                <Clock className="w-5 h-5" />
+                            </div>
                             <div>
-                                <span className="text-xs font-bold text-stone-800 block">
-                                    Capacidad habitual calculada: {turnosEstimados.length} turnos por jornada de semana
-                                </span>
-                                <span className="text-[11px] text-stone-600">
-                                    Horario {horaInicio} a {horaFin} hs • Bloques de {intervaloMinutos} min:{' '}
-                                    {turnosEstimados.join(', ')} hs
-                                </span>
+                                <h3 className="text-base font-black text-stone-900">
+                                    Horarios de Atención & Turnos
+                                </h3>
+                                <p className="text-xs text-stone-500">
+                                    Activá o desactivá cada día de la semana, editá los horarios habilitados y definí la duración de cada turno.
+                                </p>
                             </div>
                         </div>
-                        <span className="text-[10px] uppercase font-black px-2.5 py-1 rounded-full bg-amber-200 text-amber-900 shrink-0 self-start sm:self-auto">
-                            Turnos de 1h 30m
+                        <span className="text-[11px] uppercase font-black px-3 py-1.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200 shrink-0 self-start sm:self-auto">
+                            Turnos de {formatearDuracionLegible(intervaloMinutos)}
                         </span>
+                    </div>
+
+                    {/* Franja general y Generador Rápido */}
+                    <div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
+                            <div>
+                                <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1.5">
+                                    Hora de Apertura
+                                </label>
+                                <input
+                                    type="time"
+                                    value={horaInicio}
+                                    onChange={e => setHoraInicio(e.target.value)}
+                                    className="w-full bg-stone-50/80 hover:bg-white focus:bg-white border border-stone-200 focus:border-rose-400 focus:ring-2 focus:ring-rose-200 rounded-xl p-3 text-stone-900 text-sm font-semibold transition"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1.5">
+                                    Hora de Cierre
+                                </label>
+                                <input
+                                    type="time"
+                                    value={horaFin}
+                                    onChange={e => setHoraFin(e.target.value)}
+                                    className="w-full bg-stone-50/80 hover:bg-white focus:bg-white border border-stone-200 focus:border-rose-400 focus:ring-2 focus:ring-rose-200 rounded-xl p-3 text-stone-900 text-sm font-semibold transition"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1.5">
+                                    Duración por Turno (Minutos)
+                                </label>
+                                <input
+                                    type="number"
+                                    min={15}
+                                    max={240}
+                                    step={15}
+                                    value={intervaloMinutos}
+                                    onChange={e => setIntervaloMinutos(Number(e.target.value))}
+                                    className="w-full bg-stone-50/80 hover:bg-white focus:bg-white border border-stone-200 focus:border-rose-400 focus:ring-2 focus:ring-rose-200 rounded-xl p-3 text-stone-900 text-sm font-semibold transition"
+                                />
+                            </div>
+                        </div>
+
+                        {/* Tarjeta de generador rápido según franja y duración */}
+                        <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="flex items-start gap-2.5">
+                                <Sparkles className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                                <div>
+                                    <span className="text-xs font-bold text-stone-800 block">
+                                        Generador rápido: {turnosEstimados.length} turnos ({horaInicio} a {horaFin} hs cada {intervaloMinutos} min)
+                                    </span>
+                                    <span className="text-[11px] text-stone-600">
+                                        {turnosEstimados.length > 0
+                                            ? `${turnosEstimados.join(', ')} hs`
+                                            : 'Ajustá apertura y cierre para calcular bloques.'}
+                                    </span>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={aplicarFranjaATodosAbiertos}
+                                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black shadow-2xs transition shrink-0 cursor-pointer"
+                            >
+                                <Wand2 className="w-3.5 h-3.5" />
+                                Aplicar franja a días abiertos
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Editor Día por Día (Lunes a Domingo) */}
+                    <div className="space-y-3 pt-2 border-t border-stone-100">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <h4 className="text-xs font-black uppercase tracking-wider text-stone-800">
+                                    Días de Atención y Horarios por Día (Lunes a Domingo)
+                                </h4>
+                                <p className="text-[11px] text-stone-500">
+                                    Cada día puede tener sus propios turnos o estar cerrado. Para feriados o fechas puntuales, usá &ldquo;Configurar Horarios del Día&rdquo; en Agenda.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-3">
+                            {DIAS_SEMANA_ORDEN.map(dia => {
+                                const cfgDia = horarioSemanal[dia.key] || {
+                                    abierto: false,
+                                    horarios: []
+                                }
+                                const esAbierto = cfgDia.abierto && cfgDia.horarios.length > 0
+                                const esDomingo = dia.key === '0'
+
+                                return (
+                                    <div
+                                        key={dia.key}
+                                        className={`rounded-2xl border p-4 transition ${
+                                            esAbierto
+                                                ? 'bg-white border-stone-200/90 shadow-2xs'
+                                                : 'bg-stone-50/80 border-stone-200/60'
+                                        }`}
+                                    >
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => toggleDiaAbierto(dia.key)}
+                                                    className={`px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer ${
+                                                        esAbierto
+                                                            ? 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-2xs'
+                                                            : 'bg-stone-200 hover:bg-stone-300 text-stone-700'
+                                                    }`}
+                                                >
+                                                    {esAbierto ? '✓ Abierto' : 'Cerrado'}
+                                                </button>
+                                                <span className="text-sm font-black text-stone-900">
+                                                    {dia.label}
+                                                </span>
+                                                <span
+                                                    className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                                                        esAbierto
+                                                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                                            : 'bg-stone-100 text-stone-500 border border-stone-200'
+                                                    }`}
+                                                >
+                                                    {esAbierto
+                                                        ? `${cfgDia.horarios.length} ${
+                                                              cfgDia.horarios.length === 1
+                                                                  ? 'turno'
+                                                                  : 'turnos'
+                                                          }`
+                                                        : esDomingo
+                                                          ? 'Cerrado por defecto'
+                                                          : 'Sin atención'}
+                                                </span>
+                                            </div>
+
+                                            {esAbierto && (
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => aplicarFranjaADia(dia.key)}
+                                                        className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition cursor-pointer"
+                                                        title="Reemplazar por los turnos calculados con Apertura/Cierre/Duración"
+                                                    >
+                                                        Aplicar franja
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            copiarHorariosDeDia(dia.key, false)
+                                                        }
+                                                        className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-200 inline-flex items-center gap-1 transition cursor-pointer"
+                                                    >
+                                                        <Copy className="w-3 h-3" /> Copiar Lun–Sáb
+                                                    </button>
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {esAbierto && (
+                                            <div className="mt-3 pt-3 border-t border-stone-100 space-y-2.5">
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    {cfgDia.horarios.map(h => (
+                                                        <span
+                                                            key={h}
+                                                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold bg-rose-50 text-rose-900 border border-rose-200"
+                                                        >
+                                                            <span>{h} hs</span>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    quitarHorarioDeDia(dia.key, h)
+                                                                }
+                                                                title={`Quitar ${h} hs`}
+                                                                className="hover:bg-rose-200/70 rounded-full p-0.5 text-rose-600 transition cursor-pointer"
+                                                            >
+                                                                <X className="w-3 h-3" />
+                                                            </button>
+                                                        </span>
+                                                    ))}
+                                                </div>
+
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <input
+                                                        type="time"
+                                                        value={nuevoHorarioPorDia[dia.key] || ''}
+                                                        onChange={e =>
+                                                            setNuevoHorarioPorDia(prev => ({
+                                                                ...prev,
+                                                                [dia.key]: e.target.value
+                                                            }))
+                                                        }
+                                                        className="bg-stone-50 border border-stone-200 rounded-xl px-2.5 py-1.5 text-xs font-bold text-stone-800 focus:outline-none focus:border-rose-400"
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => agregarHorarioADia(dia.key)}
+                                                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-black text-white text-xs font-bold transition cursor-pointer"
+                                                    >
+                                                        <Plus className="w-3.5 h-3.5" />
+                                                        Agregar horario
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                )
+                            })}
+                        </div>
                     </div>
                 </div>
 
@@ -654,6 +967,37 @@ export default function TabNegocio({
             />
             </>
             )}
+            <ConfirmBottomSheetModal
+                isOpen={confirmConflictosOpen}
+                onClose={() => {
+                    setConfirmConflictosOpen(false)
+                    setPendingFormEvent(null)
+                }}
+                onConfirm={() => {
+                    setConfirmConflictosOpen(false)
+                    if (pendingFormEvent) {
+                        handleSaveConfig(pendingFormEvent)
+                        setPendingFormEvent(null)
+                    }
+                }}
+                title={`Hay ${conflictosPendientes.length} turno(s) ya agendados fuera del nuevo horario`}
+                description={
+                    `Estos turnos NO se borrarán ni se ocultarán de la Agenda (seguirán visibles para atender o reprogramar): ` +
+                    conflictosPendientes
+                        .slice(0, 4)
+                        .map(
+                            c =>
+                                `${c.nombre} (${c.fecha.split('-').reverse().join('/')} ${c.horario} hs)`
+                        )
+                        .join(', ') +
+                    (conflictosPendientes.length > 4
+                        ? ` y ${conflictosPendientes.length - 4} más.`
+                        : '.')
+                }
+                confirmLabel="Guardar de todas formas"
+                cancelLabel="Revisar horarios"
+                variant="warning"
+            />
         </div>
     )
 }

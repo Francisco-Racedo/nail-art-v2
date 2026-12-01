@@ -2,7 +2,10 @@ import { createServiceClient } from '@/lib/supabase/service'
 import {
     generarHorariosDisponibles,
     generarHorariosBaseParaFecha,
-    esDomingoDiciembre,
+    getHorariosDelDia,
+    mergeHorarioSemanal,
+    DEFAULT_HORARIO_SEMANAL,
+    HorarioSemanal,
     getAhoraArgentina,
     getHoyArgentina,
     getEstadoEfectivo,
@@ -35,6 +38,7 @@ export interface ConfigCompleta {
     meses_visibles_cliente: number
     jornadas_especiales: JornadaEspecial[]
     fechas_nocturno_habilitado: string[]
+    horario_semanal: HorarioSemanal
     cms: CMSContenido
 }
 
@@ -49,6 +53,7 @@ export const DEFAULT_CONFIG_COMPLETA: ConfigCompleta = {
     meses_visibles_cliente: 3,
     jornadas_especiales: [],
     fechas_nocturno_habilitado: [],
+    horario_semanal: DEFAULT_HORARIO_SEMANAL,
     cms: DEFAULT_CMS_CONTENIDO
 }
 
@@ -110,6 +115,7 @@ export async function getConfigCompleta(): Promise<ConfigCompleta> {
 
         const minAuto = parseInt(kvMap.get('minutos_autoconfirmacion') || '10', 10)
         const mesesVisibles = parseInt(kvMap.get('meses_visibles_cliente') || '3', 10)
+        const horarioSemanal = mergeHorarioSemanal(kvMap.get('horario_semanal'))
         const cms = mergeCMSContenido(kvMap.get('cms_contenido'))
 
         return {
@@ -132,6 +138,7 @@ export async function getConfigCompleta(): Promise<ConfigCompleta> {
             meses_visibles_cliente: isNaN(mesesVisibles) ? 3 : Math.max(1, Math.min(12, mesesVisibles)),
             jornadas_especiales: jornadas,
             fechas_nocturno_habilitado: fechasNocturno,
+            horario_semanal: horarioSemanal,
             cms
         }
     } catch {
@@ -244,27 +251,16 @@ export function calcularDisponibilidadParaFecha(
     cfg: ConfigCompleta,
     reservasDelDia: { id?: number; horario: string; estado?: string | null; mp_preference_id?: string | null }[]
 ): DisponibilidadDia {
-    const partes = fecha.split('-').map(Number)
-    const d = new Date(partes[0], partes[1] - 1, partes[2])
-    const dayOfWeek = d.getDay() // 0 = Domingo
-    const mes = partes[1]
-
     const jornada = cfg.jornadas_especiales?.find(j => j.fecha === fecha)
     const feriadoNombre = FERIADOS_ARGENTINA[fecha]
-    const esDomDic = mes === 12 && dayOfWeek === 0
+    const resultadoDia = getHorariosDelDia(fecha, cfg)
 
-    // Regla de cierre:
-    // 1. Si hay jornada especial 'cerrado' o 'reducido' sin horarios seleccionados -> cerrado
-    // 2. Si es domingo (y NO es domingo de diciembre con horario de verano) y no hay jornada especial que lo habilite -> cerrado
-    if (
-        jornada?.tipo === 'cerrado' ||
-        (jornada?.tipo === 'reducido' && Array.isArray(jornada.horarios) && jornada.horarios.length === 0)
-    ) {
+    if (resultadoDia.cerrado) {
         return {
             fecha,
             cerrado: true,
             esFeriado: !!feriadoNombre,
-            motivo: jornada.motivo || feriadoNombre || 'Cerrado',
+            motivo: resultadoDia.motivo || feriadoNombre || 'Cerrado',
             horariosBase: [],
             ocupados: [],
             libresCount: 0,
@@ -273,28 +269,7 @@ export function calcularDisponibilidadParaFecha(
         }
     }
 
-    if (dayOfWeek === 0 && !jornada && !esDomDic) {
-        return {
-            fecha,
-            cerrado: true,
-            esFeriado: !!feriadoNombre,
-            motivo: 'Domingo (cerrado)',
-            horariosBase: [],
-            ocupados: [],
-            libresCount: 0,
-            totalSlots: 0,
-            semaforo: 'cerrado'
-        }
-    }
-
-    const tieneNocturno =
-        Array.isArray(cfg.fechas_nocturno_habilitado) &&
-        cfg.fechas_nocturno_habilitado.includes(fecha)
-
-    const horariosDelDia =
-        jornada?.tipo === 'reducido' && Array.isArray(jornada.horarios) && jornada.horarios.length > 0
-            ? jornada.horarios
-            : generarHorariosBaseParaFecha(fecha, tieneNocturno)
+    const horariosDelDia = resultadoDia.horarios
 
     const ocupadosMap = new Map<string, string>()
 

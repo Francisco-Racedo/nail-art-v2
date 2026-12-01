@@ -4,6 +4,8 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { guardarKvConfig, getConfigCompleta } from '@/lib/reservas-server'
+import { mergeHorarioSemanal } from '@/lib/utils'
+import { notificarCambioServidor } from '@/lib/realtime-server'
 import { CMSContenido, mergeCMSContenido } from '@/lib/cms-types'
 import {
     requireAdminUser,
@@ -99,7 +101,8 @@ export async function updateConfig(formData: FormData) {
     const mesesVisibles = Number(formData.get('meses_visibles_cliente') ?? 3)
     const pagosHabilitados = formData.get('pagos_habilitados') === 'on' ? 'true' : 'false'
 
-    await guardarKvConfig([
+    const rawHorarioSemanal = formData.get('horario_semanal')
+    const kvEntries: { clave: string; valor: string }[] = [
         { clave: 'nombre_negocio', valor: parsed.data.nombre_negocio },
         { clave: 'whatsapp_numero', valor: parsed.data.whatsapp_numero },
         {
@@ -114,7 +117,22 @@ export async function updateConfig(formData: FormData) {
         { clave: 'intervalo_minutos', valor: String(parsed.data.intervalo_minutos) },
         { clave: 'hora_inicio', valor: parsed.data.hora_inicio },
         { clave: 'hora_fin', valor: parsed.data.hora_fin }
-    ])
+    ]
+
+    if (typeof rawHorarioSemanal === 'string' && rawHorarioSemanal.trim()) {
+        const horarioSemanalValidado = mergeHorarioSemanal(rawHorarioSemanal)
+        kvEntries.push({
+            clave: 'horario_semanal',
+            valor: JSON.stringify(horarioSemanalValidado)
+        })
+    }
+
+    await guardarKvConfig(kvEntries)
+
+    notificarCambioServidor('config', {
+        horario_semanal: true,
+        intervalo_minutos: parsed.data.intervalo_minutos
+    }).catch(() => {})
 
     revalidatePath('/', 'layout')
     revalidatePath('/admin/dashboard', 'layout')

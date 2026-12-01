@@ -25,6 +25,7 @@ import {
     mergeCMSContenido,
     SeccionPersonalizada
 } from '@/lib/cms-types'
+import { HorarioSemanal, mergeHorarioSemanal } from '@/lib/utils'
 
 // Componentes modulares de Ajustes
 import TabNegocio from '@/components/admin/ajustes/TabNegocio'
@@ -42,6 +43,7 @@ interface Config {
     pagos_habilitados?: boolean
     minutos_autoconfirmacion?: number
     meses_visibles_cliente?: number
+    horario_semanal?: HorarioSemanal
     cms?: CMSContenido
 }
 
@@ -79,6 +81,9 @@ export default function AjustesClient({
     )
     const [pagosHabilitados, setPagosHabilitados] = useState<boolean>(
         !!config?.pagos_habilitados
+    )
+    const [horarioSemanal, setHorarioSemanal] = useState<HorarioSemanal>(() =>
+        mergeHorarioSemanal(config?.horario_semanal)
     )
     const [guardandoConfig, setGuardandoConfig] = useState(false)
     const [ultimoGuardado, setUltimoGuardado] = useState<string | null>(null)
@@ -150,6 +155,7 @@ export default function AjustesClient({
         fd.set('hora_fin', horaFin)
         fd.set('meses_visibles_cliente', String(mesesVisibles))
         fd.set('minutos_autoconfirmacion', String(minutosAuto))
+        fd.set('horario_semanal', JSON.stringify(horarioSemanal))
         if (pagosHabilitados) {
             fd.set('pagos_habilitados', 'on')
         }
@@ -167,6 +173,9 @@ export default function AjustesClient({
                 setMesesVisibles(res.config.meses_visibles_cliente)
                 setMinutosAuto(res.config.minutos_autoconfirmacion)
                 setPagosHabilitados(res.config.pagos_habilitados)
+                if (res.config.horario_semanal) {
+                    setHorarioSemanal(mergeHorarioSemanal(res.config.horario_semanal))
+                }
             }
             await marcarSincronizado()
             toast.success(
@@ -437,6 +446,8 @@ export default function AjustesClient({
                     setMinutosAuto={setMinutosAuto}
                     pagosHabilitados={pagosHabilitados}
                     setPagosHabilitados={setPagosHabilitados}
+                    horarioSemanal={horarioSemanal}
+                    setHorarioSemanal={setHorarioSemanal}
                     guardandoConfig={guardandoConfig}
                     handleSaveConfig={handleSaveConfig}
                 />

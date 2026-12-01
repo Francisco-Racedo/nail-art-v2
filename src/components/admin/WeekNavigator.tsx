@@ -1,6 +1,11 @@
 import React from 'react'
 import { ChevronLeft, ChevronRight, CalendarDays } from 'lucide-react'
 import { Reserva, formatDateStr, getEstadoEfectivo, getHoyUTC3 } from './agendaTypes'
+import {
+    getHorariosDelDia,
+    HorarioSemanal,
+    resumirDiasYHorarios
+} from '@/lib/utils'
 
 const monthNames = [
     'Enero',
@@ -26,7 +31,10 @@ interface WeekNavigatorProps {
     selectedDate: Date
     setSelectedDate: (d: Date) => void
     reservas: Reserva[]
-    jornadasEspeciales?: { fecha: string; tipo: 'cerrado' | 'reducido'; motivo?: string }[]
+    jornadasEspeciales?: { fecha: string; tipo: 'cerrado' | 'reducido'; horarios?: string[]; motivo?: string }[]
+    horarioSemanal?: HorarioSemanal
+    horaInicio?: string
+    horaFin?: string
     mesesVisiblesCliente?: number
     onChangeMesesVisiblesCliente?: (meses: number) => void
 }
@@ -58,9 +66,16 @@ export default function WeekNavigator({
     setSelectedDate,
     reservas,
     jornadasEspeciales = [],
+    horarioSemanal,
+    horaInicio,
+    horaFin,
     mesesVisiblesCliente = 3,
     onChangeMesesVisiblesCliente
 }: WeekNavigatorProps) {
+    const { horarioTexto } = React.useMemo(
+        () => resumirDiasYHorarios(horarioSemanal, horaInicio || '08:30', horaFin || '20:00'),
+        [horarioSemanal, horaInicio, horaFin]
+    )
     const hoyStr = getHoyUTC3()
     const selectedStr = formatDateStr(selectedDate)
 
@@ -175,7 +190,7 @@ export default function WeekNavigator({
                         Calendario de {monthTitle}
                     </h4>
                     <span className="text-[11px] text-stone-500 font-semibold">
-                        Tocá cualquier día para ver o asignar turnos (08:30 a 20:00 hs)
+                        Tocá cualquier día para ver o asignar turnos ({horarioTexto})
                     </span>
                 </div>
 
@@ -201,15 +216,21 @@ export default function WeekNavigator({
                         const fStr = formatDateStr(dateObj)
                         const isSelected = fStr === selectedStr
                         const isToday = fStr === hoyStr
-                        const isSunday = dateObj.getDay() === 0
-                        const esDomDic = isSunday && dateObj.getMonth() === 11
                         const jornada = jornadasMap.get(fStr)
-                        const isClosed =
-                            jornada?.tipo === 'cerrado' ||
-                            (jornada?.tipo === 'reducido' &&
-                                Array.isArray((jornada as any).horarios) &&
-                                (jornada as any).horarios.length === 0) ||
-                            (isSunday && !jornada && !esDomDic)
+                        const resDia = getHorariosDelDia(fStr, {
+                            horario_semanal: horarioSemanal,
+                            jornadas_especiales: jornada
+                                ? [
+                                      {
+                                          fecha: fStr,
+                                          tipo: jornada.tipo,
+                                          horarios: (jornada as any).horarios,
+                                          motivo: jornada.motivo
+                                      }
+                                  ]
+                                : []
+                        })
+                        const isClosed = resDia.cerrado
                         const st = statsPorFecha.get(fStr)
 
                         let cardCls =

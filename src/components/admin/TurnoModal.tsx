@@ -46,7 +46,8 @@ import {
     esServicioPrincipal,
     formatearOpcionServicio,
     coincideServicioConCatalogo,
-    parseReservaMeta
+    parseReservaMeta,
+    formatearFechaHoraArg
 } from '@/lib/utils'
 
 interface ServicioCatalogo {
@@ -854,6 +855,30 @@ export default function TurnoModal({
                                     🎂 ¡Día / Semana de Cumpleaños!
                                 </span>
                             )}
+                            {(() => {
+                                const metaTurno = parseReservaMeta(
+                                    modalData.mp_preference_id,
+                                    modalData.id
+                                )
+                                if (!metaTurno.politicaAceptada) return null
+                                const fechaAcept = formatearFechaHoraArg(
+                                    metaTurno.politicaAceptadaEn
+                                )
+                                return (
+                                    <span
+                                        title={
+                                            fechaAcept
+                                                ? `La clienta aceptó la Política de Reserva y Seña el ${fechaAcept} hs`
+                                                : 'La clienta aceptó la Política de Reserva y Seña al agendar'
+                                        }
+                                        className="bg-emerald-50 text-emerald-800 border border-emerald-300 px-2.5 py-1 rounded-full text-xs font-bold inline-flex items-center gap-1"
+                                    >
+                                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                        Política y Seña aceptada
+                                        {fechaAcept ? ` (${fechaAcept} hs)` : ''}
+                                    </span>
+                                )
+                            })()}
                         </div>
 
                         <h2 className="text-2xl sm:text-3xl font-black text-stone-900 tracking-tight">

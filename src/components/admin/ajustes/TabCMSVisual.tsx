@@ -1519,6 +1519,253 @@ export default function TabCMSVisual({
                                 />
                             </div>
                         </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-stone-100">
+                            <div>
+                                <label className={labelCls}>Texto del Botón Confirmar</label>
+                                <input
+                                    type="text"
+                                    value={cms.reserva.texto_boton_confirmar}
+                                    onChange={e =>
+                                        setCms(p => ({
+                                            ...p,
+                                            reserva: { ...p.reserva, texto_boton_confirmar: e.target.value }
+                                        }))
+                                    }
+                                    placeholder="Confirmar Reserva"
+                                    className={inputCls}
+                                />
+                            </div>
+                            <div>
+                                <label className={labelCls}>Nota al Pie del Formulario</label>
+                                <input
+                                    type="text"
+                                    value={cms.reserva.texto_compromiso}
+                                    onChange={e =>
+                                        setCms(p => ({
+                                            ...p,
+                                            reserva: { ...p.reserva, texto_compromiso: e.target.value }
+                                        }))
+                                    }
+                                    placeholder="Al confirmar, te contactaremos por WhatsApp para coordinar la seña del 50%."
+                                    className={inputCls}
+                                />
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Tarjeta editable de Política de Reserva de Turnos & Seña */}
+                    <div className="bg-white border border-rose-200/90 rounded-3xl p-6 sm:p-8 space-y-5 shadow-xs">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-rose-100 pb-4">
+                            <div>
+                                <h3 className="text-base font-bold text-stone-900 flex items-center gap-2">
+                                    <span>💕</span> Política de Reserva de Turnos &amp; Seña
+                                </h3>
+                                <p className="text-xs text-stone-500 mt-0.5">
+                                    Tarjeta informativa visible en la agenda pública y casilla de aceptación obligatoria para las clientas.
+                                </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        setCms(p => ({
+                                            ...p,
+                                            reserva: {
+                                                ...p.reserva,
+                                                politica_reserva: {
+                                                    ...p.reserva.politica_reserva,
+                                                    visible: !(p.reserva.politica_reserva?.visible ?? true)
+                                                }
+                                            }
+                                        }))
+                                    }
+                                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
+                                        (cms.reserva.politica_reserva?.visible ?? true)
+                                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                            : 'bg-stone-100 text-stone-500 border-stone-200'
+                                    }`}
+                                >
+                                    {(cms.reserva.politica_reserva?.visible ?? true) ? '✓ Tarjeta visible' : 'Tarjeta oculta'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        setCms(p => ({
+                                            ...p,
+                                            reserva: {
+                                                ...p.reserva,
+                                                politica_reserva: {
+                                                    ...p.reserva.politica_reserva,
+                                                    requerir_aceptacion: !(p.reserva.politica_reserva?.requerir_aceptacion ?? true)
+                                                }
+                                            }
+                                        }))
+                                    }
+                                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
+                                        (cms.reserva.politica_reserva?.requerir_aceptacion ?? true)
+                                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                            : 'bg-stone-100 text-stone-500 border-stone-200'
+                                    }`}
+                                >
+                                    {(cms.reserva.politica_reserva?.requerir_aceptacion ?? true)
+                                        ? '✓ Check obligatorio'
+                                        : 'Check desactivado'}
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div className="sm:col-span-2">
+                                <label className={labelCls}>Título de la Tarjeta de Política</label>
+                                <input
+                                    type="text"
+                                    value={cms.reserva.politica_reserva?.titulo ?? ''}
+                                    onChange={e =>
+                                        setCms(p => ({
+                                            ...p,
+                                            reserva: {
+                                                ...p.reserva,
+                                                politica_reserva: {
+                                                    ...p.reserva.politica_reserva,
+                                                    titulo: e.target.value
+                                                }
+                                            }
+                                        }))
+                                    }
+                                    placeholder="POLÍTICA DE RESERVA DE TURNOS – PINTADITAS NAILS"
+                                    className={inputCls}
+                                />
+                            </div>
+
+                            <div className="sm:col-span-2">
+                                <label className={labelCls}>Punto 1 · Seña del 50%</label>
+                                <textarea
+                                    rows={2}
+                                    value={cms.reserva.politica_reserva?.punto_sena ?? ''}
+                                    onChange={e =>
+                                        setCms(p => ({
+                                            ...p,
+                                            reserva: {
+                                                ...p.reserva,
+                                                politica_reserva: {
+                                                    ...p.reserva.politica_reserva,
+                                                    punto_sena: e.target.value
+                                                }
+                                            }
+                                        }))
+                                    }
+                                    className={inputCls}
+                                />
+                            </div>
+
+                            <div className="sm:col-span-2">
+                                <label className={labelCls}>Punto 2 · Modificación / Reprogramación</label>
+                                <textarea
+                                    rows={2}
+                                    value={cms.reserva.politica_reserva?.punto_reprogramacion ?? ''}
+                                    onChange={e =>
+                                        setCms(p => ({
+                                            ...p,
+                                            reserva: {
+                                                ...p.reserva,
+                                                politica_reserva: {
+                                                    ...p.reserva.politica_reserva,
+                                                    punto_reprogramacion: e.target.value
+                                                }
+                                            }
+                                        }))
+                                    }
+                                    className={inputCls}
+                                />
+                            </div>
+
+                            <div className="sm:col-span-2">
+                                <label className={labelCls}>Punto 3 · Inasistencia / No Reembolsable</label>
+                                <textarea
+                                    rows={2}
+                                    value={cms.reserva.politica_reserva?.punto_inasistencia ?? ''}
+                                    onChange={e =>
+                                        setCms(p => ({
+                                            ...p,
+                                            reserva: {
+                                                ...p.reserva,
+                                                politica_reserva: {
+                                                    ...p.reserva.politica_reserva,
+                                                    punto_inasistencia: e.target.value
+                                                }
+                                            }
+                                        }))
+                                    }
+                                    className={inputCls}
+                                />
+                            </div>
+
+                            <div className="sm:col-span-2">
+                                <label className={labelCls}>Nota de Cierre (Organización y Respeto)</label>
+                                <textarea
+                                    rows={2}
+                                    value={cms.reserva.politica_reserva?.nota_cierre ?? ''}
+                                    onChange={e =>
+                                        setCms(p => ({
+                                            ...p,
+                                            reserva: {
+                                                ...p.reserva,
+                                                politica_reserva: {
+                                                    ...p.reserva.politica_reserva,
+                                                    nota_cierre: e.target.value
+                                                }
+                                            }
+                                        }))
+                                    }
+                                    className={inputCls}
+                                />
+                            </div>
+
+                            <div>
+                                <label className={labelCls}>Firma / Agradecimiento</label>
+                                <input
+                                    type="text"
+                                    value={cms.reserva.politica_reserva?.firma ?? ''}
+                                    onChange={e =>
+                                        setCms(p => ({
+                                            ...p,
+                                            reserva: {
+                                                ...p.reserva,
+                                                politica_reserva: {
+                                                    ...p.reserva.politica_reserva,
+                                                    firma: e.target.value
+                                                }
+                                            }
+                                        }))
+                                    }
+                                    placeholder="¡Gracias por comprender y valorar mi trabajo! 💗 Pintaditas NAILS"
+                                    className={inputCls}
+                                />
+                            </div>
+
+                            <div>
+                                <label className={labelCls}>Texto de la Casilla (Check Obligatorio)</label>
+                                <input
+                                    type="text"
+                                    value={cms.reserva.politica_reserva?.texto_checkbox ?? ''}
+                                    onChange={e =>
+                                        setCms(p => ({
+                                            ...p,
+                                            reserva: {
+                                                ...p.reserva,
+                                                politica_reserva: {
+                                                    ...p.reserva.politica_reserva,
+                                                    texto_checkbox: e.target.value
+                                                }
+                                            }
+                                        }))
+                                    }
+                                    placeholder="Leí y acepto la Política de Reserva de Turnos y Seña (50% no reembolsable en caso de inasistencia)."
+                                    className={inputCls}
+                                />
+                            </div>
+                        </div>
                     </div>
                 </div>
             )}

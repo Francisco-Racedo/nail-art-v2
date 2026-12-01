@@ -156,6 +156,25 @@ export function resumirDiasYHorarios(
     return { diasTexto, horarioTexto }
 }
 
+export function formatearFechaHoraArg(iso?: string | null): string {
+    if (!iso) return ''
+    try {
+        const dt = new Date(iso)
+        if (isNaN(dt.getTime())) return ''
+        return new Intl.DateTimeFormat('es-AR', {
+            timeZone: 'America/Argentina/Buenos_Aires',
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false
+        }).format(dt)
+    } catch {
+        return ''
+    }
+}
+
 export interface ConfigHorariosBase {
     horario_semanal?: HorarioSemanal | null
     jornadas_especiales?: {
@@ -536,6 +555,8 @@ export interface ReservaMeta {
     descuentoMotivo?: string
     diasRecordatorioService?: number
     serviceRecordado?: boolean
+    politicaAceptada?: boolean
+    politicaAceptadaEn?: string
     notasTurno?: string
     precioPersonalizado?: number
     adicionalesSeleccionados?: string[]

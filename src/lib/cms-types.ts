@@ -124,6 +124,17 @@ export interface CMSContenido {
         subtitulo: string
         texto_compromiso: string
         texto_boton_confirmar: string
+        politica_reserva: {
+            visible: boolean
+            requerir_aceptacion: boolean
+            titulo: string
+            punto_sena: string
+            punto_reprogramacion: string
+            punto_inasistencia: string
+            nota_cierre: string
+            firma: string
+            texto_checkbox: string
+        }
     }
     footer: {
         visible: boolean
@@ -227,7 +238,23 @@ export const DEFAULT_CMS_CONTENIDO: CMSContenido = {
             'Seleccioná el día en el calendario y el horario disponible que mejor te quede (Lunes a Sábado de 08:30 a 20:00 hs).',
         texto_compromiso:
             'Si asistís con un trabajo realizado por otra profesional y debemos retirarlo, el retiro se cobra aparte según el material (Semi $3.000, Capping $4.000, Soft Gel $4.500). Recibimos Efectivo y Transferencia.',
-        texto_boton_confirmar: 'Confirmar Reserva'
+        texto_boton_confirmar: 'Confirmar Reserva',
+        politica_reserva: {
+            visible: true,
+            requerir_aceptacion: true,
+            titulo: 'POLÍTICA DE RESERVA DE TURNOS – PINTADITAS NAILS',
+            punto_sena:
+                'Para confirmar tu turno, se solicitará una seña del 50% del valor del servicio, que será descontada del total el día de tu cita.',
+            punto_reprogramacion:
+                'Si necesitás modificar o reprogramar tu turno, deberás hacerlo con anticipación a través de la app de reservas.',
+            punto_inasistencia:
+                'En caso de no asistir al turno reservado, la seña NO será reembolsable ni podrá utilizarse para una nueva reserva.',
+            nota_cierre:
+                'La seña garantiza tu espacio en la agenda y nos permite organizarnos y respetar el tiempo de cada clienta. ¡Gracias por comprender y valorar mi trabajo! 💗',
+            firma: 'Pintaditas NAILS',
+            texto_checkbox:
+                'Leí y acepto la Política de Reserva de Turnos y Seña del 50%.'
+        }
     },
     footer: {
         visible: true,
@@ -255,7 +282,14 @@ export function mergeCMSContenido(raw?: string | Partial<CMSContenido> | null): 
             galeria: { ...DEFAULT_CMS_CONTENIDO.galeria, ...(parsed.galeria || {}) },
             reels: { ...DEFAULT_CMS_CONTENIDO.reels, ...(parsed.reels || {}) },
             servicios: { ...DEFAULT_CMS_CONTENIDO.servicios, ...(parsed.servicios || {}) },
-            reserva: { ...DEFAULT_CMS_CONTENIDO.reserva, ...(parsed.reserva || {}) },
+            reserva: {
+                ...DEFAULT_CMS_CONTENIDO.reserva,
+                ...(parsed.reserva || {}),
+                politica_reserva: {
+                    ...DEFAULT_CMS_CONTENIDO.reserva.politica_reserva,
+                    ...(parsed.reserva?.politica_reserva || {})
+                }
+            },
             footer: {
                 ...DEFAULT_CMS_CONTENIDO.footer,
                 ...(parsed.footer || {}),

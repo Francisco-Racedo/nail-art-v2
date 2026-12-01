@@ -39,6 +39,7 @@ import {
     esServicioPrincipal,
     formatearOpcionServicio,
     formatearDuracionLegible,
+    formatearFechaHoraArg,
     ConfigHorariosBase
 } from '@/lib/utils'
 import type { ResumenCliente, EtiquetaCliente } from '@/lib/reservas-server'
@@ -1475,8 +1476,16 @@ export default function ClientesPanel({
                                         {t.servicio.split('(')[0].trim()}
                                     </p>
                                     {t.descuento_aplicado > 0 && (
-                                        <span className="inline-block text-[10px] font-bold text-rose-600 mt-0.5">
+                                        <span className="inline-block text-[10px] font-bold text-rose-600 mt-0.5 mr-2">
                                             🎁 Descuento aplicado: -{t.descuento_aplicado}%
+                                        </span>
+                                    )}
+                                    {t.politicaAceptada && (
+                                        <span className="inline-block text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full mt-1">
+                                            ✓ Política y Seña aceptada
+                                            {t.politicaAceptadaEn
+                                                ? ` (${formatearFechaHoraArg(t.politicaAceptadaEn)} hs)`
+                                                : ''}
                                         </span>
                                     )}
                                 </div>

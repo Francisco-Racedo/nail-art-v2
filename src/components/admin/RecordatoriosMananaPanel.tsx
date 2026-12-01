@@ -651,6 +651,12 @@ export default function RecordatoriosMananaPanel({
                                                     </span>
                                                 )}
 
+                                                {meta.politicaAceptada && (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                                        ✓ Política aceptada
+                                                    </span>
+                                                )}
+
                                                 {meta.ocupaBloqueSiguiente && (
                                                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-orange-100 text-orange-800 border border-orange-300">
                                                         ⏱️ Doble Bloque (3 hs)

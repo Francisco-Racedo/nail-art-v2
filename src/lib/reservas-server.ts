@@ -392,6 +392,8 @@ export interface TurnoHistorialCliente {
     descuento_aplicado: number
     precioBase: number
     precioFinal: number
+    politicaAceptada?: boolean
+    politicaAceptadaEn?: string
 }
 
 export interface ResumenCliente {
@@ -553,7 +555,9 @@ export function construirFichasClientes(
             estado: efectivo,
             descuento_aplicado: desc,
             precioBase,
-            precioFinal
+            precioFinal,
+            politicaAceptada: !!meta.politicaAceptada,
+            politicaAceptadaEn: meta.politicaAceptadaEn
         })
 
         if (efectivo === 'completado' || (efectivo === 'confirmado' && r.fecha <= hoyArg)) {

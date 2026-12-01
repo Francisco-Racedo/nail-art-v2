@@ -52,7 +52,8 @@ const ReservaSchema = z.object({
     adicionales: z.array(z.string()).optional(),
     fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida (YYYY-MM-DD)'),
     horario: z.string().regex(/^([01]\d|2[0-3]):([0-5]\d)$/, 'Horario inválido'),
-    metodo_pago: z.enum(['mp', 'transferencia', 'local']).optional().default('local')
+    metodo_pago: z.enum(['mp', 'transferencia', 'local']).optional().default('local'),
+    acepto_politica: z.boolean().optional()
 })
 
 export async function POST(request: Request) {
@@ -81,7 +82,8 @@ export async function POST(request: Request) {
             celular,
             email,
             fecha_nacimiento,
-            metodo_pago
+            metodo_pago,
+            acepto_politica
         } = parsed.data
 
         const adicionalesValidos = Array.isArray(adicionales)
@@ -89,6 +91,20 @@ export async function POST(request: Request) {
             : []
 
         const cfg = await getConfigCompleta()
+        const politicaCfg = cfg.cms?.reserva?.politica_reserva
+        if (
+            politicaCfg?.visible !== false &&
+            politicaCfg?.requerir_aceptacion !== false &&
+            acepto_politica !== true
+        ) {
+            return NextResponse.json(
+                {
+                    error: 'Debés leer y aceptar la Política de Reserva de Turnos y Seña antes de confirmar.'
+                },
+                { status: 400 }
+            )
+        }
+
         await autoConfirmarPendientesVencidos(cfg.minutos_autoconfirmacion)
 
         // 1. Validar ventana de fechas según meses habilitados por el dueño (en hora de Argentina)
@@ -206,10 +222,14 @@ export async function POST(request: Request) {
         }
 
         const labelsAdic = obtenerLabelsAdicionales(adicionalesValidos)
+        const sufijoPolitica = acepto_politica ? ' • Política de Reserva y Seña aceptada' : ''
         const metaPayload = serializeReservaMeta({
             v: 1,
             codigo: codigoPublico,
             createdAt: nowIso,
+            ...(acepto_politica
+                ? { politicaAceptada: true, politicaAceptadaEn: nowIso }
+                : {}),
             ...(adicionalesValidos.length > 0
                 ? { adicionalesSeleccionados: adicionalesValidos }
                 : {}),
@@ -220,9 +240,10 @@ export async function POST(request: Request) {
                     accion: 'creado',
                     actor: 'cliente',
                     detalle:
-                        labelsAdic.length > 0
+                        (labelsAdic.length > 0
                             ? `Reserva creada desde la web con adicionales: ${labelsAdic.join(', ')}`
-                            : 'Reserva creada desde la web en estado PENDIENTE'
+                            : 'Reserva creada desde la web en estado PENDIENTE') +
+                        sufijoPolitica
                 }
             ]
         })

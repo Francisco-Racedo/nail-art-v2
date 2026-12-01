@@ -163,6 +163,8 @@ export async function GET(
                 createdAt: meta.createdAt,
                 confirmadoEn: meta.confirmadoEn,
                 confirmadoPor: meta.confirmadoPor,
+                politicaAceptada: !!meta.politicaAceptada,
+                politicaAceptadaEn: meta.politicaAceptadaEn,
                 motivoReprogramacion: meta.motivoReprogramacion,
                 fechaOriginal: meta.fechaOriginal,
                 horarioOriginal: meta.horarioOriginal,

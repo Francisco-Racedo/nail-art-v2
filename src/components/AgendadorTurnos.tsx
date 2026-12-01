@@ -130,6 +130,7 @@ export default function AgendadorTurnos() {
     const [ultimoCodigoGuardado, setUltimoCodigoGuardado] = useState<string | null>(null)
     const [tieneVoucher, setTieneVoucher] = useState(false)
     const [detalleVoucher, setDetalleVoucher] = useState('')
+    const [aceptoPolitica, setAceptoPolitica] = useState(false)
 
     // Selectores de fecha de nacimiento compatibles 100% con iOS y Android (sin showPicker)
     const [nacDia, setNacDia] = useState('')
@@ -234,6 +235,7 @@ export default function AgendadorTurnos() {
         setNacAnio('')
         setWppEstado('idle')
         setWppBloqueado(false)
+        setAceptoPolitica(false)
         reset()
     }
 
@@ -245,6 +247,18 @@ export default function AgendadorTurnos() {
     async function onSubmit(data: FormData) {
         if (!fecha || !horario) {
             toast.error('Por favor seleccioná un día en el calendario y un horario disponible.')
+            return
+        }
+
+        const politicaActiva = cms.reserva.politica_reserva
+        if (
+            politicaActiva?.visible !== false &&
+            politicaActiva?.requerir_aceptacion !== false &&
+            !aceptoPolitica
+        ) {
+            toast.error(
+                'Por favor marcá la casilla confirmando que leíste y aceptás la Política de Reserva de Turnos y Seña.'
+            )
             return
         }
 
@@ -261,7 +275,8 @@ export default function AgendadorTurnos() {
                     horario,
                     celular: data.celular,
                     fecha_nacimiento: data.fechaNacimiento,
-                    metodo_pago: config.pagos_habilitados ? data.metodoPago || 'mp' : 'local'
+                    metodo_pago: config.pagos_habilitados ? data.metodoPago || 'mp' : 'local',
+                    acepto_politica: aceptoPolitica
                 })
             })
             const result = await res.json()
@@ -404,6 +419,49 @@ export default function AgendadorTurnos() {
                         </div>
                     )}
                 </div>
+
+                {/* Tarjeta Destacada: Política de Reserva de Turnos y Seña */}
+                {cms.reserva.politica_reserva?.visible !== false && !submitted && (
+                    <div className="mb-8 md:mb-10 bg-white/95 backdrop-blur-md rounded-3xl border border-rose-200/90 shadow-lg shadow-rose-900/5 p-5 sm:p-7">
+                        <div className="text-center mb-5">
+                            <h3 className="font-editorial text-lg sm:text-2xl font-bold text-[#231C19] tracking-wide">
+                                💕 {cms.reserva.politica_reserva.titulo} 💕
+                            </h3>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 mb-5">
+                            <div className="bg-rose-50/70 border border-rose-200/80 rounded-2xl p-4 flex items-start gap-3">
+                                <span className="text-xl shrink-0 leading-none mt-0.5">💳</span>
+                                <p className="text-xs sm:text-[13px] text-stone-700 leading-relaxed font-medium">
+                                    {cms.reserva.politica_reserva.punto_sena}
+                                </p>
+                            </div>
+                            <div className="bg-amber-50/60 border border-amber-200/80 rounded-2xl p-4 flex items-start gap-3">
+                                <span className="text-xl shrink-0 leading-none mt-0.5">✨</span>
+                                <p className="text-xs sm:text-[13px] text-stone-700 leading-relaxed font-medium">
+                                    {cms.reserva.politica_reserva.punto_reprogramacion}
+                                </p>
+                            </div>
+                            <div className="bg-red-50/60 border border-red-200/80 rounded-2xl p-4 flex items-start gap-3">
+                                <span className="text-xl shrink-0 leading-none mt-0.5">⚠️</span>
+                                <p className="text-xs sm:text-[13px] text-stone-700 leading-relaxed font-medium">
+                                    {cms.reserva.politica_reserva.punto_inasistencia}
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="bg-gradient-to-r from-rose-50/90 via-pink-50/70 to-amber-50/70 border border-rose-200/70 rounded-2xl px-4 py-3 text-center">
+                            <p className="text-xs sm:text-[13px] text-stone-700 leading-relaxed">
+                                {cms.reserva.politica_reserva.nota_cierre}
+                            </p>
+                            {cms.reserva.politica_reserva.firma && (
+                                <p className="font-editorial italic text-sm font-bold text-rose-700 mt-1">
+                                    — {cms.reserva.politica_reserva.firma}
+                                </p>
+                            )}
+                        </div>
+                    </div>
+                )}
 
                 <div className="grid grid-cols-1 md:grid-cols-5 gap-6 md:gap-8">
                     {/* Panel 1: Calendario y Grilla de Horarios */}
@@ -1033,6 +1091,34 @@ export default function AgendadorTurnos() {
                                     ✨ <strong>Compromiso de asistencia:</strong>{' '}
                                     {cms.reserva.texto_compromiso}
                                 </p>
+
+                                {cms.reserva.politica_reserva?.visible !== false &&
+                                    cms.reserva.politica_reserva?.requerir_aceptacion !== false && (
+                                        <label
+                                            htmlFor="aceptoPolitica"
+                                            className={`flex items-start gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition ${
+                                                aceptoPolitica
+                                                    ? 'bg-emerald-50/80 border-emerald-400 text-emerald-950'
+                                                    : 'bg-rose-50/70 border-rose-300 text-stone-800 hover:border-rose-400'
+                                            }`}
+                                        >
+                                            <input
+                                                id="aceptoPolitica"
+                                                name="aceptoPolitica"
+                                                type="checkbox"
+                                                checked={aceptoPolitica}
+                                                onChange={e =>
+                                                    setAceptoPolitica(e.target.checked)
+                                                }
+                                                className="mt-0.5 w-4 h-4 accent-rose-600 rounded cursor-pointer shrink-0"
+                                            />
+                                            <span className="text-xs font-bold leading-snug">
+                                                {cms.reserva.politica_reserva.texto_checkbox ||
+                                                    'Leí y acepto la Política de Reserva de Turnos y Seña del 50%.'}{' '}
+                                                <span className="text-rose-600 font-black">*</span>
+                                            </span>
+                                        </label>
+                                    )}
 
                                 <button
                                     type="submit"

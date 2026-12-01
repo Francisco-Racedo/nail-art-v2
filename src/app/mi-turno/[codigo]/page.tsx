@@ -25,6 +25,8 @@ interface TurnoPublico {
     createdAt: string
     confirmadoEn?: string
     confirmadoPor?: 'dueno' | 'auto' | 'cliente'
+    politicaAceptada?: boolean
+    politicaAceptadaEn?: string
     motivoReprogramacion?: string
     fechaOriginal?: string
     horarioOriginal?: string
@@ -323,9 +325,15 @@ export default function MiTurnoPage() {
                         </p>
                     )}
                     {(turno.totalFinal || 0) > 0 && (
-                        <p className="text-sm font-black text-stone-800 mb-5">
+                        <p className="text-sm font-black text-stone-800 mb-3">
                             Total estimado: ${(turno.totalFinal || 0).toLocaleString('es-AR')}
                             {(turno.descuentoPct || 0) > 0 && ` (-${turno.descuentoPct}% aplicado)`}
+                        </p>
+                    )}
+
+                    {turno.politicaAceptada && (
+                        <p className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 mb-5">
+                            ✓ Turno registrado bajo la Política de Reserva y Seña del 50% de {turno.nombreNegocio}.
                         </p>
                     )}
 

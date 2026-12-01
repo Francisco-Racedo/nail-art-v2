@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import { toast, Toaster } from 'sonner'
 import CalendarioReserva from '@/components/CalendarioReserva'
+import WhatsAppActionPrompt, { abrirWhatsAppSeguro } from '@/components/ui/WhatsAppActionPrompt'
 import { getHoyArgentina, getFinMesSiguienteArgentina } from '@/lib/utils'
 import type { DisponibilidadDia } from '@/lib/reservas-server'
 
@@ -51,6 +52,9 @@ export default function MiTurnoPage() {
     const [nuevaFecha, setNuevaFecha] = useState('')
     const [nuevoHorario, setNuevoHorario] = useState('')
     const [procesando, setProcesando] = useState(false)
+    const [wppPromptOpen, setWppPromptOpen] = useState(false)
+    const [wppBloqueado, setWppBloqueado] = useState(false)
+    const [wppEnviadoCliente, setWppEnviadoCliente] = useState(false)
 
     const cargarTurno = useCallback(async () => {
         if (!codigo) return
@@ -233,9 +237,12 @@ export default function MiTurnoPage() {
         return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
     }
 
-    const wppUrl = () => {
+    const wppPayload = () => {
         const msg = `Hola! Soy *${turno.nombre}*. Te escribo por mi turno de *${turno.servicio.split('(')[0].trim()}* del día *${fechaLatam}* a las *${turno.horario} hs* (Código: ${turno.codigo}). 💅`
-        return `https://wa.me/${turno.whatsappNumero || '5493813013850'}?text=${encodeURIComponent(msg)}`
+        return {
+            url: `https://wa.me/${turno.whatsappNumero || '5493813013850'}?text=${encodeURIComponent(msg)}`,
+            texto: msg
+        }
     }
 
     return (
@@ -445,14 +452,36 @@ export default function MiTurnoPage() {
 
                     {/* Acciones del cliente */}
                     <div className="flex flex-col gap-3">
-                        <a
-                            href={wppUrl()}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="w-full bg-[#25D366] hover:bg-[#20b857] text-white font-bold py-3.5 px-6 rounded-xl text-center text-sm shadow-md transition min-h-[48px] flex items-center justify-center"
+                        <button
+                            type="button"
+                            onClick={() => {
+                                const { url } = wppPayload()
+                                const { bloqueado } = abrirWhatsAppSeguro(url)
+                                setWppBloqueado(bloqueado)
+                                setWppPromptOpen(true)
+                            }}
+                            className="w-full bg-[#25D366] hover:bg-[#20b857] text-white font-bold py-3.5 px-6 rounded-xl text-center text-sm shadow-md transition min-h-[48px] flex items-center justify-center cursor-pointer"
                         >
-                            Contactar por WhatsApp
-                        </a>
+                            {wppEnviadoCliente
+                                ? '✓ Mensaje enviado por WhatsApp (Volver a abrir)'
+                                : 'Contactar por WhatsApp'}
+                        </button>
+
+                        <WhatsAppActionPrompt
+                            isOpen={wppPromptOpen}
+                            titulo="Contacto por WhatsApp"
+                            destinatario={turno.nombreNegocio}
+                            wppUrl={wppPayload().url}
+                            mensajeTexto={wppPayload().texto}
+                            popupBloqueado={wppBloqueado}
+                            confirmLabel="✓ Ya lo envié"
+                            cancelLabel="✕ No se envió"
+                            onConfirm={() => {
+                                setWppEnviadoCliente(true)
+                                setWppPromptOpen(false)
+                            }}
+                            onCancel={() => setWppPromptOpen(false)}
+                        />
 
                         {turno.estado !== 'cancelado' &&
                             turno.estado !== 'completado' &&

@@ -10,6 +10,7 @@ import { toast, Toaster } from 'sonner'
 import Link from 'next/link'
 import { Sparkles, Calendar, User, Cake, Phone, CheckCircle2, X } from 'lucide-react'
 import CalendarioReserva from './CalendarioReserva'
+import WhatsAppActionPrompt, { abrirWhatsAppSeguro } from './ui/WhatsAppActionPrompt'
 import {
     getHorariosDelDia,
     formatearDuracionLegible,
@@ -121,7 +122,8 @@ export default function AgendadorTurnos() {
     const [adicionalesCliente, setAdicionalesCliente] = useState<string[]>([])
     const [loading, setLoading] = useState(false)
     const [submitted, setSubmitted] = useState(false)
-    const [wppEnviado, setWppEnviado] = useState(false)
+    const [wppEstado, setWppEstado] = useState<'idle' | 'verificando' | 'enviado'>('idle')
+    const [wppBloqueado, setWppBloqueado] = useState(false)
     const [montoAbonar, setMontoAbonar] = useState(0)
     const [reservaId, setReservaId] = useState<number | null>(null)
     const [codigoTurno, setCodigoTurno] = useState<string | null>(null)
@@ -230,6 +232,8 @@ export default function AgendadorTurnos() {
         setNacDia('')
         setNacMes('')
         setNacAnio('')
+        setWppEstado('idle')
+        setWppBloqueado(false)
         reset()
     }
 
@@ -294,7 +298,7 @@ export default function AgendadorTurnos() {
         }
     }
 
-    function getWhatsapp() {
+    function getWhatsappPayload(): { url: string; texto: string } {
         const negocio = config.nombre_negocio || DEFAULT_CONFIG.nombre_negocio
         const numero = config.whatsapp_numero || DEFAULT_CONFIG.whatsapp_numero
         const fechaLatam = fecha.split('-').reverse().join('/')
@@ -316,7 +320,14 @@ export default function AgendadorTurnos() {
             config.pagos_habilitados && watchMetodoPago === 'transferencia'
                 ? `*NUEVO TURNO - COMPROBANTE*\n\nHola! Hice una reserva para ${watchServicio} a nombre de ${watchNombre}.${lineaAdicionales}${lineaTotal}${lineaVoucher}\nAdjunto comprobante por $${montoAbonar.toLocaleString('es-AR')}.\n\nDía: ${fechaLatam} a las ${horario} hs.${linkSeguimiento}\n¿Me envían confirmación? 💅`
                 : `*SOLICITUD DE TURNO - ${negocio!.toUpperCase()}*\n\nHola! Solicité un turno desde la web.\n*Cliente:* ${watchNombre}\n*Servicio:* ${watchServicio}${lineaAdicionales}${lineaTotal}${lineaVoucher}\n*Día:* ${fechaLatam} a las ${horario} hs.${linkSeguimiento}\n\n¡Muchas gracias! 💅✨`
-        return `https://wa.me/${numero}?text=${encodeURIComponent(msg)}`
+        return {
+            url: `https://wa.me/${numero}?text=${encodeURIComponent(msg)}`,
+            texto: msg
+        }
+    }
+
+    function getWhatsapp() {
+        return getWhatsappPayload().url
     }
 
     function getCalendar() {
@@ -582,39 +593,51 @@ export default function AgendadorTurnos() {
                                     </div>
                                 )}
 
-                                {!wppEnviado ? (
-                                    <div className="flex flex-col sm:flex-row gap-3 justify-center">
-                                        <a
-                                            href={getWhatsapp()}
-                                            onClick={() => setWppEnviado(true)}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="bg-gradient-to-r from-pink-500 to-orange-500 text-white py-3.5 px-7 rounded-full font-bold transition-all shadow-md hover:shadow-lg min-h-[48px] flex items-center justify-center"
-                                        >
-                                            Enviar aviso por WhatsApp
-                                        </a>
-                                        <a
-                                            href={getCalendar()}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="bg-white border border-stone-200 hover:bg-stone-50 text-stone-700 py-3.5 px-7 rounded-full font-semibold transition-all shadow-sm min-h-[48px] flex items-center justify-center"
-                                        >
-                                            Agendar en Google Calendar
-                                        </a>
-                                    </div>
-                                ) : (
-                                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 mt-4">
-                                        <p className="font-bold mb-1 text-emerald-700">
-                                            ¡Mensaje de WhatsApp listo!
-                                        </p>
-                                        <a
-                                            href={getWhatsapp()}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="text-stone-700 underline text-sm hover:text-pink-600 transition"
-                                        >
-                                            Volver a abrir WhatsApp
-                                        </a>
+                                <div className="flex flex-col sm:flex-row gap-3 justify-center">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            const { url } = getWhatsappPayload()
+                                            const { bloqueado } = abrirWhatsAppSeguro(url)
+                                            setWppBloqueado(bloqueado)
+                                            setWppEstado('verificando')
+                                        }}
+                                        className={`py-3.5 px-7 rounded-full font-bold transition-all shadow-md hover:shadow-lg min-h-[48px] flex items-center justify-center cursor-pointer ${
+                                            wppEstado === 'enviado'
+                                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                                : 'bg-gradient-to-r from-pink-500 to-orange-500 text-white'
+                                        }`}
+                                    >
+                                        {wppEstado === 'enviado'
+                                            ? '✓ Aviso enviado por WhatsApp (Volver a abrir)'
+                                            : 'Enviar aviso por WhatsApp'}
+                                    </button>
+                                    <a
+                                        href={getCalendar()}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="bg-white border border-stone-200 hover:bg-stone-50 text-stone-700 py-3.5 px-7 rounded-full font-semibold transition-all shadow-sm min-h-[48px] flex items-center justify-center"
+                                    >
+                                        Agendar en Google Calendar
+                                    </a>
+                                </div>
+
+                                {wppEstado === 'verificando' && (
+                                    <div className="max-w-lg mx-auto mt-2">
+                                        <WhatsAppActionPrompt
+                                            isOpen={true}
+                                            titulo="Aviso de Turno"
+                                            destinatario={
+                                                config.nombre_negocio || DEFAULT_CONFIG.nombre_negocio
+                                            }
+                                            wppUrl={getWhatsappPayload().url}
+                                            mensajeTexto={getWhatsappPayload().texto}
+                                            popupBloqueado={wppBloqueado}
+                                            confirmLabel="✓ Ya lo envié"
+                                            cancelLabel="✕ No se envió"
+                                            onConfirm={() => setWppEstado('enviado')}
+                                            onCancel={() => setWppEstado('idle')}
+                                        />
                                     </div>
                                 )}
 
@@ -623,7 +646,6 @@ export default function AgendadorTurnos() {
                                     onClick={() => {
                                         setSubmitted(false)
                                         handleLimpiarFormulario()
-                                        setWppEnviado(false)
                                         setMontoAbonar(0)
                                     }}
                                     className="mt-7 text-stone-500 text-sm hover:text-pink-600 transition font-medium underline underline-offset-4"

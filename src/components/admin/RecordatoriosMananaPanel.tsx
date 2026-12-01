@@ -21,6 +21,7 @@ import {
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
 import { notificarCambioEnTiempoReal } from '@/app/providers'
+import WhatsAppActionPrompt, { abrirWhatsAppSeguro } from '@/components/ui/WhatsAppActionPrompt'
 import {
     Reserva,
     ESTADO_CONFIG,
@@ -108,6 +109,12 @@ export default function RecordatoriosMananaPanel({
         'todos' | 'pendientes' | 'enviados'
     >('todos')
     const [procesandoId, setProcesandoId] = useState<number | null>(null)
+    const [wppPendiente, setWppPendiente] = useState<{
+        reserva: Reserva
+        url: string
+        texto: string
+        bloqueado: boolean
+    } | null>(null)
 
     const nombreNegocio = config?.nombre_negocio || 'Pintaditas Nails'
     const direccionSalon =
@@ -183,8 +190,8 @@ export default function RecordatoriosMananaPanel({
         return turnosDelDia
     }, [turnosDelDia, filtroEstadoAviso])
 
-    const armarLinkRecordatorioWpp = (r: Reserva) => {
-        if (!r.celular) return '#'
+    const armarPayloadRecordatorioWpp = (r: Reserva): { url: string; texto: string } => {
+        if (!r.celular) return { url: '#', texto: '' }
         const num = celularParaWhatsapp(r.celular)
         const meta = parseReservaMeta(r.mp_preference_id, r.id)
         const desglose = calcularDesgloseReserva(r)
@@ -211,7 +218,10 @@ export default function RecordatoriosMananaPanel({
 
         const msg = `¡Hola *${r.nombre}*! 👋✨\nTe escribimos de *${nombreNegocio}* para recordarte tu turno programado para ${introDia} a las *${horaLimpia} hs*.\n\n💅 *Servicio:* ${srvLimpio}${adicTxt}${descTxt}\n💰 *Total estimado:* $${desglose.totalFinal.toLocaleString('es-AR')}\n📍 *Dirección:* ${direccionSalon}\n\nPodés consultar los detalles de tu reserva en tu enlace personal:\n👉 ${linkTurno}\n\n¡Te esperamos! 💖💅`
 
-        return `https://wa.me/${num}?text=${encodeURIComponent(msg)}`
+        return {
+            url: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`,
+            texto: msg
+        }
     }
 
     const marcarEstadoRecordatorio = async (
@@ -557,7 +567,7 @@ export default function RecordatoriosMananaPanel({
                             normalizarCelular(r.celular) ||
                             `nombre:${(r.nombre || '').toLowerCase().trim()}`
                         const hist = historialPorCliente.get(histKey)
-                        const wppUrl = armarLinkRecordatorioWpp(r)
+                        const wppPayload = armarPayloadRecordatorioWpp(r)
 
                         return (
                             <div
@@ -696,12 +706,18 @@ export default function RecordatoriosMananaPanel({
                                     {/* Bloque Derecho: Botones de Acción (WhatsApp en 1 Toque + Marcar + Editar) */}
                                     <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-stretch sm:items-center gap-2 shrink-0 pt-3 lg:pt-0 border-t lg:border-t-0 border-stone-200/70">
                                         {r.celular ? (
-                                            <a
-                                                href={wppUrl}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
+                                            <button
+                                                type="button"
                                                 onClick={() => {
-                                                    marcarEstadoRecordatorio(r, true, true)
+                                                    const { bloqueado } = abrirWhatsAppSeguro(
+                                                        wppPayload.url
+                                                    )
+                                                    setWppPendiente({
+                                                        reserva: r,
+                                                        url: wppPayload.url,
+                                                        texto: wppPayload.texto,
+                                                        bloqueado
+                                                    })
                                                 }}
                                                 className={`px-4 py-3 rounded-2xl text-xs font-black flex items-center justify-center gap-2 shadow-sm transition cursor-pointer ${
                                                     enviado
@@ -715,7 +731,7 @@ export default function RecordatoriosMananaPanel({
                                                         ? 'Reenviar WhatsApp'
                                                         : 'Enviar Recordatorio WhatsApp'}
                                                 </span>
-                                            </a>
+                                            </button>
                                         ) : (
                                             <button
                                                 type="button"
@@ -770,6 +786,34 @@ export default function RecordatoriosMananaPanel({
                                         </div>
                                     </div>
                                 </div>
+
+                                {wppPendiente?.reserva.id === r.id && (
+                                    <WhatsAppActionPrompt
+                                        isOpen={true}
+                                        titulo={
+                                            enviado
+                                                ? 'Reenvío de Recordatorio'
+                                                : 'Recordatorio de Turno'
+                                        }
+                                        destinatario={r.nombre}
+                                        wppUrl={wppPendiente.url}
+                                        mensajeTexto={wppPendiente.texto}
+                                        popupBloqueado={wppPendiente.bloqueado}
+                                        procesando={procesandoId === r.id}
+                                        confirmLabel={
+                                            enviado
+                                                ? '✓ Sí, mensaje reenviado'
+                                                : '✓ Sí, recordatorio enviado'
+                                        }
+                                        onConfirm={async () => {
+                                            if (!enviado) {
+                                                await marcarEstadoRecordatorio(r, true, true)
+                                            }
+                                            setWppPendiente(null)
+                                        }}
+                                        onCancel={() => setWppPendiente(null)}
+                                    />
+                                )}
                             </div>
                         )
                     })}

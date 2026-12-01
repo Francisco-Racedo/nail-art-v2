@@ -29,6 +29,7 @@ import { useRouter } from 'next/navigation'
 import { notificarCambioEnTiempoReal } from '@/app/providers'
 import GiftCardModal from '../GiftCardModal'
 import { ConfirmBottomSheetModal } from '../ui/BottomSheetModal'
+import WhatsAppActionPrompt, { abrirWhatsAppSeguro } from '../ui/WhatsAppActionPrompt'
 import {
     ModalData,
     EstadoReserva,
@@ -167,6 +168,14 @@ export default function TurnoModal({
     )
     const [notasTurno, setNotasTurno] = useState(modalData.notas_turno || '')
     const [guardandoFicha, setGuardandoFicha] = useState(false)
+    const [wppPendiente, setWppPendiente] = useState<{
+        tipo: 'confirmacion' | 'reprogramar' | 'recordatorio_24h' | 'proximo_service'
+        titulo: string
+        url: string
+        texto: string
+        bloqueado: boolean
+    } | null>(null)
+    const [procesandoWpp, setProcesandoWpp] = useState(false)
 
     // Sincronizar si cambia el turno seleccionado
     useEffect(() => {
@@ -197,6 +206,7 @@ export default function TurnoModal({
         setEmailCliente(modalData.email || '')
         setNacimientoCliente(modalData.fecha_nacimiento || '')
         setNotasTurno(modalData.notas_turno || '')
+        setWppPendiente(null)
     }, [modalData.id])
 
     // Consultar disponibilidad real en vivo cada vez que cambia `nuevaFecha`
@@ -346,16 +356,16 @@ export default function TurnoModal({
     const codigoPublico = modalData.codigo || `T${modalData.id}`
     const linkSeguimiento = `${getOrigin()}/mi-turno/${codigoPublico}`
 
-    const getWppLink = (
+    const getWppPayload = (
         tipo:
             | 'confirmacion'
             | 'reprogramar'
             | 'recordatorio_24h'
             | 'proximo_service'
             | 'cumple' = 'confirmacion'
-    ) => {
+    ): { url: string; texto: string } => {
         const cel = celularCliente || modalData.celular
-        if (!cel) return '#'
+        if (!cel) return { url: '#', texto: '' }
         const num = celularParaWhatsapp(cel)
         const fechaLatam = (nuevaFecha || modalData.fecha)
             .split('-')
@@ -364,40 +374,82 @@ export default function TurnoModal({
         const horaFinal = usarHorarioCustom && horarioCustom ? horarioCustom : nuevoHorario || modalData.hora
         const srvLimpio = servicioElegido.split('(')[0].trim()
 
+        let text = ''
         if (tipo === 'reprogramar') {
-            const text = `Hola *${nombreCliente}* 👋\nTe escribimos de *${nombreNegocio}*.\nSurgió un imprevisto con tu turno del *${fechaLatam}* a las *${horaFinal} hs* (${srvLimpio}).\n\nPodés elegir el nuevo día y horario que te quede más cómodo directamente desde tu enlace:\n👉 ${linkSeguimiento}\n\n¡Mil disculpas y muchas gracias! 💅✨`
-            return `https://wa.me/${num}?text=${encodeURIComponent(text)}`
+            text = `Hola *${nombreCliente}* 👋\nTe escribimos de *${nombreNegocio}*.\nSurgió un imprevisto con tu turno del *${fechaLatam}* a las *${horaFinal} hs* (${srvLimpio}).\n\nPodés elegir el nuevo día y horario que te quede más cómodo directamente desde tu enlace:\n👉 ${linkSeguimiento}\n\n¡Mil disculpas y muchas gracias! 💅✨`
+        } else if (tipo === 'recordatorio_24h') {
+            text = `¡Hola *${nombreCliente}*! 👋✨\nTe recordamos tu turno en *${nombreNegocio}* para *${srvLimpio}* el día *${fechaLatam}* a las *${horaFinal} hs*.\n\nPodés ver los detalles de tu turno aquí:\n👉 ${linkSeguimiento}\n\n¡Te esperamos! 💖💅`
+        } else if (tipo === 'proximo_service') {
+            text = `¡Hola *${nombreCliente}*! 💖✨\nTe escribimos de *${nombreNegocio}*. Según el lapso de *${diasService} días* que acordamos para cuidar el crecimiento de tus uñas (${srvLimpio}), tu próximo service/retoque te tocaría alrededor del *${fechaSugeridaService}*.\n\nSi querés ir reservando tu lugar, avisanos o elegí tu horario desde la web. ¡Te esperamos! 💅✨`
+        } else if (tipo === 'cumple') {
+            text = `¡Hola *${nombreCliente}*! 🎂✨\nEn *${nombreNegocio}* celebramos tu Día Especial y queremos regalarte un beneficio especial en tu turno de *${srvLimpio}*. ¡Te esperamos! 💅🎉`
+        } else {
+            const descTxt =
+                descuento > 0
+                    ? `\n🎁 *Beneficio aplicado:* ${descuento}% OFF (${motivoDescuento})`
+                    : ''
+            const adicTxt =
+                adicionalesSel.length > 0
+                    ? `\n✨ *Adicionales:* ${adicionalesSel
+                          .map(id => ADICIONALES_RAPIDOS.find(a => a.id === id)?.label)
+                          .filter(Boolean)
+                          .join(', ')}`
+                    : ''
+
+            text = `Hola *${nombreCliente}* 👋\nTe escribimos de *${nombreNegocio}*. Confirmamos tu turno para *${srvLimpio}* el día *${fechaLatam}* a las *${horaFinal} hs*.${adicTxt}${descTxt}\n💰 *Total estimado:* $${calculoPrecio.totalFinal.toLocaleString('es-AR')}\n\nEnlace de tu turno (estado o reprogramación):\n👉 ${linkSeguimiento}\n\n¡Te esperamos! 💅✨`
         }
 
-        if (tipo === 'recordatorio_24h') {
-            const text = `¡Hola *${nombreCliente}*! 👋✨\nTe recordamos tu turno en *${nombreNegocio}* para *${srvLimpio}* el día *${fechaLatam}* a las *${horaFinal} hs*.\n\nPodés ver los detalles de tu turno aquí:\n👉 ${linkSeguimiento}\n\n¡Te esperamos! 💖💅`
-            return `https://wa.me/${num}?text=${encodeURIComponent(text)}`
+        return {
+            url: `https://wa.me/${num}?text=${encodeURIComponent(text)}`,
+            texto: text
         }
+    }
 
-        if (tipo === 'proximo_service') {
-            const text = `¡Hola *${nombreCliente}*! 💖✨\nTe escribimos de *${nombreNegocio}*. Según el lapso de *${diasService} días* que acordamos para cuidar el crecimiento de tus uñas (${srvLimpio}), tu próximo service/retoque te tocaría alrededor del *${fechaSugeridaService}*.\n\nSi querés ir reservando tu lugar, avisanos o elegí tu horario desde la web. ¡Te esperamos! 💅✨`
-            return `https://wa.me/${num}?text=${encodeURIComponent(text)}`
+    const iniciarAccionWpp = (
+        tipo: 'confirmacion' | 'reprogramar' | 'recordatorio_24h' | 'proximo_service',
+        titulo: string
+    ) => {
+        const { url, texto } = getWppPayload(tipo)
+        if (url === '#') {
+            toast.error('Esta clienta no tiene un número de WhatsApp cargado.')
+            return
         }
+        const { bloqueado } = abrirWhatsAppSeguro(url)
+        setWppPendiente({ tipo, titulo, url, texto, bloqueado })
+    }
 
-        if (tipo === 'cumple') {
-            const text = `¡Hola *${nombreCliente}*! 🎂✨\nEn *${nombreNegocio}* celebramos tu Día Especial y queremos regalarte un beneficio especial en tu turno de *${srvLimpio}*. ¡Te esperamos! 💅🎉`
-            return `https://wa.me/${num}?text=${encodeURIComponent(text)}`
+    const confirmarAccionWpp = async () => {
+        if (!wppPendiente) return
+        const { tipo } = wppPendiente
+        setProcesandoWpp(true)
+        try {
+            if (tipo === 'confirmacion') {
+                await actualizarEstado('confirmado')
+            } else if (tipo === 'reprogramar') {
+                await actualizarEstado('reprogramar')
+            } else if (tipo === 'recordatorio_24h') {
+                await patchTurno(
+                    { notificacion_enviada: true },
+                    'Recordatorio de turno marcado como enviado ✓'
+                )
+                setModalData(prev =>
+                    prev ? { ...prev, notificacion_enviada: true } : null
+                )
+            } else if (tipo === 'proximo_service') {
+                await patchTurno(
+                    { service_recordado: true },
+                    'Aviso de próximo service marcado como enviado ✓'
+                )
+                setModalData(prev =>
+                    prev ? { ...prev, service_recordado: true } : null
+                )
+            }
+            setWppPendiente(null)
+        } catch {
+            // El toast de error ya lo muestra patchTurno / actualizarEstado
+        } finally {
+            setProcesandoWpp(false)
         }
-
-        const descTxt =
-            descuento > 0
-                ? `\n🎁 *Beneficio aplicado:* ${descuento}% OFF (${motivoDescuento})`
-                : ''
-        const adicTxt =
-            adicionalesSel.length > 0
-                ? `\n✨ *Adicionales:* ${adicionalesSel
-                      .map(id => ADICIONALES_RAPIDOS.find(a => a.id === id)?.label)
-                      .filter(Boolean)
-                      .join(', ')}`
-                : ''
-
-        const text = `Hola *${nombreCliente}* 👋\nTe escribimos de *${nombreNegocio}*. Confirmamos tu turno para *${srvLimpio}* el día *${fechaLatam}* a las *${horaFinal} hs*.${adicTxt}${descTxt}\n💰 *Total estimado:* $${calculoPrecio.totalFinal.toLocaleString('es-AR')}\n\nEnlace de tu turno (estado o reprogramación):\n👉 ${linkSeguimiento}\n\n¡Te esperamos! 💅✨`
-        return `https://wa.me/${num}?text=${encodeURIComponent(text)}`
     }
 
     const patchTurno = async (
@@ -819,18 +871,16 @@ export default function TurnoModal({
                             <div className="flex flex-wrap items-center gap-2.5">
                                 {/* 1. CONFIRMAR TURNO: Solo visible cuando el turno está PENDIENTE */}
                                 {modalData.estado === 'pendiente' && (
-                                    <a
-                                        href={getWppLink('confirmacion')}
-                                        onClick={() => {
-                                            actualizarEstado('confirmado')
-                                        }}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="flex-1 min-w-[180px] flex items-center justify-center gap-2 bg-[#25D366] hover:bg-[#20b857] text-white font-bold py-2.5 px-4 rounded-xl text-xs shadow-sm transition"
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            iniciarAccionWpp('confirmacion', 'Confirmar Turno')
+                                        }
+                                        className="flex-1 min-w-[180px] flex items-center justify-center gap-2 bg-[#25D366] hover:bg-[#20b857] text-white font-bold py-2.5 px-4 rounded-xl text-xs shadow-sm transition cursor-pointer"
                                     >
                                         <Send className="w-3.5 h-3.5" />
                                         Confirmar Turno
-                                    </a>
+                                    </button>
                                 )}
 
                                 {/* 2. RECORDATORIO 24H: Visible en PENDIENTE y CONFIRMADO; se deshabilita una vez enviado */}
@@ -847,32 +897,19 @@ export default function TurnoModal({
                                             Recordatorio Enviado ✓
                                         </button>
                                     ) : (
-                                        <a
-                                            href={getWppLink('recordatorio_24h')}
-                                            onClick={() => {
-                                                patchTurno(
-                                                    { notificacion_enviada: true },
-                                                    'Recordatorio de turno marcado como enviado ✓'
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                iniciarAccionWpp(
+                                                    'recordatorio_24h',
+                                                    'Recordatorio de Turno'
                                                 )
-                                                    .then(() => {
-                                                        setModalData(prev =>
-                                                            prev
-                                                                ? {
-                                                                      ...prev,
-                                                                      notificacion_enviada: true
-                                                                  }
-                                                                : null
-                                                        )
-                                                    })
-                                                    .catch(() => {})
-                                            }}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="flex-1 min-w-[180px] flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 px-4 rounded-xl text-xs shadow-sm transition"
+                                            }
+                                            className="flex-1 min-w-[180px] flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 px-4 rounded-xl text-xs shadow-sm transition cursor-pointer"
                                         >
                                             <Clock className="w-3.5 h-3.5" />
                                             Recordatorio de Turno
-                                        </a>
+                                        </button>
                                     ))}
 
                                 {/* 3. LINK PARA REPROGRAMAR: Visible en PENDIENTE, CONFIRMADO y REPROGRAMAR (bloqueado cuando ya está en reprogramar) */}
@@ -890,18 +927,19 @@ export default function TurnoModal({
                                             Link Reprogramar Enviado ✓
                                         </button>
                                     ) : (
-                                        <a
-                                            href={getWppLink('reprogramar')}
-                                            onClick={() => {
-                                                actualizarEstado('reprogramar')
-                                            }}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="flex-1 min-w-[180px] flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 px-4 rounded-xl text-xs shadow-sm transition"
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                iniciarAccionWpp(
+                                                    'reprogramar',
+                                                    'Link para Reprogramar'
+                                                )
+                                            }
+                                            className="flex-1 min-w-[180px] flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 px-4 rounded-xl text-xs shadow-sm transition cursor-pointer"
                                         >
                                             <RefreshCw className="w-3.5 h-3.5" />
                                             Link para Reprogramar
-                                        </a>
+                                        </button>
                                     ))}
 
                                 {/* 4. RECORDAR SERVICE: Solo visible cuando el turno ya fue COMPLETADO; se deshabilita una vez enviado */}
@@ -917,34 +955,33 @@ export default function TurnoModal({
                                             Service Recordado ({diasService} d) ✓
                                         </button>
                                     ) : (
-                                        <a
-                                            href={getWppLink('proximo_service')}
-                                            onClick={() => {
-                                                patchTurno(
-                                                    { service_recordado: true },
-                                                    'Aviso de próximo service marcado como enviado ✓'
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                iniciarAccionWpp(
+                                                    'proximo_service',
+                                                    `Recordar Service (${diasService} d)`
                                                 )
-                                                    .then(() => {
-                                                        setModalData(prev =>
-                                                            prev
-                                                                ? {
-                                                                      ...prev,
-                                                                      service_recordado: true
-                                                                  }
-                                                                : null
-                                                        )
-                                                    })
-                                                    .catch(() => {})
-                                            }}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="flex-1 min-w-[180px] flex items-center justify-center gap-2 bg-gradient-to-r from-rose-500 to-orange-500 hover:from-rose-600 hover:to-orange-600 text-white font-bold py-2.5 px-4 rounded-xl text-xs shadow-sm transition"
+                                            }
+                                            className="flex-1 min-w-[180px] flex items-center justify-center gap-2 bg-gradient-to-r from-rose-500 to-orange-500 hover:from-rose-600 hover:to-orange-600 text-white font-bold py-2.5 px-4 rounded-xl text-xs shadow-sm transition cursor-pointer"
                                         >
                                             <Bell className="w-3.5 h-3.5" />
                                             Recordar Service ({diasService} d)
-                                        </a>
+                                        </button>
                                     ))}
                             </div>
+
+                            <WhatsAppActionPrompt
+                                isOpen={!!wppPendiente}
+                                titulo={wppPendiente?.titulo || ''}
+                                destinatario={nombreCliente}
+                                wppUrl={wppPendiente?.url || '#'}
+                                mensajeTexto={wppPendiente?.texto || ''}
+                                popupBloqueado={!!wppPendiente?.bloqueado}
+                                procesando={procesandoWpp}
+                                onConfirm={confirmarAccionWpp}
+                                onCancel={() => setWppPendiente(null)}
+                            />
                         </div>
                     )}
             </div>
@@ -1545,32 +1582,19 @@ export default function TurnoModal({
                                         Service Recordado ✓
                                     </button>
                                 ) : (
-                                    <a
-                                        href={getWppLink('proximo_service')}
-                                        onClick={() => {
-                                            patchTurno(
-                                                { service_recordado: true },
-                                                'Aviso de próximo service marcado como enviado ✓'
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            iniciarAccionWpp(
+                                                'proximo_service',
+                                                `Recordar Service (${diasService} d)`
                                             )
-                                                .then(() => {
-                                                    setModalData(prev =>
-                                                        prev
-                                                            ? {
-                                                                  ...prev,
-                                                                  service_recordado: true
-                                                              }
-                                                            : null
-                                                    )
-                                                })
-                                                .catch(() => {})
-                                        }}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold px-3 py-2 rounded-xl flex items-center gap-1.5 shrink-0"
+                                        }
+                                        className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold px-3 py-2 rounded-xl flex items-center gap-1.5 shrink-0 cursor-pointer"
                                     >
                                         <Send className="w-3.5 h-3.5" />
                                         Avisar WhatsApp
-                                    </a>
+                                    </button>
                                 ))}
                         </div>
                     </div>

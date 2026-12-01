@@ -19,7 +19,8 @@ import {
     X,
     Copy,
     Wand2,
-    AlertTriangle
+    AlertTriangle,
+    ChevronDown
 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
@@ -84,8 +85,13 @@ export default function TabNegocio({
     guardandoConfig,
     handleSaveConfig
 }: TabNegocioProps) {
-    // Estado local para agregar horarios personalizados por día
+    // Estado local para agregar horarios personalizados por día y desplegar cada día
     const [nuevoHorarioPorDia, setNuevoHorarioPorDia] = useState<Record<string, string>>({})
+    const [diasExpandidos, setDiasExpandidos] = useState<Record<string, boolean>>({})
+
+    const toggleExpandirDia = (dayKey: string) => {
+        setDiasExpandidos(prev => ({ ...prev, [dayKey]: !prev[dayKey] }))
+    }
     const [conflictosPendientes, setConflictosPendientes] = useState<
         { id: number; nombre: string; fecha: string; horario: string }[]
     >([])
@@ -499,7 +505,7 @@ export default function TabNegocio({
                         </div>
                     </div>
 
-                    {/* Editor Día por Día (Lunes a Domingo) */}
+                    {/* Editor Día por Día (Lunes a Domingo) en formato desplegable */}
                     <div className="space-y-3 pt-2 border-t border-stone-100">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
@@ -507,12 +513,34 @@ export default function TabNegocio({
                                     Días de Atención y Horarios por Día (Lunes a Domingo)
                                 </h4>
                                 <p className="text-[11px] text-stone-500">
-                                    Cada día puede tener sus propios turnos o estar cerrado. Para feriados o fechas puntuales, usá &ldquo;Configurar Horarios del Día&rdquo; en Agenda.
+                                    Tocá cualquier día para desplegar y editar sus horarios. Para feriados o fechas puntuales, usá &ldquo;Configurar Horarios del Día&rdquo; en Agenda.
                                 </p>
                             </div>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const algunoAbierto = DIAS_SEMANA_ORDEN.some(
+                                        d => diasExpandidos[d.key]
+                                    )
+                                    if (algunoAbierto) {
+                                        setDiasExpandidos({})
+                                    } else {
+                                        const todos: Record<string, boolean> = {}
+                                        DIAS_SEMANA_ORDEN.forEach(d => {
+                                            todos[d.key] = true
+                                        })
+                                        setDiasExpandidos(todos)
+                                    }
+                                }}
+                                className="text-[11px] font-bold px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-200 transition cursor-pointer shrink-0"
+                            >
+                                {DIAS_SEMANA_ORDEN.some(d => diasExpandidos[d.key])
+                                    ? 'Contraer todos'
+                                    : 'Desplegar todos'}
+                            </button>
                         </div>
 
-                        <div className="grid grid-cols-1 gap-3">
+                        <div className="grid grid-cols-1 gap-2">
                             {DIAS_SEMANA_ORDEN.map(dia => {
                                 const cfgDia = horarioSemanal[dia.key] || {
                                     abierto: false,
@@ -520,22 +548,38 @@ export default function TabNegocio({
                                 }
                                 const esAbierto = cfgDia.abierto && cfgDia.horarios.length > 0
                                 const esDomingo = dia.key === '0'
+                                const expandido = !!diasExpandidos[dia.key]
 
                                 return (
                                     <div
                                         key={dia.key}
-                                        className={`rounded-2xl border p-4 transition ${
+                                        className={`rounded-2xl border transition overflow-hidden ${
                                             esAbierto
                                                 ? 'bg-white border-stone-200/90 shadow-2xs'
                                                 : 'bg-stone-50/80 border-stone-200/60'
                                         }`}
                                     >
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <div className="flex items-center gap-2.5">
+                                        {/* Cabecera clickeable del desplegable */}
+                                        <div
+                                            role="button"
+                                            tabIndex={0}
+                                            onClick={() => toggleExpandirDia(dia.key)}
+                                            onKeyDown={e => {
+                                                if (e.key === 'Enter' || e.key === ' ') {
+                                                    e.preventDefault()
+                                                    toggleExpandirDia(dia.key)
+                                                }
+                                            }}
+                                            className="px-4 py-3 flex items-center justify-between gap-2 cursor-pointer hover:bg-stone-50/70 transition select-none"
+                                        >
+                                            <div className="flex flex-wrap items-center gap-2 min-w-0">
                                                 <button
                                                     type="button"
-                                                    onClick={() => toggleDiaAbierto(dia.key)}
-                                                    className={`px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer ${
+                                                    onClick={e => {
+                                                        e.stopPropagation()
+                                                        toggleDiaAbierto(dia.key)
+                                                    }}
+                                                    className={`px-3 py-1 rounded-xl text-xs font-black transition cursor-pointer shrink-0 ${
                                                         esAbierto
                                                             ? 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-2xs'
                                                             : 'bg-stone-200 hover:bg-stone-300 text-stone-700'
@@ -547,7 +591,7 @@ export default function TabNegocio({
                                                     {dia.label}
                                                 </span>
                                                 <span
-                                                    className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                                                    className={`text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
                                                         esAbierto
                                                             ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                                             : 'bg-stone-100 text-stone-500 border border-stone-200'
@@ -563,75 +607,147 @@ export default function TabNegocio({
                                                           ? 'Cerrado por defecto'
                                                           : 'Sin atención'}
                                                 </span>
+                                                {esAbierto && !expandido && (
+                                                    <span className="text-[11px] font-medium text-stone-500 truncate hidden sm:inline">
+                                                        • {cfgDia.horarios.join(', ')} hs
+                                                    </span>
+                                                )}
                                             </div>
 
-                                            {esAbierto && (
-                                                <div className="flex flex-wrap items-center gap-1.5">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => aplicarFranjaADia(dia.key)}
-                                                        className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition cursor-pointer"
-                                                        title="Reemplazar por los turnos calculados con Apertura/Cierre/Duración"
-                                                    >
-                                                        Aplicar franja
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            copiarHorariosDeDia(dia.key, false)
-                                                        }
-                                                        className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-200 inline-flex items-center gap-1 transition cursor-pointer"
-                                                    >
-                                                        <Copy className="w-3 h-3" /> Copiar Lun–Sáb
-                                                    </button>
-                                                </div>
-                                            )}
+                                            <div className="flex items-center gap-2 shrink-0">
+                                                <span className="text-[11px] font-semibold text-stone-400 hidden sm:inline">
+                                                    {expandido ? 'Ocultar' : 'Editar'}
+                                                </span>
+                                                <ChevronDown
+                                                    className={`w-4 h-4 text-stone-500 transition-transform duration-200 ${
+                                                        expandido ? 'rotate-180 text-rose-600' : ''
+                                                    }`}
+                                                />
+                                            </div>
                                         </div>
 
-                                        {esAbierto && (
-                                            <div className="mt-3 pt-3 border-t border-stone-100 space-y-2.5">
-                                                <div className="flex flex-wrap items-center gap-1.5">
-                                                    {cfgDia.horarios.map(h => (
-                                                        <span
-                                                            key={h}
-                                                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold bg-rose-50 text-rose-900 border border-rose-200"
-                                                        >
-                                                            <span>{h} hs</span>
+                                        {/* Contenido desplegable */}
+                                        {expandido && (
+                                            <div className="px-4 pb-4 pt-3 border-t border-stone-100 space-y-3 bg-stone-50/40">
+                                                {esAbierto ? (
+                                                    <>
+                                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                                            <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                                                                Horarios habilitados para {dia.label}:
+                                                            </span>
+                                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        aplicarFranjaADia(dia.key)
+                                                                    }
+                                                                    className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition cursor-pointer"
+                                                                    title="Reemplazar por los turnos calculados con Apertura/Cierre/Duración"
+                                                                >
+                                                                    Aplicar franja
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        copiarHorariosDeDia(
+                                                                            dia.key,
+                                                                            false
+                                                                        )
+                                                                    }
+                                                                    className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white hover:bg-stone-100 text-stone-700 border border-stone-200 inline-flex items-center gap-1 transition cursor-pointer"
+                                                                >
+                                                                    <Copy className="w-3 h-3" />{' '}
+                                                                    Copiar Lun–Sáb
+                                                                </button>
+                                                            </div>
+                                                        </div>
+
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            {cfgDia.horarios.map(h => (
+                                                                <span
+                                                                    key={h}
+                                                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold bg-rose-50 text-rose-900 border border-rose-200"
+                                                                >
+                                                                    <span>{h} hs</span>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            quitarHorarioDeDia(
+                                                                                dia.key,
+                                                                                h
+                                                                            )
+                                                                        }
+                                                                        title={`Quitar ${h} hs`}
+                                                                        className="hover:bg-rose-200/70 rounded-full p-0.5 text-rose-600 transition cursor-pointer"
+                                                                    >
+                                                                        <X className="w-3 h-3" />
+                                                                    </button>
+                                                                </span>
+                                                            ))}
+                                                        </div>
+
+                                                        <div className="flex flex-wrap items-center gap-2">
+                                                            <input
+                                                                type="time"
+                                                                value={
+                                                                    nuevoHorarioPorDia[dia.key] ||
+                                                                    ''
+                                                                }
+                                                                onChange={e =>
+                                                                    setNuevoHorarioPorDia(prev => ({
+                                                                        ...prev,
+                                                                        [dia.key]: e.target.value
+                                                                    }))
+                                                                }
+                                                                className="bg-white border border-stone-200 rounded-xl px-2.5 py-1.5 text-xs font-bold text-stone-800 focus:outline-none focus:border-rose-400"
+                                                            />
                                                             <button
                                                                 type="button"
                                                                 onClick={() =>
-                                                                    quitarHorarioDeDia(dia.key, h)
+                                                                    agregarHorarioADia(dia.key)
                                                                 }
-                                                                title={`Quitar ${h} hs`}
-                                                                className="hover:bg-rose-200/70 rounded-full p-0.5 text-rose-600 transition cursor-pointer"
+                                                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-black text-white text-xs font-bold transition cursor-pointer"
                                                             >
-                                                                <X className="w-3 h-3" />
+                                                                <Plus className="w-3.5 h-3.5" />
+                                                                Agregar horario
                                                             </button>
+                                                        </div>
+                                                    </>
+                                                ) : (
+                                                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500">
+                                                        <span>
+                                                            Este día está cerrado. Tocá{' '}
+                                                            <strong>Cerrado</strong> o agregá un
+                                                            horario para habilitarlo.
                                                         </span>
-                                                    ))}
-                                                </div>
-
-                                                <div className="flex flex-wrap items-center gap-2">
-                                                    <input
-                                                        type="time"
-                                                        value={nuevoHorarioPorDia[dia.key] || ''}
-                                                        onChange={e =>
-                                                            setNuevoHorarioPorDia(prev => ({
-                                                                ...prev,
-                                                                [dia.key]: e.target.value
-                                                            }))
-                                                        }
-                                                        className="bg-stone-50 border border-stone-200 rounded-xl px-2.5 py-1.5 text-xs font-bold text-stone-800 focus:outline-none focus:border-rose-400"
-                                                    />
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => agregarHorarioADia(dia.key)}
-                                                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-black text-white text-xs font-bold transition cursor-pointer"
-                                                    >
-                                                        <Plus className="w-3.5 h-3.5" />
-                                                        Agregar horario
-                                                    </button>
-                                                </div>
+                                                        <div className="flex items-center gap-2">
+                                                            <input
+                                                                type="time"
+                                                                value={
+                                                                    nuevoHorarioPorDia[dia.key] ||
+                                                                    ''
+                                                                }
+                                                                onChange={e =>
+                                                                    setNuevoHorarioPorDia(prev => ({
+                                                                        ...prev,
+                                                                        [dia.key]: e.target.value
+                                                                    }))
+                                                                }
+                                                                className="bg-white border border-stone-200 rounded-xl px-2.5 py-1.5 text-xs font-bold text-stone-800"
+                                                            />
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    agregarHorarioADia(dia.key)
+                                                                }
+                                                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-black text-white text-xs font-bold transition cursor-pointer"
+                                                            >
+                                                                <Plus className="w-3.5 h-3.5" />
+                                                                Habilitar con horario
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                )}
                                             </div>
                                         )}
                                     </div>

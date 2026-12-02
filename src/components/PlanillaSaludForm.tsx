@@ -88,6 +88,7 @@ export default function PlanillaSaludForm({
     }, [codigoTurno, telefonoInicial, nombreInicial, forzarEdicion])
 
     function setRespuestaValor(id: PreguntaSaludId, valor: 'si' | 'no') {
+        if (errorMsg) setErrorMsg('')
         setRespuestas(prev => ({
             ...prev,
             [id]: {
@@ -99,6 +100,7 @@ export default function PlanillaSaludForm({
     }
 
     function setRespuestaDetalle(id: PreguntaSaludId, detalle: string) {
+        if (errorMsg) setErrorMsg('')
         setRespuestas(prev => ({
             ...prev,
             [id]: {
@@ -544,11 +546,23 @@ export default function PlanillaSaludForm({
                     </div>
 
                     {/* Declaración de veracidad */}
-                    <label className="flex items-start gap-3 p-4 rounded-2xl border border-rose-200 bg-rose-50/50 cursor-pointer">
+                    <label
+                        className={`flex items-start gap-3 p-4 rounded-2xl border cursor-pointer transition-colors ${
+                            !declaracionVeracidad && errorMsg.toLowerCase().includes('casilla')
+                                ? 'border-red-400 bg-red-50/70'
+                                : 'border-rose-200 bg-rose-50/50'
+                        }`}
+                    >
                         <input
                             type="checkbox"
                             checked={declaracionVeracidad}
-                            onChange={e => setDeclaracionVeracidad(e.target.checked)}
+                            onChange={e => {
+                                const checked = e.target.checked
+                                setDeclaracionVeracidad(checked)
+                                if (checked && errorMsg) {
+                                    setErrorMsg('')
+                                }
+                            }}
                             className="mt-1 w-4 h-4 accent-rose-600 shrink-0"
                         />
                         <span className="text-xs sm:text-sm text-stone-800 leading-relaxed">

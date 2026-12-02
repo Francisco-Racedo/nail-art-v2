@@ -26,7 +26,7 @@ export default async function HomePage() {
         <main className="font-sans bg-gradient-to-br from-[#F9ECE6] via-[#FDF8F5] to-[#F5E4DC] p-2 sm:p-4 md:p-6 lg:p-10 min-h-screen">
             <div className="bg-[#FAF6F2] rounded-[2rem] sm:rounded-[2.75rem] md:rounded-[3.5rem] shadow-[0_35px_80px_-20px_rgba(90,45,55,0.22)] overflow-hidden max-w-7xl mx-auto relative border border-white/80">
                 <NavBar initialNombre={nombreNegocio} />
-                <HeroSection initialNombre={nombreNegocio} />
+                <HeroSection initialNombre={nombreNegocio} initialCms={cms} />
                 <CarouselGaleria />
                 <ReelsSection />
 

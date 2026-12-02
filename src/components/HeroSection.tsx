@@ -4,10 +4,16 @@ import { motion } from 'framer-motion'
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Sparkles, ArrowDownRight } from 'lucide-react'
-import { DEFAULT_CMS_CONTENIDO, mergeCMSContenido } from '@/lib/cms-types'
+import { CMSContenido, DEFAULT_CMS_CONTENIDO, mergeCMSContenido } from '@/lib/cms-types'
 import { IconoAnimadoRenderer } from './SeccionesPersonalizadas'
 
-export default function HeroSection({ initialNombre }: { initialNombre?: string }) {
+export default function HeroSection({
+    initialNombre,
+    initialCms
+}: {
+    initialNombre?: string
+    initialCms?: CMSContenido
+}) {
     const [mounted, setMounted] = useState(false)
     useEffect(() => setMounted(true), [])
 
@@ -21,7 +27,8 @@ export default function HeroSection({ initialNombre }: { initialNombre?: string 
         staleTime: 10_000
     })
 
-    const cms = config?.cms ? mergeCMSContenido(config.cms) : DEFAULT_CMS_CONTENIDO
+    const cmsRaw = config?.cms || initialCms
+    const cms = cmsRaw ? mergeCMSContenido(cmsRaw) : DEFAULT_CMS_CONTENIDO
     if (!cms.hero.visible) return null
 
     const firmaNegocio = config?.nombre_negocio || initialNombre || 'Pintaditas Nails'

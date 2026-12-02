@@ -32,7 +32,7 @@ import {
 import GiftCardModal from '../GiftCardModal'
 import BottomSheetModal, { ConfirmBottomSheetModal } from '../ui/BottomSheetModal'
 import WhatsAppActionPrompt, { abrirWhatsAppSeguro } from '../ui/WhatsAppActionPrompt'
-import FichaSaludModal from './FichaSaludModal'
+import { FichaSaludContent } from './FichaSaludModal'
 import {
     celularParaWhatsapp,
     getHoyArgentina,
@@ -226,7 +226,13 @@ export default function ClientesPanel({
     const [turnoServicio, setTurnoServicio] = useState('')
     const [guardandoTurno, setGuardandoTurno] = useState(false)
     const [giftCardClient, setGiftCardClient] = useState<ResumenCliente | null>(null)
-    const [clienteSaludModal, setClienteSaludModal] = useState<ResumenCliente | null>(null)
+    const [tabPorCard, setTabPorCard] = useState<Record<string, 'resumen' | 'salud'>>({})
+    const [tabModalFicha, setTabModalFicha] = useState<'datos' | 'salud' | 'historial'>('datos')
+
+    const clienteEditando = useMemo(
+        () => (editandoKey ? listaClientes.find(c => c.key === editandoKey) || null : null),
+        [listaClientes, editandoKey]
+    )
 
     // Métricas superiores de cartera ampliadas
     const kpis = useMemo(() => {
@@ -343,10 +349,14 @@ export default function ClientesPanel({
         setFormEmail('')
         setFormNotas('')
         setFormEtiqueta('auto')
+        setTabModalFicha('datos')
         setModalFichaOpen(true)
     }
 
-    const abrirEditarClienta = (c: ResumenCliente) => {
+    const abrirEditarClienta = (
+        c: ResumenCliente,
+        tabInicial: 'datos' | 'salud' | 'historial' = 'datos'
+    ) => {
         setEditandoKey(c.key)
         setEditandoReservaIds(c.reservaIds || [])
         setFormNombre(c.nombre)
@@ -355,6 +365,7 @@ export default function ClientesPanel({
         setFormEmail(c.email || '')
         setFormNotas(c.notas_tecnicas || '')
         setFormEtiqueta(c.etiquetaManual && c.etiqueta ? c.etiqueta : 'auto')
+        setTabModalFicha(tabInicial)
         setModalFichaOpen(true)
     }
 
@@ -1088,7 +1099,207 @@ export default function ClientesPanel({
                                             </div>
                                         </div>
 
-                                        {/* Franja de Métricas Rápidas en 3 Columnas Limpias */}
+                                        {/* Selector de vista por tarjeta: Resumen vs Salud Pre-Turno */}
+                                        <div className="grid grid-cols-2 gap-1.5 bg-stone-100/90 p-1 rounded-2xl border border-stone-200/70">
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setTabPorCard(prev => ({
+                                                        ...prev,
+                                                        [c.key]: 'resumen'
+                                                    }))
+                                                }
+                                                className={`py-1.5 px-2.5 rounded-xl text-[11px] font-extrabold transition cursor-pointer ${
+                                                    (tabPorCard[c.key] || 'resumen') === 'resumen'
+                                                        ? 'bg-white text-stone-900 shadow-2xs'
+                                                        : 'text-stone-500 hover:text-stone-800'
+                                                }`}
+                                            >
+                                                📊 Resumen
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setTabPorCard(prev => ({
+                                                        ...prev,
+                                                        [c.key]: 'salud'
+                                                    }))
+                                                }
+                                                className={`py-1.5 px-2.5 rounded-xl text-[11px] font-extrabold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                                                    tabPorCard[c.key] === 'salud'
+                                                        ? 'bg-white text-stone-900 shadow-2xs'
+                                                        : 'text-stone-500 hover:text-stone-800'
+                                                }`}
+                                            >
+                                                <span>🩺 Salud</span>
+                                                <span
+                                                    className={`px-1.5 py-0.2 rounded-full text-[9px] font-black ${
+                                                        (c.resumenSalud?.novedadesNoLeidas || 0) > 0
+                                                            ? 'bg-amber-500 text-white'
+                                                            : c.resumenSalud?.completada
+                                                              ? (c.resumenSalud.alertas.length ||
+                                                                    0) > 0
+                                                                  ? 'bg-rose-600 text-white'
+                                                                  : 'bg-emerald-600 text-white'
+                                                              : 'bg-stone-300 text-stone-700'
+                                                    }`}
+                                                >
+                                                    {(c.resumenSalud?.novedadesNoLeidas || 0) > 0
+                                                        ? '🔔'
+                                                        : c.resumenSalud?.completada
+                                                          ? (c.resumenSalud.alertas.length || 0) >
+                                                            0
+                                                              ? c.resumenSalud.alertas.length
+                                                              : 'OK'
+                                                          : '—'}
+                                                </span>
+                                            </button>
+                                        </div>
+
+                                        {tabPorCard[c.key] === 'salud' ? (
+                                            <div className="space-y-2.5">
+                                                {c.resumenSalud?.completada ? (
+                                                    <>
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            <span
+                                                                className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold border ${
+                                                                    c.resumenSalud
+                                                                        .consienteCorteCuticula
+                                                                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                                                        : 'bg-rose-50 text-rose-800 border-rose-300'
+                                                                }`}
+                                                            >
+                                                                ✂️ Corte cutícula:{' '}
+                                                                {c.resumenSalud
+                                                                    .consienteCorteCuticula
+                                                                    ? 'SÍ consiente'
+                                                                    : 'NO consiente'}
+                                                            </span>
+                                                            {c.resumenSalud.ultimaActualizacionEn && (
+                                                                <span className="text-[10px] text-stone-400 font-medium">
+                                                                    Act.:{' '}
+                                                                    {formatearFechaHoraArg(
+                                                                        c.resumenSalud
+                                                                            .ultimaActualizacionEn
+                                                                    )}
+                                                                </span>
+                                                            )}
+                                                        </div>
+
+                                                        {c.resumenSalud.alertas.length > 0 ? (
+                                                            <div className="rounded-2xl bg-rose-50/70 border border-rose-200 p-2.5 space-y-1">
+                                                                <p className="text-[10px] font-black uppercase tracking-wider text-rose-700">
+                                                                    ⚠ Antecedentes / Alertas (
+                                                                    {c.resumenSalud.alertas.length})
+                                                                </p>
+                                                                <ul className="space-y-1 text-[11px] text-rose-950">
+                                                                    {c.resumenSalud.alertas.map(
+                                                                        a => (
+                                                                            <li key={a.id}>
+                                                                                •{' '}
+                                                                                <strong>
+                                                                                    {a.etiqueta}
+                                                                                </strong>
+                                                                                {a.detalle
+                                                                                    ? `: ${a.detalle}`
+                                                                                    : ''}
+                                                                            </li>
+                                                                        )
+                                                                    )}
+                                                                </ul>
+                                                            </div>
+                                                        ) : (
+                                                            <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-2.5 text-[11px] font-semibold text-emerald-900">
+                                                                ✓ Sin alergias, lesiones ni
+                                                                antecedentes declarados.
+                                                            </div>
+                                                        )}
+
+                                                        {c.resumenSalud.ultimaNovedad && (
+                                                            <div
+                                                                className={`rounded-2xl p-2.5 text-[11px] border ${
+                                                                    c.resumenSalud
+                                                                        .novedadesNoLeidas > 0
+                                                                        ? 'bg-amber-50 border-amber-300 text-amber-950 font-semibold'
+                                                                        : 'bg-stone-50 border-stone-200 text-stone-700'
+                                                                }`}
+                                                            >
+                                                                🔔{' '}
+                                                                <strong>Última novedad:</strong>{' '}
+                                                                {
+                                                                    c.resumenSalud.ultimaNovedad
+                                                                        .descripcion
+                                                                }
+                                                            </div>
+                                                        )}
+
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                abrirEditarClienta(c, 'salud')
+                                                            }
+                                                            className="w-full py-2 px-3 rounded-xl bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 font-bold text-xs transition cursor-pointer"
+                                                        >
+                                                            Ver / Editar las 13 respuestas →
+                                                        </button>
+                                                    </>
+                                                ) : (
+                                                    <div className="rounded-2xl bg-stone-50 border border-stone-200 p-3 space-y-2.5 text-center">
+                                                        <p className="text-xs font-bold text-stone-700">
+                                                            🩺 Aún no completó la Planilla
+                                                            Pre-Turno
+                                                        </p>
+                                                        <div className="flex flex-wrap gap-2 justify-center">
+                                                            {c.celularDisplay && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        const origin =
+                                                                            typeof window !==
+                                                                            'undefined'
+                                                                                ? window.location
+                                                                                      .origin
+                                                                                : ''
+                                                                        const params =
+                                                                            new URLSearchParams({
+                                                                                tel: c.celularDisplay,
+                                                                                nombre: c.nombre
+                                                                            })
+                                                                        const link = `${origin}/ficha-salud?${params.toString()}`
+                                                                        const texto = `Hola ${c.nombre}! Te comparto el enlace de tu Planilla Pre-Turno obligatoria de ${nombreNegocio} para cuidar la salud de tus uñas antes de tu cita:\n${link}`
+                                                                        const url = `https://wa.me/${celularParaWhatsapp(c.celularDisplay)}?text=${encodeURIComponent(texto)}`
+                                                                        const { bloqueado } =
+                                                                            abrirWhatsAppSeguro(url)
+                                                                        setWppPendienteCard({
+                                                                            key: c.key,
+                                                                            titulo: 'Enviar Planilla Pre-Turno',
+                                                                            destinatario: c.nombre,
+                                                                            url,
+                                                                            texto,
+                                                                            bloqueado
+                                                                        })
+                                                                    }}
+                                                                    className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] cursor-pointer"
+                                                                >
+                                                                    📲 Enviar link WhatsApp
+                                                                </button>
+                                                            )}
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    abrirEditarClienta(c, 'salud')
+                                                                }
+                                                                className="px-3 py-1.5 rounded-xl bg-white hover:bg-stone-100 border border-stone-200 text-stone-800 font-bold text-[11px] cursor-pointer"
+                                                            >
+                                                                Cargar manualmente
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        ) : (
+                                            <>
+                                                {/* Franja de Métricas Rápidas en 3 Columnas Limpias */}
                                         <div className="grid grid-cols-3 gap-2 bg-stone-50/80 p-2.5 rounded-2xl border border-stone-200/60 text-center">
                                             <div>
                                                 <span className="text-[10px] font-bold uppercase text-stone-400 block">
@@ -1258,7 +1469,9 @@ export default function ClientesPanel({
                                                     )}
                                                     <button
                                                         type="button"
-                                                        onClick={() => setClienteSaludModal(c)}
+                                                        onClick={() =>
+                                                            abrirEditarClienta(c, 'salud')
+                                                        }
                                                         className="px-2 py-0.5 rounded-lg bg-white hover:bg-stone-100 border border-stone-200 text-stone-800 font-bold text-[10px] cursor-pointer"
                                                     >
                                                         {c.resumenSalud?.completada ? 'Ver ficha' : 'Cargar'}
@@ -1286,6 +1499,8 @@ export default function ClientesPanel({
                                             <div className="text-[11px] text-stone-600 bg-stone-50 p-2.5 rounded-2xl border border-stone-200/60 italic line-clamp-2">
                                                 📝 "{c.notas_tecnicas}"
                                             </div>
+                                        )}
+                                            </>
                                         )}
                                     </div>
 
@@ -1622,43 +1837,159 @@ export default function ClientesPanel({
                 }
                 badge={
                     <span className="text-rose-500">
-                        {editandoKey ? 'Ficha Técnica CRM' : 'Alta en Cartera'}
+                        {editandoKey ? 'Ficha Integral de Clienta' : 'Alta en Cartera'}
                     </span>
                 }
                 title={
                     editandoKey
-                        ? 'Editar Ficha y Notas Técnicas'
+                        ? clienteEditando?.nombre || formNombre || 'Ficha de Clienta'
                         : 'Registrar Nueva Clienta'
                 }
                 footer={
-                    <div className="flex flex-wrap items-center gap-2 w-full">
+                    tabModalFicha === 'datos' || !editandoKey ? (
+                        <div className="flex flex-wrap items-center gap-2 w-full">
+                            <button
+                                type="button"
+                                onClick={() => setModalFichaOpen(false)}
+                                className="px-4 py-3 rounded-xl border border-stone-300 bg-white hover:bg-stone-100 text-stone-700 font-bold text-xs sm:text-sm transition cursor-pointer"
+                            >
+                                Cancelar
+                            </button>
+                            {editandoKey && (
+                                <button
+                                    type="button"
+                                    onClick={() => setConfirmOcultarOpen(true)}
+                                    className="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-bold py-3 px-3.5 rounded-xl text-xs sm:text-sm flex items-center gap-1.5 transition cursor-pointer"
+                                >
+                                    <Trash2 className="w-4 h-4" /> Ocultar Ficha
+                                </button>
+                            )}
+                            <button
+                                type="submit"
+                                form="form-ficha-clienta"
+                                disabled={guardandoFicha}
+                                className="flex-1 bg-gradient-to-r from-rose-500 to-amber-500 hover:from-rose-600 hover:to-amber-600 text-white font-black py-3 px-5 rounded-xl text-xs sm:text-sm shadow-md shadow-rose-200 disabled:opacity-50 transition cursor-pointer"
+                            >
+                                {guardandoFicha ? 'Guardando...' : 'Guardar Ficha'}
+                            </button>
+                        </div>
+                    ) : (
                         <button
                             type="button"
                             onClick={() => setModalFichaOpen(false)}
-                            className="px-4 py-3 rounded-xl border border-stone-300 bg-white hover:bg-stone-100 text-stone-700 font-bold text-xs sm:text-sm transition cursor-pointer"
+                            className="w-full py-3 rounded-xl border border-stone-300 bg-white hover:bg-stone-100 text-stone-700 font-bold text-xs sm:text-sm transition cursor-pointer"
                         >
-                            Cancelar
+                            Cerrar
                         </button>
-                        {editandoKey && (
-                            <button
-                                type="button"
-                                onClick={() => setConfirmOcultarOpen(true)}
-                                className="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-bold py-3 px-3.5 rounded-xl text-xs sm:text-sm flex items-center gap-1.5 transition cursor-pointer"
-                            >
-                                <Trash2 className="w-4 h-4" /> Ocultar Ficha
-                            </button>
-                        )}
-                        <button
-                            type="submit"
-                            form="form-ficha-clienta"
-                            disabled={guardandoFicha}
-                            className="flex-1 bg-gradient-to-r from-rose-500 to-amber-500 hover:from-rose-600 hover:to-amber-600 text-white font-black py-3 px-5 rounded-xl text-xs sm:text-sm shadow-md shadow-rose-200 disabled:opacity-50 transition cursor-pointer"
-                        >
-                            {guardandoFicha ? 'Guardando...' : 'Guardar Ficha'}
-                        </button>
-                    </div>
+                    )
                 }
             >
+                {editandoKey && clienteEditando && (
+                    <div className="grid grid-cols-3 gap-1.5 bg-stone-100 p-1 rounded-2xl border border-stone-200/80 mb-4">
+                        <button
+                            type="button"
+                            onClick={() => setTabModalFicha('datos')}
+                            className={`py-2 px-2 rounded-xl text-[11px] font-extrabold transition cursor-pointer ${
+                                tabModalFicha === 'datos'
+                                    ? 'bg-white text-stone-900 shadow-2xs'
+                                    : 'text-stone-500 hover:text-stone-800'
+                            }`}
+                        >
+                            📝 Datos y Notas
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setTabModalFicha('salud')}
+                            className={`py-2 px-2 rounded-xl text-[11px] font-extrabold transition flex items-center justify-center gap-1 cursor-pointer ${
+                                tabModalFicha === 'salud'
+                                    ? 'bg-white text-stone-900 shadow-2xs'
+                                    : 'text-stone-500 hover:text-stone-800'
+                            }`}
+                        >
+                            <span>🩺 Salud</span>
+                            <span
+                                className={`px-1.5 py-0.2 rounded-full text-[9px] font-black ${
+                                    (clienteEditando.resumenSalud?.novedadesNoLeidas || 0) > 0
+                                        ? 'bg-amber-500 text-white'
+                                        : clienteEditando.resumenSalud?.completada
+                                          ? (clienteEditando.resumenSalud.alertas.length || 0) > 0
+                                              ? 'bg-rose-600 text-white'
+                                              : 'bg-emerald-600 text-white'
+                                          : 'bg-stone-300 text-stone-700'
+                                }`}
+                            >
+                                {(clienteEditando.resumenSalud?.novedadesNoLeidas || 0) > 0
+                                    ? '🔔'
+                                    : clienteEditando.resumenSalud?.completada
+                                      ? (clienteEditando.resumenSalud.alertas.length || 0) > 0
+                                          ? clienteEditando.resumenSalud.alertas.length
+                                          : 'OK'
+                                      : '—'}
+                            </span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setTabModalFicha('historial')}
+                            className={`py-2 px-2 rounded-xl text-[11px] font-extrabold transition cursor-pointer ${
+                                tabModalFicha === 'historial'
+                                    ? 'bg-white text-stone-900 shadow-2xs'
+                                    : 'text-stone-500 hover:text-stone-800'
+                            }`}
+                        >
+                            📅 Turnos ({clienteEditando.turnos.length})
+                        </button>
+                    </div>
+                )}
+
+                {tabModalFicha === 'salud' && editandoKey && clienteEditando ? (
+                    <FichaSaludContent
+                        clienteKey={clienteEditando.key}
+                        nombre={clienteEditando.nombre}
+                        celular={clienteEditando.celularDisplay}
+                        planilla={clienteEditando.planillaSalud}
+                        resumen={clienteEditando.resumenSalud}
+                        onActualizado={() => router.refresh()}
+                    />
+                ) : tabModalFicha === 'historial' && editandoKey && clienteEditando ? (
+                    <div className="space-y-2.5">
+                        {clienteEditando.turnos.length === 0 ? (
+                            <p className="text-center text-stone-400 py-8 text-sm">
+                                Sin turnos registrados todavía.
+                            </p>
+                        ) : (
+                            clienteEditando.turnos.map(t => (
+                                <div
+                                    key={t.id}
+                                    className="bg-stone-50/90 border border-stone-200 rounded-2xl p-3 flex items-center justify-between gap-3 text-xs"
+                                >
+                                    <div>
+                                        <p className="font-bold text-stone-900">{t.servicio}</p>
+                                        <p className="text-[11px] text-stone-500 mt-0.5">
+                                            📅 {t.fecha.split('-').reverse().join('/')} · ⏰{' '}
+                                            {t.horario} hs
+                                        </p>
+                                        {t.politicaAceptada && (
+                                            <p className="text-[10px] font-bold text-emerald-700 mt-1">
+                                                ✓ Política y Seña aceptada
+                                                {t.politicaAceptadaEn
+                                                    ? ` (${formatearFechaHoraArg(t.politicaAceptadaEn)} hs)`
+                                                    : ''}
+                                            </p>
+                                        )}
+                                    </div>
+                                    <div className="text-right shrink-0">
+                                        <span className="font-black text-emerald-700 block">
+                                            ${t.precioFinal.toLocaleString('es-AR')}
+                                        </span>
+                                        <span className="text-[10px] font-bold uppercase text-stone-500">
+                                            {t.estado}
+                                        </span>
+                                    </div>
+                                </div>
+                            ))
+                        )}
+                    </div>
+                ) : (
                 <form id="form-ficha-clienta" onSubmit={handleGuardarFicha} className="space-y-3.5">
                     <div>
                         <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
@@ -1734,6 +2065,7 @@ export default function ClientesPanel({
                         />
                     </div>
                 </form>
+                )}
             </BottomSheetModal>
 
             {/* Confirmación emergente para ocultar ficha de clienta */}
@@ -1879,23 +2211,6 @@ export default function ClientesPanel({
                     celular: giftCardClient?.celularDisplay
                 }}
             />
-
-            {/* Modal de Planilla Pre-Turno y Salud Cuticular */}
-            {clienteSaludModal && (
-                <FichaSaludModal
-                    isOpen={!!clienteSaludModal}
-                    onClose={() => setClienteSaludModal(null)}
-                    clienteKey={clienteSaludModal.key}
-                    nombre={clienteSaludModal.nombre}
-                    celular={clienteSaludModal.celularDisplay}
-                    planilla={clienteSaludModal.planillaSalud}
-                    resumen={clienteSaludModal.resumenSalud}
-                    onActualizado={() => {
-                        setClienteSaludModal(null)
-                        router.refresh()
-                    }}
-                />
-            )}
         </div>
     )
 }

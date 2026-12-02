@@ -9,14 +9,17 @@ import {
     getFinMesesSiguientesArgentina,
     esTurnoActivoEnGrilla,
     calcularDesgloseReserva,
-    obtenerLabelsAdicionales
+    obtenerLabelsAdicionales,
+    normalizarCelular
 } from '@/lib/utils'
 import {
     getConfigCompleta,
     autoConfirmarPendientesVencidos,
     calcularDisponibilidadParaFecha,
-    obtenerDisponibilidadRango
+    obtenerDisponibilidadRango,
+    obtenerPlanillasSalud
 } from '@/lib/reservas-server'
+import { resolverClaveCliente } from '@/lib/ficha-salud'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
@@ -112,6 +115,11 @@ export async function GET(
         const desglose = calcularDesgloseReserva(reserva)
         const labelsAdicionales = obtenerLabelsAdicionales(desglose.adicionalesIds)
 
+        const planillasSalud = await obtenerPlanillasSalud()
+        const keyCliente = resolverClaveCliente(reserva.celular, reserva.nombre)
+        const normCel = normalizarCelular(reserva.celular)
+        const planillaSalud = planillasSalud[keyCliente] || (normCel ? planillasSalud[normCel] : undefined)
+
         // Generar hasta 3 sugerencias inteligentes de horario libre cercanas a la fecha del turno
         const hoyArg = getHoyArgentina()
         const maxArg = getFinMesesSiguientesArgentina(cfg.meses_visibles_cliente)
@@ -171,7 +179,9 @@ export async function GET(
                 sugerencias,
                 minutosConfirmacion: cfg.minutos_autoconfirmacion,
                 nombreNegocio: cfg.nombre_negocio,
-                whatsappNumero: cfg.whatsapp_numero
+                whatsappNumero: cfg.whatsapp_numero,
+                planillaSaludCompletada: Boolean(planillaSalud?.completada),
+                planillaSaludActualizadaEn: planillaSalud?.ultimaActualizacionEn || null
             }
         })
     } catch {

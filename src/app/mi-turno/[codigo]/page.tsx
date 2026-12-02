@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { toast, Toaster } from 'sonner'
 import CalendarioReserva from '@/components/CalendarioReserva'
 import WhatsAppActionPrompt, { abrirWhatsAppSeguro } from '@/components/ui/WhatsAppActionPrompt'
+import PlanillaSaludWidget from '@/components/PlanillaSaludWidget'
 import { getHoyArgentina, getFinMesSiguienteArgentina } from '@/lib/utils'
 import type { DisponibilidadDia } from '@/lib/reservas-server'
 
@@ -27,6 +28,8 @@ interface TurnoPublico {
     confirmadoPor?: 'dueno' | 'auto' | 'cliente'
     politicaAceptada?: boolean
     politicaAceptadaEn?: string
+    planillaSaludCompletada?: boolean
+    planillaSaludActualizadaEn?: string | null
     motivoReprogramacion?: string
     fechaOriginal?: string
     horarioOriginal?: string
@@ -336,6 +339,14 @@ export default function MiTurnoPage() {
                             ✓ Turno registrado bajo la Política de Reserva y Seña del 50% de {turno.nombreNegocio}.
                         </p>
                     )}
+
+                    <PlanillaSaludWidget
+                        codigoTurno={codigo}
+                        nombre={turno.nombre}
+                        initialCompletada={turno.planillaSaludCompletada}
+                        initialActualizadaEn={turno.planillaSaludActualizadaEn}
+                        className="mb-6"
+                    />
 
                     <div className="grid grid-cols-2 gap-3 mb-6">
                         <div className="bg-stone-50 border border-stone-200/80 rounded-2xl p-4">

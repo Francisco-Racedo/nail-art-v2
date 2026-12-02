@@ -5,9 +5,12 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { requireAdminUser } from '@/lib/auth-admin'
 import {
     obtenerFichasCRM,
+    obtenerPlanillasSalud,
+    guardarPlanillasSalud,
     guardarKvConfig,
     EtiquetaCliente
 } from '@/lib/reservas-server'
+import type { RespuestasPlanillaSalud } from '@/lib/ficha-salud'
 import { notificarCambioServidor } from '@/lib/realtime-server'
 import { normalizarCelular } from '@/lib/utils'
 
@@ -147,6 +150,61 @@ export async function eliminarFichaClienteAction(input: {
     await guardarKvConfig([
         { clave: 'clientes_crm', valor: JSON.stringify(fichas) }
     ])
+
+    revalidatePath('/admin/dashboard/clientes')
+    revalidatePath('/admin/dashboard')
+    return { success: true }
+}
+
+export async function marcarNovedadesSaludLeidasAction(key: string) {
+    const { authorized } = await requireAdminUser()
+    if (!authorized) return { error: 'No autorizado' }
+
+    const planillas = await obtenerPlanillasSalud()
+    const planilla = planillas[key]
+    if (!planilla) return { error: 'Ficha de salud no encontrada' }
+
+    planillas[key] = {
+        ...planilla,
+        novedades: (planilla.novedades || []).map(n => ({ ...n, leidaPorAdmin: true }))
+    }
+
+    await guardarPlanillasSalud(planillas)
+    await notificarCambioServidor()
+
+    revalidatePath('/admin/dashboard/clientes')
+    revalidatePath('/admin/dashboard')
+    return { success: true }
+}
+
+export async function guardarPlanillaSaludAdminAction(input: {
+    key: string
+    nombre?: string
+    celular?: string
+    respuestas: RespuestasPlanillaSalud
+}) {
+    const { authorized } = await requireAdminUser()
+    if (!authorized) return { error: 'No autorizado' }
+
+    const planillas = await obtenerPlanillasSalud()
+    const ahoraIso = new Date().toISOString()
+    const existente = planillas[input.key]
+
+    planillas[input.key] = {
+        key: input.key,
+        nombre: input.nombre || existente?.nombre,
+        celular: input.celular || existente?.celular,
+        completada: true,
+        completadaEn: existente?.completadaEn || ahoraIso,
+        ultimaActualizacionEn: ahoraIso,
+        origen: 'admin',
+        declaracionVeracidad: true,
+        respuestas: input.respuestas,
+        novedades: existente?.novedades || []
+    }
+
+    await guardarPlanillasSalud(planillas)
+    await notificarCambioServidor()
 
     revalidatePath('/admin/dashboard/clientes')
     revalidatePath('/admin/dashboard')

@@ -47,8 +47,15 @@ import {
     formatearOpcionServicio,
     coincideServicioConCatalogo,
     parseReservaMeta,
-    formatearFechaHoraArg
+    formatearFechaHoraArg,
+    normalizarCelular
 } from '@/lib/utils'
+import {
+    PlanillaSaludCliente,
+    calcularResumenSalud,
+    resolverClaveCliente
+} from '@/lib/ficha-salud'
+import FichaSaludModal from './FichaSaludModal'
 
 interface ServicioCatalogo {
     id: number
@@ -69,6 +76,7 @@ interface TurnoModalProps {
         etiqueta?: 'vip' | 'frecuente' | 'nueva' | 'atencion'
     }
     onUpdated?: (updatedReservaPartial?: Record<string, any>) => void
+    planillasSalud?: Record<string, PlanillaSaludCliente>
 }
 
 const ADICIONALES_RAPIDOS = ADICIONALES_CATALOGO
@@ -104,11 +112,13 @@ export default function TurnoModal({
     config,
     serviciosCatalogo = [],
     historialCliente,
-    onUpdated
+    onUpdated,
+    planillasSalud = {}
 }: TurnoModalProps) {
     const router = useRouter()
     const [confirmDelete, setConfirmDelete] = useState(false)
     const [estadoPorConfirmar, setEstadoPorConfirmar] = useState<EstadoReserva | null>(null)
+    const [saludModalOpen, setSaludModalOpen] = useState(false)
 
     // 1. Estado de Servicio, Adicionales, Descuento y Pago
     const [servicioElegido, setServicioElegido] = useState<string>(modalData.servicio)
@@ -884,12 +894,80 @@ export default function TurnoModal({
                         <h2 className="text-2xl sm:text-3xl font-black text-stone-900 tracking-tight">
                             {nombreCliente || modalData.cliente}
                         </h2>
-                        <p className="text-stone-600 text-sm font-medium mt-0.5">
-                            📱 {celularCliente || 'Sin WhatsApp cargado'}
-                            {nacimientoCliente
-                                ? ` • 🎂 Nac.: ${nacimientoCliente.split('-').reverse().join('/')}`
-                                : ''}
-                        </p>
+                                <p className="text-stone-600 text-sm font-medium mt-0.5">
+                                    📱 {celularCliente || 'Sin WhatsApp cargado'}
+                                    {nacimientoCliente
+                                        ? ` • 🎂 Nac.: ${nacimientoCliente.split('-').reverse().join('/')}`
+                                        : ''}
+                                </p>
+                                {(() => {
+                                    const claveSalud = resolverClaveCliente(
+                                        celularCliente || modalData.celular,
+                                        nombreCliente || modalData.cliente
+                                    )
+                                    const normSalud = normalizarCelular(
+                                        celularCliente || modalData.celular
+                                    )
+                                    const planillaTurno =
+                                        planillasSalud[claveSalud] ||
+                                        (normSalud ? planillasSalud[normSalud] : undefined)
+                                    const resumenSalud = calcularResumenSalud(planillaTurno)
+
+                                    return (
+                                        <div
+                                            className={`mt-2.5 rounded-xl border px-3 py-2 text-xs flex flex-col gap-1.5 ${
+                                                !resumenSalud
+                                                    ? 'bg-rose-50/80 border-rose-200 text-rose-900'
+                                                    : resumenSalud.novedadesNoLeidas > 0
+                                                      ? 'bg-amber-50 border-amber-300 text-amber-950'
+                                                      : resumenSalud.alertas.length > 0
+                                                        ? 'bg-rose-50/70 border-rose-200 text-rose-900'
+                                                        : 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+                                            }`}
+                                        >
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <span className="font-bold">
+                                                    {!resumenSalud
+                                                        ? '🩺 Falta Planilla Pre-Turno de Salud'
+                                                        : resumenSalud.novedadesNoLeidas > 0
+                                                          ? `🔔 Novedad de salud reportada (${resumenSalud.novedadesNoLeidas})`
+                                                          : resumenSalud.alertas.length > 0
+                                                            ? `⚠ Planilla Pre-Turno · ${resumenSalud.alertas.length} alerta(s)`
+                                                            : '✓ Planilla Pre-Turno completa (sin alertas)'}
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setSaludModalOpen(true)}
+                                                    className="px-2.5 py-1 rounded-lg bg-white hover:bg-stone-100 border border-stone-200 text-stone-800 font-bold text-[11px] cursor-pointer"
+                                                >
+                                                    {resumenSalud
+                                                        ? 'Ver ficha salud'
+                                                        : 'Cargar ficha'}
+                                                </button>
+                                            </div>
+                                            {resumenSalud && resumenSalud.alertas.length > 0 && (
+                                                <div className="flex flex-wrap gap-1.5">
+                                                    {resumenSalud.alertas.map(a => (
+                                                        <span
+                                                            key={a.id}
+                                                            className="bg-white/90 border border-rose-200 text-rose-800 px-2 py-0.5 rounded-md text-[10px] font-bold"
+                                                        >
+                                                            {a.etiqueta}
+                                                            {a.detalle ? `: ${a.detalle}` : ''}
+                                                        </span>
+                                                    ))}
+                                                </div>
+                                            )}
+                                            {resumenSalud &&
+                                                resumenSalud.novedadesNoLeidas > 0 &&
+                                                resumenSalud.ultimaNovedad && (
+                                                    <p className="text-[11px] font-semibold bg-white/90 border border-amber-200 rounded-lg px-2 py-1">
+                                                        🔔 {resumenSalud.ultimaNovedad.descripcion}
+                                                    </p>
+                                                )}
+                                        </div>
+                                    )
+                                })()}
                     </div>
 
                     <div className="bg-white/95 border border-rose-200 rounded-2xl px-5 py-3.5 flex flex-col items-start lg:items-end justify-center shrink-0 shadow-sm">
@@ -1938,6 +2016,35 @@ export default function TurnoModal({
                     celular: celularCliente || modalData.celular
                 }}
             />
+
+            {/* Modal de Planilla Pre-Turno y Salud */}
+            {(() => {
+                const claveSalud = resolverClaveCliente(
+                    celularCliente || modalData.celular,
+                    nombreCliente || modalData.cliente
+                )
+                const normSalud = normalizarCelular(celularCliente || modalData.celular)
+                const planillaTurno =
+                    planillasSalud[claveSalud] ||
+                    (normSalud ? planillasSalud[normSalud] : undefined)
+                const resumenSalud = calcularResumenSalud(planillaTurno)
+
+                return (
+                    <FichaSaludModal
+                        isOpen={saludModalOpen}
+                        onClose={() => setSaludModalOpen(false)}
+                        clienteKey={claveSalud}
+                        nombre={nombreCliente || modalData.cliente}
+                        celular={celularCliente || modalData.celular}
+                        planilla={planillaTurno}
+                        resumen={resumenSalud}
+                        onActualizado={() => {
+                            setSaludModalOpen(false)
+                            router.refresh()
+                        }}
+                    />
+                )
+            })()}
         </div>
     )
 }

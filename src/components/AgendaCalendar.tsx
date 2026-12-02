@@ -20,6 +20,7 @@ import WeekNavigator from './admin/WeekNavigator'
 import EventGrid from './admin/EventGrid'
 import TurnoModal from './admin/TurnoModal'
 import RecordatoriosMananaPanel from './admin/RecordatoriosMananaPanel'
+import type { PlanillaSaludCliente } from '@/lib/ficha-salud'
 import PanoramaTurnosPanel from './admin/PanoramaTurnosPanel'
 import BottomSheetModal from './ui/BottomSheetModal'
 import {
@@ -78,11 +79,13 @@ const dayNamesLong = [
 export default function AgendaCalendar({
     initialReservas,
     config,
-    fichasCRM = {}
+    fichasCRM = {},
+    planillasSalud = {}
 }: {
     initialReservas: Reserva[]
     config: any
     fichasCRM?: Record<string, { etiqueta?: 'vip' | 'frecuente' | 'nueva' | 'atencion' | 'auto' }>
+    planillasSalud?: Record<string, PlanillaSaludCliente>
 }) {
     const router = useRouter()
     const [reservasList, setReservasList] = useState<Reserva[]>(initialReservas)
@@ -833,6 +836,7 @@ export default function AgendaCalendar({
                         reservas={reservasList}
                         config={config}
                         historialPorCliente={historialPorCliente}
+                        planillasSalud={planillasSalud}
                         onOpenTurno={r => handleEventClick(r)}
                         onIrAGrillaFecha={fechaStr => {
                             const [y, m, d] = (fechaStr || '').split('-').map(Number)
@@ -872,6 +876,7 @@ export default function AgendaCalendar({
                         config={config}
                         serviciosCatalogo={serviciosLista}
                         historialCliente={clienteHistModal}
+                        planillasSalud={planillasSalud}
                         onUpdated={partial => {
                             if (partial?.id) {
                                 setReservasList(prev =>

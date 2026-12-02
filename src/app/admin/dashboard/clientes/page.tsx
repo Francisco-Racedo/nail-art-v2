@@ -4,7 +4,8 @@ import { requireAdminUser } from '@/lib/auth-admin'
 import {
     construirFichasClientes,
     getConfigCompleta,
-    obtenerFichasCRM
+    obtenerFichasCRM,
+    obtenerPlanillasSalud
 } from '@/lib/reservas-server'
 import { generarHorariosDisponibles } from '@/lib/utils'
 import ClientesPanel from '@/components/admin/ClientesPanel'
@@ -18,15 +19,23 @@ export default async function AdminClientesPage() {
     }
 
     const supabase = createServiceClient()
-    const [cfg, reservasRes, fichasCRM, serviciosRes] = await Promise.all([
+    const [cfg, reservasRes, fichasCRM, planillasSalud, serviciosRes] = await Promise.all([
         getConfigCompleta(),
         supabase.from('reservas').select('*').order('fecha', { ascending: false }),
         obtenerFichasCRM(),
+        obtenerPlanillasSalud(),
         supabase.from('servicios').select('*').order('id', { ascending: true })
     ])
 
-    const fichasMap = construirFichasClientes(reservasRes.data || [], fichasCRM)
+    const fichasMap = construirFichasClientes(
+        reservasRes.data || [],
+        fichasCRM,
+        planillasSalud
+    )
     const clientes = Array.from(fichasMap.values()).sort((a, b) => {
+        const novA = a.resumenSalud?.novedadesNoLeidas || 0
+        const novB = b.resumenSalud?.novedadesNoLeidas || 0
+        if (novA !== novB) return novB - novA
         if (a.esCumpleHoy !== b.esCumpleHoy) return a.esCumpleHoy ? -1 : 1
         if (a.esCumpleSemana !== b.esCumpleSemana) return a.esCumpleSemana ? -1 : 1
         if (a.necesitaService !== b.necesitaService) return a.necesitaService ? -1 : 1

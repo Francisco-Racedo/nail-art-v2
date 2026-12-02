@@ -5,7 +5,8 @@ import AgendaCalendar from '@/components/AgendaCalendar'
 import {
     getConfigCompleta,
     autoConfirmarPendientesVencidos,
-    obtenerFichasCRM
+    obtenerFichasCRM,
+    obtenerPlanillasSalud
 } from '@/lib/reservas-server'
 import { formatearDuracionLegible, resumirDiasYHorarios } from '@/lib/utils'
 
@@ -23,13 +24,14 @@ export default async function AdminAgendaPage() {
     // Ejecutar auto-confirmación de turnos pendientes que hayan superado la ventana máxima (10 min)
     await autoConfirmarPendientesVencidos(configData.minutos_autoconfirmacion)
 
-    const [reservasRes, fichasCRM] = await Promise.all([
+    const [reservasRes, fichasCRM, planillasSalud] = await Promise.all([
         supabase
             .from('reservas')
             .select('*')
             .order('fecha', { ascending: true })
             .order('horario', { ascending: true }),
-        obtenerFichasCRM()
+        obtenerFichasCRM(),
+        obtenerPlanillasSalud()
     ])
 
     if (reservasRes.error) {
@@ -61,6 +63,7 @@ export default async function AdminAgendaPage() {
                     initialReservas={reservasRes.data || []}
                     config={configData}
                     fichasCRM={fichasCRM}
+                    planillasSalud={planillasSalud}
                 />
             </div>
         </div>

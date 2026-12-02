@@ -35,6 +35,11 @@ import {
     obtenerLabelsAdicionales,
     normalizarCelular
 } from '@/lib/utils'
+import {
+    PlanillaSaludCliente,
+    calcularResumenSalud,
+    resolverClaveCliente
+} from '@/lib/ficha-salud'
 
 const monthNames = [
     'Enero',
@@ -97,6 +102,7 @@ interface RecordatoriosMananaPanelProps {
         id: number,
         changes: Partial<Reserva>
     ) => void
+    planillasSalud?: Record<string, PlanillaSaludCliente>
 }
 
 export default function RecordatoriosMananaPanel({
@@ -106,7 +112,8 @@ export default function RecordatoriosMananaPanel({
     historialPorCliente,
     onOpenTurno,
     onIrAGrillaFecha,
-    onUpdateReservaLocal
+    onUpdateReservaLocal,
+    planillasSalud = {}
 }: RecordatoriosMananaPanelProps) {
     const router = useRouter()
     const [fechaObjetivo, setFechaObjetivo] = useState<string>(mananaStr)
@@ -572,6 +579,12 @@ export default function RecordatoriosMananaPanel({
                             normalizarCelular(r.celular) ||
                             `nombre:${(r.nombre || '').toLowerCase().trim()}`
                         const hist = historialPorCliente.get(histKey)
+                        const claveSalud = resolverClaveCliente(r.celular, r.nombre)
+                        const normSalud = normalizarCelular(r.celular)
+                        const planillaSalud =
+                            planillasSalud[claveSalud] ||
+                            (normSalud ? planillasSalud[normSalud] : undefined)
+                        const resumenSalud = calcularResumenSalud(planillaSalud)
                         const wppPayload = armarPayloadRecordatorioWpp(r)
 
                         return (
@@ -654,6 +667,28 @@ export default function RecordatoriosMananaPanel({
                                                 {meta.politicaAceptada && (
                                                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
                                                         ✓ Política aceptada
+                                                    </span>
+                                                )}
+
+                                                {!resumenSalud ? (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                                        🩺 Falta Planilla Pre-Turno
+                                                    </span>
+                                                ) : resumenSalud.novedadesNoLeidas > 0 ? (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300">
+                                                        🔔 Novedad de salud
+                                                    </span>
+                                                ) : resumenSalud.alertas.length > 0 ? (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-800 border border-rose-200">
+                                                        ⚠ Pre-Turno ({resumenSalud.alertas.length}{' '}
+                                                        {resumenSalud.alertas.length === 1
+                                                            ? 'alerta'
+                                                            : 'alertas'}
+                                                        )
+                                                    </span>
+                                                ) : (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                        ✓ Pre-Turno OK
                                                     </span>
                                                 )}
 

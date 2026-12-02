@@ -11,6 +11,7 @@ import Link from 'next/link'
 import { Sparkles, Calendar, User, Cake, Phone, CheckCircle2, X } from 'lucide-react'
 import CalendarioReserva from './CalendarioReserva'
 import WhatsAppActionPrompt, { abrirWhatsAppSeguro } from './ui/WhatsAppActionPrompt'
+import PlanillaSaludWidget from './PlanillaSaludWidget'
 import {
     getHorariosDelDia,
     formatearDuracionLegible,
@@ -156,6 +157,7 @@ export default function AgendadorTurnos() {
     })
 
     const watchNombre = watch('nombre')
+    const watchCelular = watch('celular')
     const watchServicio = watch('servicio')
     const watchMetodoPago = watch('metodoPago')
 
@@ -650,6 +652,13 @@ export default function AgendadorTurnos() {
                                         </Link>
                                     </div>
                                 )}
+
+                                <PlanillaSaludWidget
+                                    celular={watchCelular}
+                                    nombre={watchNombre}
+                                    codigoTurno={codigoTurno || undefined}
+                                    className="mb-6 max-w-md mx-auto"
+                                />
 
                                 <div className="flex flex-col sm:flex-row gap-3 justify-center">
                                     <button

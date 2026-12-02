@@ -18,6 +18,11 @@ import {
 import { isPagosHabilitadosEnv } from '@/lib/payments/mercadopago'
 import { CMSContenido, DEFAULT_CMS_CONTENIDO, mergeCMSContenido } from '@/lib/cms-types'
 import { notificarCambioServidor } from '@/lib/realtime-server'
+import {
+    PlanillaSaludCliente,
+    ResumenSaludCliente,
+    calcularResumenSalud
+} from '@/lib/ficha-salud'
 
 export interface JornadaEspecial {
     fecha: string // YYYY-MM-DD
@@ -427,6 +432,8 @@ export interface ResumenCliente {
     necesitaService: boolean
     reservaIds: number[]
     turnos: TurnoHistorialCliente[]
+    planillaSalud?: PlanillaSaludCliente
+    resumenSalud?: ResumenSaludCliente
 }
 
 const parsePrecioServicio = (servicioStr?: string | null): number => {
@@ -483,9 +490,32 @@ export async function obtenerFichasCRM(): Promise<Record<string, FichaCRMManual>
     return {}
 }
 
+export async function obtenerPlanillasSalud(): Promise<Record<string, PlanillaSaludCliente>> {
+    try {
+        const supabase = createServiceClient()
+        const { data } = await supabase
+            .from('configuracion')
+            .select('valor')
+            .eq('clave', 'clientes_salud')
+            .single()
+        if (data?.valor) {
+            const parsed = JSON.parse(data.valor)
+            if (parsed && typeof parsed === 'object') return parsed
+        }
+    } catch {}
+    return {}
+}
+
+export async function guardarPlanillasSalud(
+    planillas: Record<string, PlanillaSaludCliente>
+): Promise<void> {
+    await guardarKvConfig([{ clave: 'clientes_salud', valor: JSON.stringify(planillas) }])
+}
+
 export function construirFichasClientes(
     reservas: any[],
-    fichasCRM: Record<string, FichaCRMManual> = {}
+    fichasCRM: Record<string, FichaCRMManual> = {},
+    planillasSalud: Record<string, PlanillaSaludCliente> = {}
 ): Map<string, ResumenCliente> {
     const map = new Map<string, ResumenCliente>()
     const hoyArg = getHoyArgentina()
@@ -683,6 +713,12 @@ export function construirFichasClientes(
         if (!item.etiqueta) {
             item.etiquetaManual = false
             item.etiqueta = calcularEtiquetaAutomatica(item.completados, item.ausencias)
+        }
+
+        const planilla = planillasSalud[item.key] || (item.celularNorm ? planillasSalud[item.celularNorm] : undefined)
+        if (planilla) {
+            item.planillaSalud = planilla
+            item.resumenSalud = calcularResumenSalud(planilla)
         }
     }
 

@@ -32,6 +32,7 @@ import {
 import GiftCardModal from '../GiftCardModal'
 import BottomSheetModal, { ConfirmBottomSheetModal } from '../ui/BottomSheetModal'
 import WhatsAppActionPrompt, { abrirWhatsAppSeguro } from '../ui/WhatsAppActionPrompt'
+import FichaSaludModal from './FichaSaludModal'
 import {
     celularParaWhatsapp,
     getHoyArgentina,
@@ -65,6 +66,9 @@ type FiltroClientes =
     | 'fidelidad_12'
     | 'con_ausencias'
     | 'sin_celular'
+    | 'sin_salud'
+    | 'alertas_salud'
+    | 'novedad_salud'
 
 type OrdenClientes = 'recientes' | 'inversion' | 'servicios' | 'nombre'
 
@@ -108,7 +112,10 @@ const ETIQUETAS_FILTRO: Record<FiltroClientes, string> = {
     cumple_mes: 'Cumple este Mes',
     fidelidad_12: '12° Servicio / 10% OFF',
     con_ausencias: 'Con Ausencias',
-    sin_celular: 'Sin Celular'
+    sin_celular: 'Sin Celular',
+    sin_salud: '🩺 Sin Planilla Pre-Turno',
+    alertas_salud: '⚠ Con Alertas Médicas',
+    novedad_salud: '🔔 Con Novedad de Salud'
 }
 
 function calcularEtiquetaAutoLocal(completados: number, ausencias: number): EtiquetaCliente {
@@ -219,6 +226,7 @@ export default function ClientesPanel({
     const [turnoServicio, setTurnoServicio] = useState('')
     const [guardandoTurno, setGuardandoTurno] = useState(false)
     const [giftCardClient, setGiftCardClient] = useState<ResumenCliente | null>(null)
+    const [clienteSaludModal, setClienteSaludModal] = useState<ResumenCliente | null>(null)
 
     // Métricas superiores de cartera ampliadas
     const kpis = useMemo(() => {
@@ -241,7 +249,10 @@ export default function ClientesPanel({
             cumpleMes: listaClientes.filter(c => c.esCumpleMes).length,
             fidelidad12: listaClientes.filter(c => c.completados >= 11).length,
             conAusencias: listaClientes.filter(c => c.ausencias > 0 || c.etiqueta === 'atencion').length,
-            sinCelular: listaClientes.filter(c => !c.celularDisplay).length
+            sinCelular: listaClientes.filter(c => !c.celularDisplay).length,
+            sinSalud: listaClientes.filter(c => !c.resumenSalud?.completada).length,
+            alertasSalud: listaClientes.filter(c => (c.resumenSalud?.alertas.length || 0) > 0).length,
+            novedadSalud: listaClientes.filter(c => (c.resumenSalud?.novedadesNoLeidas || 0) > 0).length
         }
     }, [listaClientes])
 
@@ -273,6 +284,9 @@ export default function ClientesPanel({
             if (filtro === 'fidelidad_12' && c.completados < 11) return false
             if (filtro === 'con_ausencias' && c.ausencias <= 0 && c.etiqueta !== 'atencion') return false
             if (filtro === 'sin_celular' && !!c.celularDisplay) return false
+            if (filtro === 'sin_salud' && !!c.resumenSalud?.completada) return false
+            if (filtro === 'alertas_salud' && (c.resumenSalud?.alertas.length || 0) === 0) return false
+            if (filtro === 'novedad_salud' && (c.resumenSalud?.novedadesNoLeidas || 0) === 0) return false
 
             if (!q) return true
             return (
@@ -1181,6 +1195,92 @@ export default function ClientesPanel({
                                             </div>
                                         ) : null}
 
+                                        {/* Planilla Pre-Turno & Salud */}
+                                        <div
+                                            className={`rounded-2xl p-2.5 border text-[11px] space-y-1.5 ${
+                                                (c.resumenSalud?.novedadesNoLeidas || 0) > 0
+                                                    ? 'bg-amber-50 border-amber-300'
+                                                    : c.resumenSalud?.completada
+                                                      ? (c.resumenSalud.alertas.length || 0) > 0
+                                                          ? 'bg-rose-50/70 border-rose-200'
+                                                          : 'bg-emerald-50/60 border-emerald-200'
+                                                      : 'bg-stone-50 border-stone-200'
+                                            }`}
+                                        >
+                                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                <span
+                                                    className={`font-extrabold ${
+                                                        (c.resumenSalud?.novedadesNoLeidas || 0) > 0
+                                                            ? 'text-amber-900'
+                                                            : c.resumenSalud?.completada
+                                                              ? (c.resumenSalud.alertas.length || 0) > 0
+                                                                  ? 'text-rose-800'
+                                                                  : 'text-emerald-800'
+                                                              : 'text-stone-600'
+                                                    }`}
+                                                >
+                                                    {c.resumenSalud?.completada
+                                                        ? (c.resumenSalud.alertas.length || 0) > 0
+                                                            ? `⚠ Pre-Turno · ${c.resumenSalud.alertas.length} alerta${c.resumenSalud.alertas.length > 1 ? 's' : ''}`
+                                                            : '✓ Planilla Pre-Turno OK'
+                                                        : '🩺 Sin Planilla Pre-Turno'}
+                                                </span>
+                                                <div className="flex items-center gap-1.5">
+                                                    {!c.resumenSalud?.completada && c.celularDisplay && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                const origin =
+                                                                    typeof window !== 'undefined'
+                                                                        ? window.location.origin
+                                                                        : ''
+                                                                const params = new URLSearchParams({
+                                                                    tel: c.celularDisplay,
+                                                                    nombre: c.nombre
+                                                                })
+                                                                const link = `${origin}/ficha-salud?${params.toString()}`
+                                                                const texto = `Hola ${c.nombre}! Te comparto el enlace de tu Planilla Pre-Turno obligatoria de ${nombreNegocio} para cuidar la salud de tus uñas antes de tu cita:\n${link}`
+                                                                const url = `https://wa.me/${celularParaWhatsapp(c.celularDisplay)}?text=${encodeURIComponent(texto)}`
+                                                                const { bloqueado } = abrirWhatsAppSeguro(url)
+                                                                setWppPendienteCard({
+                                                                    key: c.key,
+                                                                    titulo: 'Enviar Planilla Pre-Turno',
+                                                                    destinatario: c.nombre,
+                                                                    url,
+                                                                    texto,
+                                                                    bloqueado
+                                                                })
+                                                            }}
+                                                            className="px-2 py-0.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[10px] cursor-pointer"
+                                                        >
+                                                            📲 Enviar link
+                                                        </button>
+                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setClienteSaludModal(c)}
+                                                        className="px-2 py-0.5 rounded-lg bg-white hover:bg-stone-100 border border-stone-200 text-stone-800 font-bold text-[10px] cursor-pointer"
+                                                    >
+                                                        {c.resumenSalud?.completada ? 'Ver ficha' : 'Cargar'}
+                                                    </button>
+                                                </div>
+                                            </div>
+
+                                            {(c.resumenSalud?.novedadesNoLeidas || 0) > 0 &&
+                                                c.resumenSalud?.ultimaNovedad && (
+                                                    <div className="bg-white/90 border border-amber-300 rounded-xl p-2 text-[11px] text-amber-950 font-semibold">
+                                                        🔔 <span className="font-black">Novedad:</span>{' '}
+                                                        {c.resumenSalud.ultimaNovedad.descripcion}
+                                                    </div>
+                                                )}
+
+                                            {c.resumenSalud && !c.resumenSalud.consienteCorteCuticula && (
+                                                <p className="text-[10px] font-black text-rose-700">
+                                                    ✂️ NO consiente corte de tejido cuticular
+                                                </p>
+                                            )}
+                                        </div>
+
                                         {/* Notas Técnicas si existen */}
                                         {c.notas_tecnicas && (
                                             <div className="text-[11px] text-stone-600 bg-stone-50 p-2.5 rounded-2xl border border-stone-200/60 italic line-clamp-2">
@@ -1779,6 +1879,23 @@ export default function ClientesPanel({
                     celular: giftCardClient?.celularDisplay
                 }}
             />
+
+            {/* Modal de Planilla Pre-Turno y Salud Cuticular */}
+            {clienteSaludModal && (
+                <FichaSaludModal
+                    isOpen={!!clienteSaludModal}
+                    onClose={() => setClienteSaludModal(null)}
+                    clienteKey={clienteSaludModal.key}
+                    nombre={clienteSaludModal.nombre}
+                    celular={clienteSaludModal.celularDisplay}
+                    planilla={clienteSaludModal.planillaSalud}
+                    resumen={clienteSaludModal.resumenSalud}
+                    onActualizado={() => {
+                        setClienteSaludModal(null)
+                        router.refresh()
+                    }}
+                />
+            )}
         </div>
     )
 }

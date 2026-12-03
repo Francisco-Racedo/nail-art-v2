@@ -245,14 +245,14 @@ export default function AgendaCalendar({
 
         window.addEventListener('nail_art_sync_event', handleSyncEvent)
 
-        // Si hay al menos un turno en estado PENDIENTE, verificar cada 4 segundos para reflejar la auto-confirmación en tiempo real
+        // Si hay al menos un turno en estado PENDIENTE, verificar cada 12 segundos como respaldo de Realtime
         let pollId: ReturnType<typeof setInterval> | null = null
         if (hayTurnosPendientesActivos) {
             pollId = setInterval(() => {
                 if (typeof document !== 'undefined' && !document.hidden) {
                     refrescarTurnos()
                 }
-            }, 4000)
+            }, 12000)
         }
 
         return () => {
@@ -272,7 +272,7 @@ export default function AgendaCalendar({
     const [nuevoDescuento, setNuevoDescuento] = useState<number>(0)
     const [nuevoDescuentoMotivo, setNuevoDescuentoMotivo] = useState('')
     const [nuevoEstadoPago, setNuevoEstadoPago] = useState<'pendiente' | 'pagado_sena' | 'pagado_total'>('pendiente')
-    const [nuevoMetodoPago, setNuevoMetodoPago] = useState<'local' | 'transferencia' | 'mp'>('local')
+    const [nuevoMetodoPago, setNuevoMetodoPago] = useState<'local' | 'transferencia' | 'voucher' | 'mp'>('local')
     const [nuevoOcupaBloque, setNuevoOcupaBloque] = useState(false)
     const [nuevoNotas, setNuevoNotas] = useState('')
     const [nuevoPoliticaAceptada, setNuevoPoliticaAceptada] = useState(true)
@@ -500,6 +500,11 @@ export default function AgendaCalendar({
                 body: JSON.stringify({ estado: 'confirmado' })
             })
             if (!res.ok) throw new Error()
+            setReservasList(prev =>
+                prev.map(item =>
+                    item.id === r.id ? { ...item, estado: 'confirmado' } : item
+                )
+            )
             toast.success(`Turno de ${r.nombre} confirmado`, { id: toastId })
             router.refresh()
             notificarCambioEnTiempoReal('reservas')
@@ -1996,6 +2001,21 @@ export default function AgendaCalendar({
                                         </button>
                                     ))}
                                 </div>
+                                {nuevoDescuento > 0 && (
+                                    <select
+                                        value={nuevoDescuentoMotivo}
+                                        onChange={e => setNuevoDescuentoMotivo(e.target.value)}
+                                        className="mt-2 w-full bg-white border border-stone-200 rounded-xl px-3 py-2 text-xs font-semibold text-stone-800"
+                                    >
+                                        <option value="">Motivo del descuento (opcional)...</option>
+                                        <option value="Cliente frecuente ⭐">Cliente frecuente ⭐</option>
+                                        <option value="Descuento Fidelidad / Cumple">Descuento Fidelidad / Cumple 🎂</option>
+                                        <option value="Promo / Lanzamiento">Promo / Lanzamiento 🎉</option>
+                                        <option value="Amiga / Familiar">Amiga / Familiar 💖</option>
+                                        <option value="Compensación / Cortesía">Compensación / Cortesía 🙏</option>
+                                        <option value="Voucher / Gift Card 🎁">Voucher / Gift Card 🎁</option>
+                                    </select>
+                                )}
                             </div>
                             <div className="flex items-end">
                                 <label className="flex items-center gap-2.5 w-full rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2.5 cursor-pointer">
@@ -2024,13 +2044,14 @@ export default function AgendaCalendar({
                                     value={nuevoMetodoPago}
                                     onChange={e =>
                                         setNuevoMetodoPago(
-                                            e.target.value as 'local' | 'transferencia' | 'mp'
+                                            e.target.value as 'local' | 'transferencia' | 'voucher' | 'mp'
                                         )
                                     }
                                     className="w-full bg-white border border-stone-200 rounded-xl px-3 py-2.5 text-xs font-bold text-stone-800"
                                 >
                                     <option value="local">💵 Efectivo / En el Salón</option>
-                                    <option value="transferencia">🏦 Transferencia</option>
+                                    <option value="transferencia">🏦 Transferencia / Alias</option>
+                                    <option value="voucher">🎁 Voucher / Gift Card de Regalo</option>
                                     <option value="mp">💳 Mercado Pago</option>
                                 </select>
                             </div>
@@ -2318,6 +2339,7 @@ export default function AgendaCalendar({
                 }}
                 handleEventClick={handleEventClick}
                 onSelectFreeSlot={h => setSlotLibreElegido(h)}
+                onConfirmarRapido={confirmarRapido}
             />
                 </>
             )}

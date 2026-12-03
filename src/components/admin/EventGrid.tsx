@@ -6,7 +6,8 @@ import {
     Bell,
     FileText,
     ChevronRight,
-    Clock
+    Clock,
+    Check
 } from 'lucide-react'
 import { Reserva, ESTADO_CONFIG, checkCumple, getEstadoEfectivo } from './agendaTypes'
 import {
@@ -15,7 +16,8 @@ import {
     parseReservaMeta,
     calcularDesgloseReserva,
     obtenerLabelsAdicionales,
-    formatMetodoPagoLabel
+    formatMetodoPagoLabel,
+    esTurnoActivoEnGrilla
 } from '@/lib/utils'
 
 interface EventGridProps {
@@ -32,6 +34,7 @@ interface EventGridProps {
     config: any
     handleEventClick: (r: Reserva) => void
     onSelectFreeSlot?: (horario: string) => void
+    onConfirmarRapido?: (r: Reserva) => void
 }
 
 const parsePrecioGrilla = (str: string) => {
@@ -47,7 +50,8 @@ export default function EventGrid({
     jornadaEspecial,
     config,
     handleEventClick,
-    onSelectFreeSlot
+    onSelectFreeSlot,
+    onConfirmarRapido
 }: EventGridProps) {
     const intervalo = Number(config?.intervalo_minutos || 90)
 
@@ -115,6 +119,8 @@ export default function EventGrid({
     }
     const listaHorasOrdenada = Array.from(horasSet).sort()
 
+    const reservasActivasDia = dayReservas.filter(r => esTurnoActivoEnGrilla(r))
+
     return (
         <>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
@@ -127,8 +133,8 @@ export default function EventGrid({
                     </p>
                 </div>
                 <span className="text-xs font-bold px-3 py-1.5 rounded-full bg-stone-100 text-stone-700 border border-stone-200">
-                    {dayReservas.length}{' '}
-                    {dayReservas.length === 1 ? 'reserva' : 'reservas'} en esta fecha
+                    {reservasActivasDia.length}{' '}
+                    {reservasActivasDia.length === 1 ? 'reserva activa' : 'reservas activas'} en esta fecha
                 </span>
             </div>
 
@@ -140,7 +146,7 @@ export default function EventGrid({
                     </p>
                     <p className="text-stone-500 font-medium text-xs">
                         Este día se encuentra cerrado. Si trabajás de forma especial, podés
-                        habilitar turnos desde el botón &ldquo;Imprevisto / Feriado&rdquo;.
+                        habilitar turnos desde el botón &ldquo;Configurar Horarios del Día&rdquo;.
                     </p>
                 </div>
             ) : (
@@ -158,37 +164,46 @@ export default function EventGrid({
                         })
 
                         const extendidoDe = bloqueadosPorTurnoLargo.get(hSlot)
+                        const activasEnBloque = reservasEnBloque.filter(r =>
+                            esTurnoActivoEnGrilla(r)
+                        )
+                        const horarioHabilitadoEnGrilla = horariosGrilla.includes(hSlot)
 
-                        // Si hay reservas en este horario, renderizar sus tarjetas
-                        if (reservasEnBloque.length > 0) {
-                            return reservasEnBloque.map(reserva => {
-                                const estadoReal = getEstadoEfectivo(reserva)
-                                const dynamicStyle = getEventCardStyle(estadoReal)
-                                const esCumple = checkCumple(reserva.fecha_nacimiento)
-                                const estadoCfg =
-                                    ESTADO_CONFIG[estadoReal] || ESTADO_CONFIG.pendiente
-                                const meta = parseReservaMeta(
-                                    reserva.mp_preference_id,
-                                    reserva.id
-                                )
-                                const finReal = calcularFin(
-                                    hSlot,
-                                    !!meta.ocupaBloqueSiguiente
-                                )
-                                const desglose = calcularDesgloseReserva(reserva)
-                                const precioFinal = desglose.totalFinal
-                                const labelsAdic = obtenerLabelsAdicionales(
-                                    desglose.adicionalesIds
-                                )
-                                const diasService = meta.diasRecordatorioService || 18
+                        const renderCardReserva = (reserva: Reserva) => {
+                            const estadoReal = getEstadoEfectivo(reserva)
+                            const dynamicStyle = getEventCardStyle(estadoReal)
+                            const esCumple = checkCumple(reserva.fecha_nacimiento)
+                            const estadoCfg =
+                                ESTADO_CONFIG[estadoReal] || ESTADO_CONFIG.pendiente
+                            const meta = parseReservaMeta(
+                                reserva.mp_preference_id,
+                                reserva.id
+                            )
+                            const finReal = calcularFin(
+                                hSlot,
+                                !!meta.ocupaBloqueSiguiente
+                            )
+                            const desglose = calcularDesgloseReserva(reserva)
+                            const precioFinal = desglose.totalFinal
+                            const labelsAdic = obtenerLabelsAdicionales(
+                                desglose.adicionalesIds
+                            )
+                            const diasService = meta.diasRecordatorioService || 18
 
-                                return (
-                                    <button
-                                        key={reserva.id}
-                                        type="button"
-                                        onClick={() => handleEventClick(reserva)}
-                                        className={`flex w-full ${dynamicStyle} rounded-xl p-0 text-left transition-all duration-200 hover:bg-rose-50/70 hover:border-rose-300 group overflow-hidden max-w-full shadow-sm cursor-pointer`}
-                                    >
+                            return (
+                                <div
+                                    key={reserva.id}
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={() => handleEventClick(reserva)}
+                                    onKeyDown={e => {
+                                        if (e.key === 'Enter' || e.key === ' ') {
+                                            e.preventDefault()
+                                            handleEventClick(reserva)
+                                        }
+                                    }}
+                                    className={`flex w-full ${dynamicStyle} rounded-xl p-0 text-left transition-all duration-200 hover:bg-rose-50/70 hover:border-rose-300 group overflow-hidden max-w-full shadow-sm cursor-pointer`}
+                                >
                                         <div className="w-[100px] md:w-36 shrink-0 border-r border-stone-200 bg-stone-50/70 p-3 md:p-4 flex flex-col justify-center">
                                             <span className="text-stone-900 font-black text-xs md:text-base leading-tight flex items-center gap-1">
                                                 <Clock className="w-3.5 h-3.5 text-rose-500 hidden sm:inline" />
@@ -279,44 +294,33 @@ export default function EventGrid({
                                                 </div>
                                             </div>
 
-                                            <div className="shrink-0 flex items-center gap-1.5 text-xs font-bold text-rose-600 bg-rose-50 group-hover:bg-rose-500 group-hover:text-white border border-rose-200 group-hover:border-rose-500 px-3 py-2 rounded-xl transition-all self-start sm:self-center">
-                                                <span>Ver / Editar Turno</span>
-                                                <ChevronRight className="w-4 h-4" />
+                                            <div className="shrink-0 flex items-center gap-2 self-start sm:self-center">
+                                                {estadoReal === 'pendiente' &&
+                                                    onConfirmarRapido && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={e => {
+                                                                e.stopPropagation()
+                                                                onConfirmarRapido(reserva)
+                                                            }}
+                                                            className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-2 rounded-xl shadow-sm transition flex items-center gap-1 cursor-pointer"
+                                                            title="Confirmar turno en 1 clic"
+                                                        >
+                                                            <Check className="w-3.5 h-3.5" />
+                                                            <span>Confirmar</span>
+                                                        </button>
+                                                    )}
+                                                <div className="flex items-center gap-1.5 text-xs font-bold text-rose-600 bg-rose-50 group-hover:bg-rose-500 group-hover:text-white border border-rose-200 group-hover:border-rose-500 px-3 py-2 rounded-xl transition-all">
+                                                    <span>Ver / Editar Turno</span>
+                                                    <ChevronRight className="w-4 h-4" />
+                                                </div>
                                             </div>
                                         </div>
-                                    </button>
+                                    </div>
                                 )
-                            })
                         }
 
-                        // Si el bloque está ocupado por extensión de un servicio largo del turno anterior
-                        if (extendidoDe) {
-                            return (
-                                <div
-                                    key={`ext-${hSlot}`}
-                                    onClick={() => handleEventClick(extendidoDe)}
-                                    className="flex w-full border border-stone-200 border-l-[6px] border-l-stone-400 bg-stone-50/90 rounded-xl p-0 text-left cursor-pointer hover:bg-stone-100 transition overflow-hidden"
-                                >
-                                    <div className="w-[100px] md:w-36 shrink-0 border-r border-stone-200 bg-stone-100/70 p-3 md:p-4 flex flex-col justify-center">
-                                        <span className="text-stone-700 font-bold text-xs md:text-base leading-tight">
-                                            {hSlot} hs
-                                        </span>
-                                        <span className="text-stone-400 text-[10px] md:text-xs font-medium mt-0.5">
-                                            {hSlot} a {finCalc}
-                                        </span>
-                                    </div>
-                                    <div className="p-3 md:p-4 flex-1 flex items-center justify-between gap-2">
-                                        <span className="text-xs font-bold text-stone-600 flex items-center gap-1.5">
-                                            <Lock className="w-3.5 h-3.5 text-stone-400" />
-                                            Continuación de servicio largo ({extendidoDe.nombre})
-                                        </span>
-                                    </div>
-                                </div>
-                            )
-                        }
-
-                        // Bloque de 2 hs DISPONIBLE (Libre)
-                        return (
+                        const renderBloqueLibre = () => (
                             <div
                                 key={`free-${hSlot}`}
                                 className="flex w-full border border-dashed border-emerald-300/90 border-l-[6px] border-l-emerald-400 bg-emerald-50/35 hover:bg-emerald-50/70 rounded-xl p-0 transition-all overflow-hidden"
@@ -336,7 +340,7 @@ export default function EventGrid({
                                             Horario Disponible
                                         </span>
                                         <p className="text-[11px] text-stone-500 hidden sm:block">
-                                            Bloque libre de 1h 30m para reserva online o
+                                            Bloque libre de {formatearDuracionLegible(intervalo)} para reserva online o
                                             asignación manual
                                         </p>
                                     </div>
@@ -351,6 +355,48 @@ export default function EventGrid({
                                     )}
                                 </div>
                             </div>
+                        )
+
+                        // Si hay reservas activas en este horario, renderizar sus tarjetas
+                        if (activasEnBloque.length > 0) {
+                            return reservasEnBloque.map(renderCardReserva)
+                        }
+
+                        // Si el bloque está ocupado por extensión de un servicio largo del turno anterior
+                        if (extendidoDe) {
+                            return (
+                                <React.Fragment key={`ext-wrap-${hSlot}`}>
+                                    {reservasEnBloque.map(renderCardReserva)}
+                                    <div
+                                        key={`ext-${hSlot}`}
+                                        onClick={() => handleEventClick(extendidoDe)}
+                                        className="flex w-full border border-stone-200 border-l-[6px] border-l-stone-400 bg-stone-50/90 rounded-xl p-0 text-left cursor-pointer hover:bg-stone-100 transition overflow-hidden"
+                                    >
+                                        <div className="w-[100px] md:w-36 shrink-0 border-r border-stone-200 bg-stone-100/70 p-3 md:p-4 flex flex-col justify-center">
+                                            <span className="text-stone-700 font-bold text-xs md:text-base leading-tight">
+                                                {hSlot} hs
+                                            </span>
+                                            <span className="text-stone-400 text-[10px] md:text-xs font-medium mt-0.5">
+                                                {hSlot} a {finCalc}
+                                            </span>
+                                        </div>
+                                        <div className="p-3 md:p-4 flex-1 flex items-center justify-between gap-2">
+                                            <span className="text-xs font-bold text-stone-600 flex items-center gap-1.5">
+                                                <Lock className="w-3.5 h-3.5 text-stone-400" />
+                                                Continuación de servicio largo ({extendidoDe.nombre})
+                                            </span>
+                                        </div>
+                                    </div>
+                                </React.Fragment>
+                            )
+                        }
+
+                        // Bloque libre (aunque haya historial de turnos cancelados/reprogramados en el mismo horario)
+                        return (
+                            <React.Fragment key={`slot-${hSlot}`}>
+                                {horarioHabilitadoEnGrilla && renderBloqueLibre()}
+                                {reservasEnBloque.map(renderCardReserva)}
+                            </React.Fragment>
                         )
                     })}
                 </div>

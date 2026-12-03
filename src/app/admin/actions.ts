@@ -432,7 +432,7 @@ export async function crearTurnoManualAdmin(input: {
     descuento_aplicado?: number
     descuento_motivo?: string
     estado_pago?: 'pendiente' | 'pagado_sena' | 'pagado_total'
-    metodo_pago?: 'local' | 'transferencia' | 'mp'
+    metodo_pago?: 'local' | 'transferencia' | 'voucher' | 'mp'
     ocupaBloqueSiguiente?: boolean
     notas_turno?: string
     politica_aceptada?: boolean

@@ -333,23 +333,6 @@ export default function TabCMSVisual({
                                             </span>
                                         </div>
                                     )}
-
-                                    {/* 3. Badge flotante en el arco */}
-                                    {cms.hero.badge_flotante_titulo && (
-                                        <div className="absolute top-4 -right-2 sm:-right-4 z-30 bg-white/95 backdrop-blur-md border border-rose-200 rounded-xl px-2.5 py-1.5 shadow-md flex items-center gap-1.5">
-                                            <span className="text-sm">
-                                                {cms.hero.badge_flotante_icono || '💅'}
-                                            </span>
-                                            <div>
-                                                <p className="text-[10px] font-black text-stone-900 leading-tight">
-                                                    {cms.hero.badge_flotante_titulo}
-                                                </p>
-                                                <p className="text-[9px] text-rose-600 font-semibold">
-                                                    {cms.hero.badge_flotante_subtitulo}
-                                                </p>
-                                            </div>
-                                        </div>
-                                    )}
                                 </div>
                             </div>
                         </div>
@@ -920,75 +903,6 @@ export default function TabCMSVisual({
                                             </label>
                                         </div>
                                     </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Tarjeta Flotante de Confianza (Glass Card) */}
-                        <div className="pt-4 border-t border-stone-100">
-                            <label className={labelCls}>
-                                Tarjeta Flotante de Confianza (Espejo Glass en el Arco)
-                            </label>
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                <div>
-                                    <span className="text-[10px] font-bold text-stone-500 block mb-1">
-                                        Emoji / Icono
-                                    </span>
-                                    <input
-                                        type="text"
-                                        value={cms.hero.badge_flotante_icono}
-                                        onChange={e =>
-                                            setCms(p => ({
-                                                ...p,
-                                                hero: {
-                                                    ...p.hero,
-                                                    badge_flotante_icono: e.target.value
-                                                }
-                                            }))
-                                        }
-                                        placeholder="💅"
-                                        className={inputCls}
-                                    />
-                                </div>
-                                <div>
-                                    <span className="text-[10px] font-bold text-stone-500 block mb-1">
-                                        Título de la Tarjeta
-                                    </span>
-                                    <input
-                                        type="text"
-                                        value={cms.hero.badge_flotante_titulo}
-                                        onChange={e =>
-                                            setCms(p => ({
-                                                ...p,
-                                                hero: {
-                                                    ...p.hero,
-                                                    badge_flotante_titulo: e.target.value
-                                                }
-                                            }))
-                                        }
-                                        placeholder="100% Esterilizado"
-                                        className={inputCls}
-                                    />
-                                </div>
-                                <div>
-                                    <span className="text-[10px] font-bold text-stone-500 block mb-1">
-                                        Subtítulo de la Tarjeta
-                                    </span>
-                                    <input
-                                        type="text"
-                                        value={cms.hero.badge_flotante_subtitulo}
-                                        onChange={e =>
-                                            setCms(p => ({
-                                                ...p,
-                                                hero: {
-                                                    ...p.hero,
-                                                    badge_flotante_subtitulo: e.target.value
-                                                }
-                                            }))
-                                        }
-                                        placeholder="Bioseguridad en autoclave"
-                                        className={inputCls}
-                                    />
                                 </div>
                             </div>
                         </div>

@@ -254,26 +254,6 @@ export default function HeroSection({
                                 )}
                             </motion.div>
                         )}
-
-                        {/* Tarjeta Flotante de Confianza */}
-                        {h.badge_flotante_titulo && (
-                            <motion.div
-                                initial={{ opacity: 0, x: 20 }}
-                                animate={{ opacity: 1, x: 0 }}
-                                transition={{ delay: 0.6, duration: 0.6 }}
-                                className="glass-editorial absolute top-4 right-2 sm:top-8 sm:-right-4 z-30 rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 shadow-lg flex items-center gap-2"
-                            >
-                                <span className="text-xl">{h.badge_flotante_icono || '💅'}</span>
-                                <div className="text-left">
-                                    <p className="text-xs font-black text-[#231C19] leading-tight">
-                                        {h.badge_flotante_titulo}
-                                    </p>
-                                    <p className="text-[10px] text-rose-600 font-semibold">
-                                        {h.badge_flotante_subtitulo}
-                                    </p>
-                                </div>
-                            </motion.div>
-                        )}
                     </motion.div>
                 )}
             </div>

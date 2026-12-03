@@ -899,6 +899,12 @@ export default function AgendaCalendar({
                                                   ...(partial.estado !== undefined
                                                       ? { estado: partial.estado }
                                                       : {}),
+                                                  ...(partial.estado_pago !== undefined
+                                                      ? { estado_pago: partial.estado_pago }
+                                                      : {}),
+                                                  ...(partial.metodo_pago !== undefined
+                                                      ? { metodo_pago: partial.metodo_pago }
+                                                      : {}),
                                                   ...(partial.notificacion_enviada !== undefined
                                                       ? {
                                                             notificacion_enviada:

@@ -653,6 +653,9 @@ export default function TurnoModal({
         setEstadoPorConfirmar(null)
 
         const payload: Record<string, unknown> = { estado: nuevoEstado }
+        if (nuevoEstado === 'completado') {
+            payload.estado_pago = 'pagado_total'
+        }
         if (nuevoEstado === 'reprogramar') {
             payload.motivo_reprogramacion =
                 'Surgió un imprevisto en el salón. Por favor elegí tu nuevo día y horario disponible.'
@@ -810,6 +813,33 @@ export default function TurnoModal({
                                 <CircleDot className="w-3.5 h-3.5" />
                                 {estadoCfg.label}
                             </span>
+                            {(() => {
+                                const mpLabel =
+                                    metodoPago === 'transferencia'
+                                        ? 'Transferencia'
+                                        : metodoPago === 'mp'
+                                          ? 'Mercado Pago'
+                                          : 'Efectivo'
+                                if (estadoPago === 'pagado_total') {
+                                    return (
+                                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                            ✅ Pagado Total · {mpLabel}
+                                        </span>
+                                    )
+                                }
+                                if (estadoPago === 'pagado_sena') {
+                                    return (
+                                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black bg-violet-100 text-violet-800 border border-violet-300">
+                                            ✨ Seña abonada
+                                        </span>
+                                    )
+                                }
+                                return (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                        ⏳ Pendiente de cobro
+                                    </span>
+                                )
+                            })()}
                             {modalData.estado === 'pendiente' &&
                                 segundosAutoConfirm !== null &&
                                 segundosAutoConfirm > 0 && (
@@ -1309,6 +1339,7 @@ export default function TurnoModal({
                                                 setDescuento(pct)
                                                 if (pct === 100) {
                                                     setMotivoDescuento('Voucher / Gift Card de Regalo 🎁')
+                                                    setEstadoPago('pagado_total')
                                                 }
                                             }}
                                             className={`px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer ${

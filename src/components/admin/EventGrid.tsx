@@ -214,6 +214,19 @@ export default function EventGrid({
                                                             ${precioFinal.toLocaleString('es-AR')}
                                                         </span>
                                                     )}
+                                                    {reserva.estado_pago === 'pagado_total' ? (
+                                                        <span className="bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0">
+                                                            ✅ Pagado
+                                                        </span>
+                                                    ) : reserva.estado_pago === 'pagado_sena' ? (
+                                                        <span className="bg-violet-100 text-violet-800 border border-violet-300 text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0">
+                                                            ✨ Seña
+                                                        </span>
+                                                    ) : (
+                                                        <span className="bg-stone-100 text-stone-600 border border-stone-200 text-[10px] px-2 py-0.5 rounded-full font-semibold shrink-0">
+                                                            ⏳ Sin cobro
+                                                        </span>
+                                                    )}
                                                     {reserva.reprogramado && (
                                                         <span className="bg-indigo-100 text-indigo-700 text-[10px] px-2 py-0.5 rounded font-bold shrink-0">
                                                             🔄 REPROGRAMADO

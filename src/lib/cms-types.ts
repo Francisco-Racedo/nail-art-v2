@@ -138,7 +138,14 @@ export interface CMSContenido {
     }
     footer: {
         visible: boolean
+        mostrar_marca: boolean
+        marca_titulo: string
+        marca_subtitulo: string
+        mostrar_ubicacion: boolean
         ubicacion: string
+        mostrar_horarios: boolean
+        horarios_modo: 'auto' | 'personalizado'
+        horarios_texto: string
         derechos: string
         copyright?: string
     }
@@ -258,7 +265,14 @@ export const DEFAULT_CMS_CONTENIDO: CMSContenido = {
     },
     footer: {
         visible: true,
+        mostrar_marca: true,
+        marca_titulo: 'PINTADITAS NAILS',
+        marca_subtitulo: 'by Mili Tripolone',
+        mostrar_ubicacion: true,
         ubicacion: 'Bartolomé Mitre 155, B° 25 de Mayo • Lules, Tucumán',
+        mostrar_horarios: true,
+        horarios_modo: 'auto',
+        horarios_texto: '',
         derechos: 'Pintaditas Nails by Mili Tripolone • Estudio de Manicuría Profesional',
         copyright: '© 2026 Pintaditas Nails by Mili Tripolone • Todos los derechos reservados.'
     },
@@ -293,6 +307,8 @@ export function mergeCMSContenido(raw?: string | Partial<CMSContenido> | null): 
             footer: {
                 ...DEFAULT_CMS_CONTENIDO.footer,
                 ...(parsed.footer || {}),
+                horarios_modo:
+                    parsed.footer?.horarios_modo === 'personalizado' ? 'personalizado' : 'auto',
                 copyright:
                     parsed.footer?.copyright !== undefined
                         ? parsed.footer.copyright

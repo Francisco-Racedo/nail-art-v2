@@ -25,7 +25,7 @@ import {
     mergeCMSContenido,
     SeccionPersonalizada
 } from '@/lib/cms-types'
-import { HorarioSemanal, mergeHorarioSemanal } from '@/lib/utils'
+import { HorarioSemanal, mergeHorarioSemanal, resumirDiasYHorarios } from '@/lib/utils'
 
 // Componentes modulares de Ajustes
 import TabNegocio from '@/components/admin/ajustes/TabNegocio'
@@ -468,17 +468,25 @@ export default function AjustesClient({
             )}
 
             {/* PESTAÑA 3: Personalización Visual CMS */}
-            {tabActiva === 'contenido' && (
-                <TabCMSVisual
-                    cms={cms}
-                    setCms={setCms}
-                    subirArchivoMultimedia={subirArchivoMultimedia}
-                    subiendoArchivo={subiendoArchivo}
-                    guardandoCMS={guardandoCMS}
-                    persistirCMS={persistirCMS}
-                    nombreNegocio={nombreNegocio}
-                />
-            )}
+            {tabActiva === 'contenido' && (() => {
+                const { diasTexto, horarioTexto } = resumirDiasYHorarios(
+                    horarioSemanal,
+                    config?.hora_inicio,
+                    config?.hora_fin
+                )
+                return (
+                    <TabCMSVisual
+                        cms={cms}
+                        setCms={setCms}
+                        subirArchivoMultimedia={subirArchivoMultimedia}
+                        subiendoArchivo={subiendoArchivo}
+                        guardandoCMS={guardandoCMS}
+                        persistirCMS={persistirCMS}
+                        nombreNegocio={nombreNegocio}
+                        resumenHorariosAuto={`${diasTexto} • ${horarioTexto}`}
+                    />
+                )
+            })()}
 
             {/* PESTAÑA 4: Secciones Personalizadas */}
             {tabActiva === 'secciones' && (

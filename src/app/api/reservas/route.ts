@@ -333,9 +333,13 @@ export async function GET(request: Request) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const { data, error } = await supabaseAdmin
-        .from('reservas')
-        .select('*')
+    const desde = searchParams.get('desde')
+    let query = supabaseAdmin.from('reservas').select('*')
+    if (desde && /^\d{4}-\d{2}-\d{2}$/.test(desde)) {
+        query = query.gte('fecha', desde)
+    }
+
+    const { data, error } = await query
         .order('fecha', { ascending: true })
         .order('horario', { ascending: true })
 

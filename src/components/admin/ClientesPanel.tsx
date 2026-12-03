@@ -226,6 +226,33 @@ export default function ClientesPanel({
     const [turnoHorario, setTurnoHorario] = useState(horariosBase[0] || '10:00')
     const [turnoServicio, setTurnoServicio] = useState('')
     const [guardandoTurno, setGuardandoTurno] = useState(false)
+    const [ocupadosFechaDirecto, setOcupadosFechaDirecto] = useState<string[]>([])
+    const [cargandoOcupadosDirecto, setCargandoOcupadosDirecto] = useState(false)
+
+    useEffect(() => {
+        if (!clienteAgendar || !turnoFecha) {
+            setOcupadosFechaDirecto([])
+            return
+        }
+        let active = true
+        setCargandoOcupadosDirecto(true)
+        fetch(`/api/reservas?date=${encodeURIComponent(turnoFecha)}`, {
+            cache: 'no-store'
+        })
+            .then(r => (r.ok ? r.json() : null))
+            .then(data => {
+                if (active && data && Array.isArray(data.ocupados)) {
+                    setOcupadosFechaDirecto(data.ocupados)
+                }
+            })
+            .catch(() => {})
+            .finally(() => {
+                if (active) setCargandoOcupadosDirecto(false)
+            })
+        return () => {
+            active = false
+        }
+    }, [clienteAgendar, turnoFecha])
     const [giftCardClient, setGiftCardClient] = useState<ResumenCliente | null>(null)
     const [tabPorCard, setTabPorCard] = useState<Record<string, 'resumen' | 'salud'>>({})
     const [tabModalFicha, setTabModalFicha] = useState<'datos' | 'salud' | 'historial'>('datos')
@@ -471,6 +498,10 @@ export default function ClientesPanel({
             toast.error('Seleccioná fecha, horario y servicio.')
             return
         }
+        if (ocupadosFechaDirecto.includes(turnoHorario)) {
+            toast.error('Ese horario ya está ocupado en la fecha elegida.')
+            return
+        }
         setGuardandoTurno(true)
         const toastId = toast.loading(
             `Asignando turno para ${clienteAgendar.nombre}...`
@@ -479,6 +510,7 @@ export default function ClientesPanel({
             const res = await crearTurnoManualAdmin({
                 nombre: clienteAgendar.nombre,
                 celular: clienteAgendar.celularDisplay,
+                fecha_nacimiento: clienteAgendar.fecha_nacimiento || undefined,
                 servicio: turnoServicio,
                 fecha: turnoFecha,
                 horario: turnoHorario,
@@ -493,6 +525,9 @@ export default function ClientesPanel({
                 )
                 setClienteAgendar(null)
                 router.refresh()
+                import('@/app/providers')
+                    .then(m => m.notificarCambioEnTiempoReal('reservas'))
+                    .catch(() => {})
             }
         } catch {
             toast.error('Error al asignar el turno', { id: toastId })
@@ -2183,6 +2218,11 @@ export default function ClientesPanel({
                     <div>
                         <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
                             Bloque Horario ({formatearDuracionLegible(config?.intervalo_minutos || 90)})
+                            {cargandoOcupadosDirecto && (
+                                <span className="ml-2 text-[10px] font-semibold text-stone-400 normal-case">
+                                    Consultando disponibilidad...
+                                </span>
+                            )}
                         </label>
                         {disponibilidadTurnoDirecto.cerrado && (
                             <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5 mb-2">
@@ -2193,20 +2233,26 @@ export default function ClientesPanel({
                             {(disponibilidadTurnoDirecto.horarios.length > 0
                                 ? disponibilidadTurnoDirecto.horarios
                                 : horariosBase
-                            ).map(h => (
-                                <button
-                                    key={h}
-                                    type="button"
-                                    onClick={() => setTurnoHorario(h)}
-                                    className={`py-2.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                                        turnoHorario === h
-                                            ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm'
-                                            : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-emerald-50'
-                                    }`}
-                                >
-                                    {h} hs
-                                </button>
-                            ))}
+                            ).map(h => {
+                                const ocupado = ocupadosFechaDirecto.includes(h)
+                                return (
+                                    <button
+                                        key={h}
+                                        type="button"
+                                        disabled={ocupado}
+                                        onClick={() => setTurnoHorario(h)}
+                                        className={`py-2.5 rounded-xl text-xs font-bold border transition ${
+                                            ocupado
+                                                ? 'bg-stone-100 text-stone-400 border-stone-200 cursor-not-allowed line-through'
+                                                : turnoHorario === h
+                                                  ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm cursor-pointer'
+                                                  : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-emerald-50 cursor-pointer'
+                                        }`}
+                                    >
+                                        {h} hs{ocupado ? ' (Ocup.)' : ''}
+                                    </button>
+                                )
+                            })}
                         </div>
                     </div>
 

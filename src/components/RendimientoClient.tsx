@@ -36,7 +36,8 @@ import {
     calcularDesgloseReserva,
     getPartesAhoraArgentina,
     getEstadoEfectivo,
-    obtenerLabelsAdicionales
+    obtenerLabelsAdicionales,
+    formatMetodoPagoLabel
 } from '@/lib/utils'
 import { suscribirCambiosRealtime } from '@/lib/realtime'
 
@@ -310,6 +311,7 @@ export default function RendimientoClient({ reservas }: RendimientoClientProps) 
         let ingresosCobrados = 0
         let cobradoEfectivo = 0
         let cobradoTransferencia = 0
+        let cobradoVoucher = 0
         let totalBaseCobrado = 0
         let totalAdicionalesCobrado = 0
         let totalDescuentosCobrado = 0
@@ -317,6 +319,8 @@ export default function RendimientoClient({ reservas }: RendimientoClientProps) 
 
         // Variables Proyectadas (Confirmados = Pendientes de atención en agenda)
         let ingresosProyectados = 0
+        let senasCobradasAgenda = 0
+        let saldoPendienteAgenda = 0
         let turnosConfirmadosCount = 0
 
         // Variables de Inasistencias y Pérdidas
@@ -342,10 +346,13 @@ export default function RendimientoClient({ reservas }: RendimientoClientProps) 
 
                     // Arqueo por medio de pago
                     const mp = (r.metodo_pago || 'efectivo').toLowerCase()
-                    if (
+                    if (mp === 'voucher') {
+                        cobradoVoucher += desglose.totalFinal
+                    } else if (
                         mp.includes('transf') ||
-                        mp.includes('mp') ||
+                        mp === 'mp' ||
                         mp.includes('mercadopago') ||
+                        mp.includes('mercado pago') ||
                         mp.includes('banco')
                     ) {
                         cobradoTransferencia += desglose.totalFinal
@@ -392,6 +399,10 @@ export default function RendimientoClient({ reservas }: RendimientoClientProps) 
                 } else if (estadoReal === 'confirmado') {
                     turnosConfirmadosCount++
                     ingresosProyectados += desglose.totalFinal
+                    if (r.estado_pago === 'pagado_sena' || r.estado_pago === 'pagado_total') {
+                        senasCobradasAgenda += desglose.montoAbonado
+                    }
+                    saldoPendienteAgenda += desglose.saldoRestante
 
                     if (filtro === 'hoy') {
                         const h = (r.horario || '10:00').substring(0, 5)
@@ -432,7 +443,11 @@ export default function RendimientoClient({ reservas }: RendimientoClientProps) 
                     montoDescuento: desglose.montoDescuento,
                     totalFinal: desglose.totalFinal,
                     estado: estadoReal,
-                    metodoPago: (r.metodo_pago || 'efectivo').toLowerCase()
+                    estadoPago: r.estado_pago || 'pendiente',
+                    montoAbonado: desglose.montoAbonado,
+                    saldoRestante: desglose.saldoRestante,
+                    metodoPago: (r.metodo_pago || 'efectivo').toLowerCase(),
+                    metodoPagoLabel: formatMetodoPagoLabel(r.metodo_pago)
                 }
             })
             .sort((a, b) => {
@@ -480,11 +495,14 @@ export default function RendimientoClient({ reservas }: RendimientoClientProps) 
             ingresosCobrados,
             cobradoEfectivo,
             cobradoTransferencia,
+            cobradoVoucher,
             totalBaseCobrado,
             totalAdicionalesCobrado,
             totalDescuentosCobrado,
             turnosCompletadosCount,
             ingresosProyectados,
+            senasCobradasAgenda,
+            saldoPendienteAgenda,
             turnosConfirmadosCount,
             potencialTotal,
             ingresosPerdidos,
@@ -677,10 +695,16 @@ export default function RendimientoClient({ reservas }: RendimientoClientProps) 
                                 </span>
                             )}
                         </div>
+                        {stats.senasCobradasAgenda > 0 && (
+                            <div className="flex justify-between items-center text-[10px] text-violet-700 font-bold pt-0.5">
+                                <span>✨ Señas adelantadas (agenda):</span>
+                                <span>+${stats.senasCobradasAgenda.toLocaleString('es-AR')}</span>
+                            </div>
+                        )}
                     </div>
                 </div>
 
-                {/* 2. ARQUEO DE CAJA / MEDIOS DE PAGO (EFECTIVO VS TRANSFERENCIA) */}
+                {/* 2. ARQUEO DE CAJA / MEDIOS DE PAGO (EFECTIVO VS TRANSFERENCIA VS VOUCHER) */}
                 <div className="bg-white/95 backdrop-blur-sm border border-stone-200/80 rounded-2xl p-5 shadow-sm hover:shadow-md transition-all">
                     <div className="flex items-center justify-between mb-3">
                         <span className="text-xs font-bold text-stone-500 uppercase tracking-wider flex items-center gap-1.5">
@@ -702,12 +726,22 @@ export default function RendimientoClient({ reservas }: RendimientoClientProps) 
                         </div>
                         <div className="flex items-center justify-between bg-stone-50 p-2 rounded-xl border border-stone-100">
                             <span className="text-xs font-bold text-stone-700 flex items-center gap-1.5">
-                                💳 Banco / Transf.:
+                                💳 Banco / Transf. / MP:
                             </span>
                             <span className="font-black text-xs text-stone-900">
                                 ${stats.cobradoTransferencia.toLocaleString('es-AR')}
                             </span>
                         </div>
+                        {stats.cobradoVoucher > 0 && (
+                            <div className="flex items-center justify-between bg-rose-50/70 p-2 rounded-xl border border-rose-100">
+                                <span className="text-xs font-bold text-rose-800 flex items-center gap-1.5">
+                                    🎁 Voucher / Gift Card:
+                                </span>
+                                <span className="font-black text-xs text-rose-900">
+                                    ${stats.cobradoVoucher.toLocaleString('es-AR')}
+                                </span>
+                            </div>
+                        )}
                     </div>
                 </div>
 
@@ -732,6 +766,12 @@ export default function RendimientoClient({ reservas }: RendimientoClientProps) 
                                 {stats.turnosConfirmadosCount}
                             </span>
                         </div>
+                        {stats.senasCobradasAgenda > 0 && (
+                            <div className="flex justify-between items-center text-[10px] text-violet-700 font-bold">
+                                <span>Señas ya cobradas: ${stats.senasCobradasAgenda.toLocaleString('es-AR')}</span>
+                                <span>Resta: ${stats.saldoPendienteAgenda.toLocaleString('es-AR')}</span>
+                            </div>
+                        )}
                         <div className="flex justify-between items-center text-[10px] text-stone-500">
                             <span>Potencial Total del Período:</span>
                             <span className="font-bold text-stone-800">
@@ -981,13 +1021,23 @@ export default function RendimientoClient({ reservas }: RendimientoClientProps) 
                                                     ${t.totalFinal.toLocaleString('es-AR')}
                                                 </div>
                                                 <div className="text-[10px] text-stone-400">
-                                                    {esCompletado
-                                                        ? t.metodoPago.includes('transf')
-                                                            ? '💳 Transferencia'
-                                                            : '💵 Efectivo'
-                                                        : esConfirmado
-                                                          ? '⏳ En agenda'
-                                                          : 'Perdido'}
+                                                    {esCompletado ? (
+                                                        <span>{t.metodoPagoLabel}</span>
+                                                    ) : esConfirmado ? (
+                                                        t.estadoPago === 'pagado_sena' ? (
+                                                            <span className="text-violet-700 font-bold">
+                                                                ✨ Seña ${t.montoAbonado.toLocaleString('es-AR')} ({t.metodoPagoLabel}) • Resta ${t.saldoRestante.toLocaleString('es-AR')}
+                                                            </span>
+                                                        ) : t.estadoPago === 'pagado_total' ? (
+                                                            <span className="text-emerald-700 font-bold">
+                                                                ✅ Pagado ({t.metodoPagoLabel})
+                                                            </span>
+                                                        ) : (
+                                                            <span>⏳ En agenda ({t.metodoPagoLabel})</span>
+                                                        )
+                                                    ) : (
+                                                        <span>Perdido</span>
+                                                    )}
                                                 </div>
                                             </td>
 

@@ -227,13 +227,22 @@ export default function AgendaCalendar({
 
         const refrescarTurnos = async () => {
             try {
-                const res = await fetch(`/api/reservas?t=${Date.now()}`, {
-                    cache: 'no-store'
-                })
+                const limite = getAhoraArgentina()
+                limite.setDate(limite.getDate() - 30)
+                const desdeStr = `${limite.getFullYear()}-${String(limite.getMonth() + 1).padStart(2, '0')}-${String(limite.getDate()).padStart(2, '0')}`
+                const res = await fetch(
+                    `/api/reservas?desde=${desdeStr}&t=${Date.now()}`,
+                    {
+                        cache: 'no-store'
+                    }
+                )
                 if (res.ok && isMounted) {
                     const data = await res.json()
                     if (Array.isArray(data.reservas)) {
-                        setReservasList(data.reservas)
+                        setReservasList(prev => {
+                            const historicas = prev.filter(r => r.fecha < desdeStr)
+                            return [...historicas, ...data.reservas]
+                        })
                     }
                 }
             } catch {}

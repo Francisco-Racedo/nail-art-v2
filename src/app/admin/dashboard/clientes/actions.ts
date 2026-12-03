@@ -125,17 +125,21 @@ export async function eliminarFichaClienteAction(input: {
 
     const fichas = await obtenerFichasCRM()
 
-    if (
-        input.borrarReservas &&
-        Array.isArray(input.reservaIds) &&
-        input.reservaIds.length > 0
-    ) {
-        const supabaseAdmin = createServiceClient()
-        await supabaseAdmin
-            .from('reservas')
-            .delete()
-            .in('id', input.reservaIds)
+    if (input.borrarReservas) {
+        if (Array.isArray(input.reservaIds) && input.reservaIds.length > 0) {
+            const supabaseAdmin = createServiceClient()
+            await supabaseAdmin
+                .from('reservas')
+                .delete()
+                .in('id', input.reservaIds)
+        }
         delete fichas[input.key]
+
+        const planillas = await obtenerPlanillasSalud()
+        if (planillas[input.key]) {
+            delete planillas[input.key]
+            await guardarPlanillasSalud(planillas)
+        }
     } else {
         fichas[input.key] = {
             ...(fichas[input.key] || {
@@ -150,6 +154,24 @@ export async function eliminarFichaClienteAction(input: {
     await guardarKvConfig([
         { clave: 'clientes_crm', valor: JSON.stringify(fichas) }
     ])
+    await notificarCambioServidor()
+
+    revalidatePath('/admin/dashboard/clientes')
+    revalidatePath('/admin/dashboard')
+    revalidatePath('/admin/dashboard/rendimiento')
+    return { success: true }
+}
+
+export async function eliminarPlanillaSaludAdminAction(key: string) {
+    const { authorized } = await requireAdminUser()
+    if (!authorized) return { error: 'No autorizado' }
+
+    const planillas = await obtenerPlanillasSalud()
+    if (!planillas[key]) return { error: 'Planilla de salud no encontrada' }
+
+    delete planillas[key]
+    await guardarPlanillasSalud(planillas)
+    await notificarCambioServidor()
 
     revalidatePath('/admin/dashboard/clientes')
     revalidatePath('/admin/dashboard')

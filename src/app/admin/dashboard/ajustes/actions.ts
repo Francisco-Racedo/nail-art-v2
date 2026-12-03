@@ -3,8 +3,14 @@
 import { createServiceClient } from '@/lib/supabase/service'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
-import { guardarKvConfig, getConfigCompleta } from '@/lib/reservas-server'
-import { mergeHorarioSemanal } from '@/lib/utils'
+import {
+    guardarKvConfig,
+    getConfigCompleta,
+    obtenerFichasCRM,
+    obtenerPlanillasSalud,
+    guardarPlanillasSalud
+} from '@/lib/reservas-server'
+import { mergeHorarioSemanal, getEstadoEfectivo } from '@/lib/utils'
 import { notificarCambioServidor } from '@/lib/realtime-server'
 import { CMSContenido, mergeCMSContenido } from '@/lib/cms-types'
 import {
@@ -393,5 +399,150 @@ export async function revocarAdminCuentaAction(emailTarget: string) {
         success: true,
         admins: nuevaLista
     }
+}
+
+export async function obtenerResumenMantenimientoAction() {
+    const { authorized } = await requireAdminUser()
+    if (!authorized) return { error: 'No autorizado' }
+
+    const supabaseAdmin = createServiceClient()
+    const [reservasRes, fichasCRM, planillasSalud] = await Promise.all([
+        supabaseAdmin.from('reservas').select('id, estado, mp_preference_id'),
+        obtenerFichasCRM(),
+        obtenerPlanillasSalud()
+    ])
+
+    const reservas = reservasRes.data || []
+    const canceladosOAusentes = reservas.filter(r => {
+        const ef = getEstadoEfectivo(r)
+        return ef === 'cancelado' || ef === 'ausente'
+    }).length
+
+    const fichasOcultas = Object.values(fichasCRM).filter(f => f?.oculto).length
+
+    return {
+        success: true,
+        resumen: {
+            totalReservas: reservas.length,
+            canceladosOAusentes,
+            fichasCRM: Object.keys(fichasCRM).length,
+            fichasOcultas,
+            planillasSalud: Object.keys(planillasSalud).length
+        }
+    }
+}
+
+export async function limpiarTurnosPorCriterioAction(input: {
+    modo: 'cancelados_ausentes' | 'anteriores_fecha'
+    fechaCorte?: string
+}) {
+    const { authorized } = await requireAdminUser()
+    if (!authorized) return { error: 'No autorizado' }
+
+    const supabaseAdmin = createServiceClient()
+    let eliminados = 0
+
+    if (input.modo === 'cancelados_ausentes') {
+        const { data: rows, error } = await supabaseAdmin
+            .from('reservas')
+            .select('id, estado, mp_preference_id')
+        if (error) return { error: 'No se pudieron consultar los turnos.' }
+
+        const idsAEliminar = (rows || [])
+            .filter(r => {
+                const ef = getEstadoEfectivo(r)
+                return ef === 'cancelado' || ef === 'ausente'
+            })
+            .map(r => r.id)
+
+        if (idsAEliminar.length > 0) {
+            const { error: delErr } = await supabaseAdmin
+                .from('reservas')
+                .delete()
+                .in('id', idsAEliminar)
+            if (delErr) return { error: 'Error al eliminar turnos cancelados/ausentes.' }
+            eliminados = idsAEliminar.length
+        }
+    } else if (input.modo === 'anteriores_fecha') {
+        const fecha = (input.fechaCorte || '').trim()
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+            return { error: 'Seleccioná una fecha de corte válida.' }
+        }
+
+        const { data: rows, error } = await supabaseAdmin
+            .from('reservas')
+            .select('id')
+            .lt('fecha', fecha)
+        if (error) return { error: 'No se pudieron consultar los turnos anteriores.' }
+
+        const ids = (rows || []).map(r => r.id)
+        if (ids.length > 0) {
+            const { error: delErr } = await supabaseAdmin
+                .from('reservas')
+                .delete()
+                .in('id', ids)
+            if (delErr) return { error: 'Error al eliminar turnos anteriores a la fecha.' }
+            eliminados = ids.length
+        }
+    }
+
+    await notificarCambioServidor()
+    revalidatePath('/admin/dashboard')
+    revalidatePath('/admin/dashboard/clientes')
+    revalidatePath('/admin/dashboard/rendimiento')
+    revalidatePath('/admin/dashboard/ajustes')
+    return { success: true, eliminados }
+}
+
+export async function limpiarFichasOcultasAction() {
+    const { authorized } = await requireAdminUser()
+    if (!authorized) return { error: 'No autorizado' }
+
+    const fichas = await obtenerFichasCRM()
+    let eliminadas = 0
+    for (const [k, v] of Object.entries(fichas)) {
+        if (v?.oculto) {
+            delete fichas[k]
+            eliminadas += 1
+        }
+    }
+
+    if (eliminadas > 0) {
+        await guardarKvConfig([{ clave: 'clientes_crm', valor: JSON.stringify(fichas) }])
+        await notificarCambioServidor()
+    }
+
+    revalidatePath('/admin/dashboard/clientes')
+    revalidatePath('/admin/dashboard/ajustes')
+    return { success: true, eliminadas }
+}
+
+export async function reiniciarDatosPruebaAction(confirmacionTexto: string) {
+    const { authorized } = await requireAdminUser()
+    if (!authorized) return { error: 'No autorizado' }
+
+    if ((confirmacionTexto || '').trim().toUpperCase() !== 'ELIMINAR') {
+        return { error: 'Escribí la palabra ELIMINAR para confirmar el reinicio.' }
+    }
+
+    const supabaseAdmin = createServiceClient()
+    const { error: delReservasErr } = await supabaseAdmin
+        .from('reservas')
+        .delete()
+        .gte('id', 0)
+
+    if (delReservasErr) {
+        return { error: `No se pudieron limpiar los turnos: ${delReservasErr.message}` }
+    }
+
+    await guardarKvConfig([{ clave: 'clientes_crm', valor: '{}' }])
+    await guardarPlanillasSalud({})
+    await notificarCambioServidor()
+
+    revalidatePath('/admin/dashboard')
+    revalidatePath('/admin/dashboard/clientes')
+    revalidatePath('/admin/dashboard/rendimiento')
+    revalidatePath('/admin/dashboard/ajustes')
+    return { success: true }
 }
 

@@ -26,7 +26,11 @@ import { toast } from 'sonner'
 import {
     obtenerEstadoAdminsAction,
     guardarAdminCuentaAction,
-    revocarAdminCuentaAction
+    revocarAdminCuentaAction,
+    obtenerResumenMantenimientoAction,
+    limpiarTurnosPorCriterioAction,
+    limpiarFichasOcultasAction,
+    reiniciarDatosPruebaAction
 } from '@/app/admin/dashboard/ajustes/actions'
 import type { AdminAutorizado } from '@/lib/auth-admin'
 import { ConfirmBottomSheetModal } from '@/components/ui/BottomSheetModal'
@@ -111,6 +115,32 @@ export default function TabNegocio({
     const [adminToRevoke, setAdminToRevoke] = useState<AdminAutorizado | null>(null)
     const [revocando, setRevocando] = useState(false)
 
+    // Mantenimiento y limpieza segura de base de datos
+    const [resumenMant, setResumenMant] = useState<{
+        totalReservas: number
+        canceladosOAusentes: number
+        fichasCRM: number
+        fichasOcultas: number
+        planillasSalud: number
+    } | null>(null)
+    const [fechaCorteLimpieza, setFechaCorteLimpieza] = useState(() => getHoyArgentina())
+    const [ejecutandoLimpieza, setEjecutandoLimpieza] = useState(false)
+    const [modalConfirmLimpieza, setModalConfirmLimpieza] = useState<{
+        tipo: 'cancelados_ausentes' | 'anteriores_fecha' | 'fichas_ocultas'
+        titulo: string
+        descripcion: string
+    } | null>(null)
+    const [textoConfirmReset, setTextoConfirmReset] = useState('')
+
+    const recargarResumenMantenimiento = async () => {
+        try {
+            const res = await obtenerResumenMantenimientoAction()
+            if (res?.success && res.resumen) {
+                setResumenMant(res.resumen)
+            }
+        } catch {}
+    }
+
     useEffect(() => {
         obtenerEstadoAdminsAction()
             .then(res => {
@@ -123,6 +153,7 @@ export default function TabNegocio({
                 }
             })
             .catch(() => {})
+        recargarResumenMantenimiento()
     }, [])
 
     const handleGuardarCuentaAdmin = async () => {
@@ -1113,6 +1144,220 @@ export default function TabNegocio({
                 confirmLabel="Guardar de todas formas"
                 cancelLabel="Revisar horarios"
                 variant="warning"
+            />
+
+            {/* ZONA DE MANTENIMIENTO Y LIMPIEZA SEGURA DE DATOS */}
+            <div className="bg-white border border-stone-200/90 rounded-3xl p-6 sm:p-8 shadow-sm space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-stone-100 pb-4">
+                    <div>
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-widest text-rose-600 mb-1">
+                            <Trash2 className="w-3.5 h-3.5" /> Mantenimiento y Depuración
+                        </span>
+                        <h3 className="text-lg font-black text-stone-900">
+                            Limpieza Segura de Datos y Turnos
+                        </h3>
+                        <p className="text-xs text-stone-500 mt-0.5">
+                            Eliminá turnos cancelados, historial antiguo o datos de prueba sin
+                            afectar tus servicios, precios, horarios, diseño visual ni cuentas.
+                        </p>
+                    </div>
+                    {resumenMant && (
+                        <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
+                            <span className="px-2.5 py-1 rounded-xl bg-stone-100 text-stone-700">
+                                Turnos: {resumenMant.totalReservas}
+                            </span>
+                            <span className="px-2.5 py-1 rounded-xl bg-amber-50 text-amber-800 border border-amber-200">
+                                Cancel./Aus.: {resumenMant.canceladosOAusentes}
+                            </span>
+                            <span className="px-2.5 py-1 rounded-xl bg-rose-50 text-rose-700 border border-rose-200">
+                                Fichas Salud: {resumenMant.planillasSalud}
+                            </span>
+                        </div>
+                    )}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {/* 1. Cancelados y ausentes */}
+                    <div className="rounded-2xl border border-stone-200 bg-stone-50/70 p-4 flex flex-col justify-between gap-3">
+                        <div>
+                            <h4 className="text-xs font-black text-stone-900 uppercase tracking-wider">
+                                1. Turnos Cancelados / Ausentes
+                            </h4>
+                            <p className="text-[11px] text-stone-500 mt-1 leading-relaxed">
+                                Borra únicamente turnos en estado cancelado o ausente. No modifica
+                                tus ingresos reales ni fichas activas.
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            disabled={ejecutandoLimpieza || (resumenMant?.canceladosOAusentes ?? 0) === 0}
+                            onClick={() =>
+                                setModalConfirmLimpieza({
+                                    tipo: 'cancelados_ausentes',
+                                    titulo: '¿Eliminar turnos cancelados y ausentes?',
+                                    descripcion: `Se eliminarán permanentemente ${resumenMant?.canceladosOAusentes ?? 0} turno(s) cancelados o ausentes de la base de datos.`
+                                })
+                            }
+                            className="w-full py-2.5 px-3 rounded-xl bg-white hover:bg-amber-50 border border-amber-300 text-amber-900 font-bold text-xs disabled:opacity-50 transition cursor-pointer"
+                        >
+                            Limpiar ({resumenMant?.canceladosOAusentes ?? 0})
+                        </button>
+                    </div>
+
+                    {/* 2. Anteriores a fecha */}
+                    <div className="rounded-2xl border border-stone-200 bg-stone-50/70 p-4 flex flex-col justify-between gap-3">
+                        <div className="space-y-2">
+                            <h4 className="text-xs font-black text-stone-900 uppercase tracking-wider">
+                                2. Turnos Anteriores a Fecha
+                            </h4>
+                            <p className="text-[11px] text-stone-500 leading-relaxed">
+                                Depura turnos pasados anteriores al día seleccionado.
+                            </p>
+                            <input
+                                type="date"
+                                value={fechaCorteLimpieza}
+                                onChange={e => setFechaCorteLimpieza(e.target.value)}
+                                className="w-full rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-900"
+                            />
+                        </div>
+                        <button
+                            type="button"
+                            disabled={ejecutandoLimpieza || !fechaCorteLimpieza}
+                            onClick={() =>
+                                setModalConfirmLimpieza({
+                                    tipo: 'anteriores_fecha',
+                                    titulo: `¿Eliminar turnos anteriores al ${fechaCorteLimpieza.split('-').reverse().join('/')}?`,
+                                    descripcion:
+                                        'Todos los turnos con fecha anterior a la indicada se borrarán de la base de datos y dejarán de contarse en Rendimiento.'
+                                })
+                            }
+                            className="w-full py-2.5 px-3 rounded-xl bg-white hover:bg-rose-50 border border-rose-300 text-rose-800 font-bold text-xs disabled:opacity-50 transition cursor-pointer"
+                        >
+                            Limpiar anteriores
+                        </button>
+                    </div>
+
+                    {/* 3. Fichas ocultas */}
+                    <div className="rounded-2xl border border-stone-200 bg-stone-50/70 p-4 flex flex-col justify-between gap-3">
+                        <div>
+                            <h4 className="text-xs font-black text-stone-900 uppercase tracking-wider">
+                                3. Fichas Ocultas del CRM
+                            </h4>
+                            <p className="text-[11px] text-stone-500 mt-1 leading-relaxed">
+                                Elimina definitivamente las fichas que habías ocultado del listado de
+                                clientas.
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            disabled={ejecutandoLimpieza || (resumenMant?.fichasOcultas ?? 0) === 0}
+                            onClick={() =>
+                                setModalConfirmLimpieza({
+                                    tipo: 'fichas_ocultas',
+                                    titulo: '¿Eliminar fichas ocultas?',
+                                    descripcion: `Se borrarán ${resumenMant?.fichasOcultas ?? 0} ficha(s) ocultas de clientes_crm.`
+                                })
+                            }
+                            className="w-full py-2.5 px-3 rounded-xl bg-white hover:bg-stone-100 border border-stone-300 text-stone-800 font-bold text-xs disabled:opacity-50 transition cursor-pointer"
+                        >
+                            Depurar ocultas ({resumenMant?.fichasOcultas ?? 0})
+                        </button>
+                    </div>
+                </div>
+
+                {/* 4. Reinicio completo de datos de prueba */}
+                <div className="rounded-2xl border-2 border-red-200 bg-red-50/60 p-4 sm:p-5 space-y-3">
+                    <div className="flex items-start gap-3">
+                        <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+                        <div>
+                            <h4 className="text-xs sm:text-sm font-black text-red-900 uppercase tracking-wider">
+                                Reiniciar Datos de Prueba (Dejar Sistema en Cero para Producción)
+                            </h4>
+                            <p className="text-xs text-red-800/90 mt-1 leading-relaxed">
+                                Borra <strong>todos los turnos</strong>,{' '}
+                                <strong>todas las fichas CRM de clientas</strong> y{' '}
+                                <strong>todas las Planillas Pre-Turno</strong>. Conserva intactos tus{' '}
+                                <strong>servicios, precios, horarios, diseño CMS, fotos/reels y cuentas admin</strong>.
+                            </p>
+                        </div>
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
+                        <input
+                            type="text"
+                            value={textoConfirmReset}
+                            onChange={e => setTextoConfirmReset(e.target.value)}
+                            placeholder="Escribí ELIMINAR para habilitar el reinicio"
+                            className="flex-1 rounded-xl border border-red-300 bg-white px-3.5 py-2.5 text-xs font-bold text-stone-900 placeholder:font-normal"
+                        />
+                        <button
+                            type="button"
+                            disabled={
+                                ejecutandoLimpieza ||
+                                textoConfirmReset.trim().toUpperCase() !== 'ELIMINAR'
+                            }
+                            onClick={async () => {
+                                setEjecutandoLimpieza(true)
+                                const tid = toast.loading('Reiniciando datos de prueba...')
+                                try {
+                                    const res = await reiniciarDatosPruebaAction(textoConfirmReset)
+                                    if (res?.error) throw new Error(res.error)
+                                    setTextoConfirmReset('')
+                                    toast.success('¡Datos de prueba eliminados! Sistema limpio.', {
+                                        id: tid
+                                    })
+                                    await recargarResumenMantenimiento()
+                                } catch (err: any) {
+                                    toast.error(err.message || 'No se pudo reiniciar', { id: tid })
+                                } finally {
+                                    setEjecutandoLimpieza(false)
+                                }
+                            }}
+                            className="bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white font-black text-xs px-5 py-2.5 rounded-xl shadow-sm transition cursor-pointer shrink-0"
+                        >
+                            Reiniciar Datos de Prueba
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <ConfirmBottomSheetModal
+                isOpen={!!modalConfirmLimpieza}
+                onClose={() => !ejecutandoLimpieza && setModalConfirmLimpieza(null)}
+                loading={ejecutandoLimpieza}
+                onConfirm={async () => {
+                    if (!modalConfirmLimpieza) return
+                    setEjecutandoLimpieza(true)
+                    const tid = toast.loading('Ejecutando limpieza...')
+                    try {
+                        if (modalConfirmLimpieza.tipo === 'fichas_ocultas') {
+                            const res = await limpiarFichasOcultasAction()
+                            if (res?.error) throw new Error(res.error)
+                            toast.success(`Se depuraron ${res.eliminadas || 0} ficha(s) ocultas.`, {
+                                id: tid
+                            })
+                        } else {
+                            const res = await limpiarTurnosPorCriterioAction({
+                                modo: modalConfirmLimpieza.tipo,
+                                fechaCorte: fechaCorteLimpieza
+                            })
+                            if (res?.error) throw new Error(res.error)
+                            toast.success(`Se eliminaron ${res.eliminados || 0} turno(s).`, {
+                                id: tid
+                            })
+                        }
+                        setModalConfirmLimpieza(null)
+                        await recargarResumenMantenimiento()
+                    } catch (err: any) {
+                        toast.error(err.message || 'Error al limpiar datos', { id: tid })
+                    } finally {
+                        setEjecutandoLimpieza(false)
+                    }
+                }}
+                title={modalConfirmLimpieza?.titulo || ''}
+                description={modalConfirmLimpieza?.descripcion || ''}
+                confirmLabel="Sí, Eliminar"
+                cancelLabel="Cancelar"
+                variant="danger"
             />
         </div>
     )

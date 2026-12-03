@@ -216,6 +216,7 @@ export default function ClientesPanel({
     const [formEtiqueta, setFormEtiqueta] = useState<EtiquetaCliente | 'auto'>('auto')
     const [guardandoFicha, setGuardandoFicha] = useState(false)
     const [confirmOcultarOpen, setConfirmOcultarOpen] = useState(false)
+    const [confirmEliminarDefOpen, setConfirmEliminarDefOpen] = useState(false)
 
     // Modal de Agendar Nuevo Turno directo para una clienta
     const [clienteAgendar, setClienteAgendar] = useState<ResumenCliente | null>(
@@ -1856,13 +1857,22 @@ export default function ClientesPanel({
                                 Cancelar
                             </button>
                             {editandoKey && (
-                                <button
-                                    type="button"
-                                    onClick={() => setConfirmOcultarOpen(true)}
-                                    className="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-bold py-3 px-3.5 rounded-xl text-xs sm:text-sm flex items-center gap-1.5 transition cursor-pointer"
-                                >
-                                    <Trash2 className="w-4 h-4" /> Ocultar Ficha
-                                </button>
+                                <>
+                                    <button
+                                        type="button"
+                                        onClick={() => setConfirmOcultarOpen(true)}
+                                        className="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold py-3 px-3 rounded-xl text-xs transition cursor-pointer"
+                                    >
+                                        Ocultar
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setConfirmEliminarDefOpen(true)}
+                                        className="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-bold py-3 px-3 rounded-xl text-xs flex items-center gap-1 transition cursor-pointer"
+                                    >
+                                        <Trash2 className="w-3.5 h-3.5" /> Eliminar Todo
+                                    </button>
+                                </>
                             )}
                             <button
                                 type="submit"
@@ -2087,6 +2097,29 @@ export default function ClientesPanel({
                 title={`¿Ocultar la ficha de ${formNombre || 'esta clienta'}?`}
                 description="La ficha se ocultará del listado de clientas activas sin borrar su historial contable de turnos."
                 confirmLabel="Sí, Ocultar Ficha"
+                cancelLabel="Cancelar"
+                variant="warning"
+            />
+
+            {/* Confirmación emergente para eliminar definitivamente clienta + turnos + salud */}
+            <ConfirmBottomSheetModal
+                isOpen={confirmEliminarDefOpen}
+                onClose={() => setConfirmEliminarDefOpen(false)}
+                onConfirm={() => {
+                    setConfirmEliminarDefOpen(false)
+                    if (editandoKey) {
+                        handleEliminarFicha(
+                            {
+                                key: editandoKey,
+                                reservaIds: editandoReservaIds
+                            } as ResumenCliente,
+                            true
+                        )
+                    }
+                }}
+                title={`¿Eliminar definitivamente a ${formNombre || 'esta clienta'}?`}
+                description="Esta acción borrará permanentemente de la base de datos su ficha CRM, su Planilla Pre-Turno de salud y todos sus turnos registrados. No se puede deshacer."
+                confirmLabel="Sí, Eliminar Definitivamente"
                 cancelLabel="Cancelar"
                 variant="danger"
             />

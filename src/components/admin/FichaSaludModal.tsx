@@ -14,7 +14,8 @@ import {
 import { formatearFechaHoraArg } from '@/lib/utils'
 import {
     guardarPlanillaSaludAdminAction,
-    marcarNovedadesSaludLeidasAction
+    marcarNovedadesSaludLeidasAction,
+    eliminarPlanillaSaludAdminAction
 } from '@/app/admin/dashboard/clientes/actions'
 
 interface FichaSaludContentProps {
@@ -45,6 +46,8 @@ export function FichaSaludContent({
     const [modoEdicion, setModoEdicion] = useState(!planilla?.completada)
     const [guardando, setGuardando] = useState(false)
     const [marcandoVista, setMarcandoVista] = useState(false)
+    const [confirmandoEliminar, setConfirmandoEliminar] = useState(false)
+    const [eliminandoPlanilla, setEliminandoPlanilla] = useState(false)
     const [respuestasEdit, setRespuestasEdit] = useState<
         Partial<Record<PreguntaSaludId, { valor?: 'si' | 'no'; detalle?: string }>>
     >(planilla?.respuestas || {})
@@ -65,6 +68,21 @@ export function FichaSaludContent({
             toast.error(err.message || 'No se pudo actualizar')
         } finally {
             setMarcandoVista(false)
+        }
+    }
+
+    async function handleEliminarPlanilla() {
+        setEliminandoPlanilla(true)
+        try {
+            const res = await eliminarPlanillaSaludAdminAction(clienteKey)
+            if (res?.error) throw new Error(res.error)
+            toast.success('Planilla Pre-Turno eliminada de la ficha')
+            setConfirmandoEliminar(false)
+            onActualizado?.()
+        } catch (err: any) {
+            toast.error(err.message || 'No se pudo eliminar')
+        } finally {
+            setEliminandoPlanilla(false)
         }
     }
 
@@ -164,13 +182,33 @@ export function FichaSaludContent({
                                 Origen: {planilla.origen}
                             </span>
                             {!renderFooterActions && (
-                                <button
-                                    type="button"
-                                    onClick={() => setModoEdicion(true)}
-                                    className="px-2.5 py-1 rounded-lg bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 font-bold text-[11px] cursor-pointer"
-                                >
-                                    Editar respuestas
-                                </button>
+                                <div className="flex items-center gap-1.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => setModoEdicion(true)}
+                                        className="px-2.5 py-1 rounded-lg bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 font-bold text-[11px] cursor-pointer"
+                                    >
+                                        Editar respuestas
+                                    </button>
+                                    {!confirmandoEliminar ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => setConfirmandoEliminar(true)}
+                                            className="px-2.5 py-1 rounded-lg bg-white hover:bg-red-50 border border-red-200 text-red-600 font-bold text-[11px] cursor-pointer"
+                                        >
+                                            Eliminar
+                                        </button>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            disabled={eliminandoPlanilla}
+                                            onClick={handleEliminarPlanilla}
+                                            className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold text-[11px] cursor-pointer"
+                                        >
+                                            {eliminandoPlanilla ? 'Borrando...' : 'Confirmar borrar'}
+                                        </button>
+                                    )}
+                                </div>
                             )}
                         </div>
                     </div>

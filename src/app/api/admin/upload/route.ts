@@ -33,7 +33,7 @@ export async function POST(request: Request) {
 
         if (file.size > MAX_FILE_SIZE) {
             return NextResponse.json(
-                { error: 'El archivo supera el tamaño máximo permitido (25 MB)' },
+                { error: 'El archivo supera el tamaño máximo permitido (50 MB)' },
                 { status: 400 }
             )
         }

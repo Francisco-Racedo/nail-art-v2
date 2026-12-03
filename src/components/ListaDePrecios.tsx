@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Sparkles, ChevronDown, Gift, Crown, Gem, Heart, Star, Award, Send } from 'lucide-react'
-import { DEFAULT_CMS_CONTENIDO, mergeCMSContenido } from '@/lib/cms-types'
+import { CMSContenido, DEFAULT_CMS_CONTENIDO, mergeCMSContenido } from '@/lib/cms-types'
 import GiftCardModal from './GiftCardModal'
 
 interface Servicio {
@@ -92,7 +92,7 @@ function ServiceCard({ s, index }: { s: Servicio; index: number }) {
     )
 }
 
-export default function ListaDePrecios() {
+export default function ListaDePrecios({ initialCms }: { initialCms?: CMSContenido }) {
     const [giftCardOpen, setGiftCardOpen] = useState(false)
     const {
         data: servicios = [],
@@ -114,7 +114,8 @@ export default function ListaDePrecios() {
         staleTime: 10_000
     })
 
-    const cms = config?.cms ? mergeCMSContenido(config.cms) : DEFAULT_CMS_CONTENIDO
+    const cmsRaw = config?.cms || initialCms
+    const cms = cmsRaw ? mergeCMSContenido(cmsRaw) : DEFAULT_CMS_CONTENIDO
     const sv = cms.servicios
 
     const serviciosLisas = servicios.filter(

@@ -25,7 +25,7 @@ import {
     formatearOpcionServicio,
     formatearMilesARS
 } from '../lib/utils'
-import { DEFAULT_CMS_CONTENIDO, mergeCMSContenido } from '../lib/cms-types'
+import { CMSContenido, DEFAULT_CMS_CONTENIDO, mergeCMSContenido } from '../lib/cms-types'
 import type { DisponibilidadDia } from '../lib/reservas-server'
 import { emitirCambioRealtime } from '@/lib/realtime'
 
@@ -102,7 +102,7 @@ const MESES_CORTO = [
     { val: '12', label: 'Diciembre' }
 ]
 
-export default function AgendadorTurnos() {
+export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSContenido }) {
     const queryClient = useQueryClient()
     const { data: config = DEFAULT_CONFIG } = useQuery({
         queryKey: ['config'],
@@ -380,7 +380,8 @@ export default function AgendadorTurnos() {
         aniosDisponibles.push(y)
     }
 
-    const cms = config?.cms ? mergeCMSContenido(config.cms) : DEFAULT_CMS_CONTENIDO
+    const cmsRaw = config?.cms || initialCms
+    const cms = cmsRaw ? mergeCMSContenido(cmsRaw) : DEFAULT_CMS_CONTENIDO
     if (!cms.reserva.visible) return null
 
     return (

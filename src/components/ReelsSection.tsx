@@ -17,7 +17,7 @@ import {
     ChevronRight
 } from 'lucide-react'
 import { suscribirCambiosRealtime } from '@/lib/realtime'
-import { DEFAULT_CMS_CONTENIDO, mergeCMSContenido } from '@/lib/cms-types'
+import { CMSContenido, DEFAULT_CMS_CONTENIDO, mergeCMSContenido } from '@/lib/cms-types'
 
 import 'swiper/css'
 import 'swiper/css/navigation'
@@ -36,7 +36,7 @@ async function fetchReels(): Promise<ReelItem[]> {
     return res.json()
 }
 
-export default function ReelsSection() {
+export default function ReelsSection({ initialCms }: { initialCms?: CMSContenido }) {
     const queryClient = useQueryClient()
     const { data: uploadedReels = [], isLoading } = useQuery<ReelItem[]>({
         queryKey: ['reels'],
@@ -56,7 +56,8 @@ export default function ReelsSection() {
         staleTime: 10_000
     })
 
-    const cms = config?.cms ? mergeCMSContenido(config.cms) : DEFAULT_CMS_CONTENIDO
+    const cmsRaw = config?.cms || initialCms
+    const cms = cmsRaw ? mergeCMSContenido(cmsRaw) : DEFAULT_CMS_CONTENIDO
     const whatsappNumero = config?.whatsapp_numero || '5493813013850'
 
     // Sincronización en tiempo real al subir/eliminar videos desde el panel

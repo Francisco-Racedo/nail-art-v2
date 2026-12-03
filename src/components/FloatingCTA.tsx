@@ -3,9 +3,9 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Sparkles } from 'lucide-react'
-import { DEFAULT_CMS_CONTENIDO, mergeCMSContenido } from '@/lib/cms-types'
+import { CMSContenido, DEFAULT_CMS_CONTENIDO, mergeCMSContenido } from '@/lib/cms-types'
 
-export default function FloatingCTA() {
+export default function FloatingCTA({ initialCms }: { initialCms?: CMSContenido }) {
     const [visible, setVisible] = useState(true)
 
     const { data: config } = useQuery({
@@ -18,7 +18,8 @@ export default function FloatingCTA() {
         staleTime: 10_000
     })
 
-    const cms = config?.cms ? mergeCMSContenido(config.cms) : DEFAULT_CMS_CONTENIDO
+    const cmsRaw = config?.cms || initialCms
+    const cms = cmsRaw ? mergeCMSContenido(cmsRaw) : DEFAULT_CMS_CONTENIDO
 
     useEffect(() => {
         const reserva = document.getElementById('reserva')

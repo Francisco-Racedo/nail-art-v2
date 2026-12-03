@@ -22,22 +22,7 @@ import {
     calcularDisponibilidadParaFecha
 } from '@/lib/reservas-server'
 import { crearPreferenciaMercadoPago } from '@/lib/payments/mercadopago'
-
-const rateLimitMap = new Map<string, { count: number; resetAt: number }>()
-
-function checkRateLimit(ip: string): boolean {
-    const now = Date.now()
-    const windowMs = 10 * 60 * 1000 // 10 min
-    const maxReqs = 15
-    const entry = rateLimitMap.get(ip)
-    if (!entry || now > entry.resetAt) {
-        rateLimitMap.set(ip, { count: 1, resetAt: now + windowMs })
-        return true
-    }
-    if (entry.count >= maxReqs) return false
-    entry.count += 1
-    return true
-}
+import { checkMemoryRateLimit } from '@/lib/rate-limit'
 
 const ReservaSchema = z.object({
     nombre: z.string().min(2, 'El nombre es requerido').max(60),
@@ -60,7 +45,7 @@ export async function POST(request: Request) {
     try {
         const ip = extractClientIp(request)
 
-        if (ip !== 'local' && ip !== '127.0.0.1' && !checkRateLimit(ip)) {
+        if (!checkMemoryRateLimit('reservas-post', ip, 15, 10 * 60_000)) {
             return NextResponse.json(
                 { error: 'Demasiados intentos seguidos. Por favor aguardá unos minutos.' },
                 { status: 429 }

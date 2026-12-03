@@ -1,32 +1,17 @@
 import { NextResponse } from 'next/server'
-import { createServiceClient } from '@/lib/supabase/service'
 import { extractClientIp } from '@/lib/auth-admin'
 import { resolverClaveCliente } from '@/lib/ficha-salud'
-import { obtenerPlanillasSalud } from '@/lib/reservas-server'
-import { normalizarCelular, parseReservaMeta } from '@/lib/utils'
+import { checkMemoryRateLimit } from '@/lib/rate-limit'
+import { buscarReservaPorCodigo, obtenerPlanillasSalud } from '@/lib/reservas-server'
+import { normalizarCelular } from '@/lib/utils'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
 
-const rateLimitMap = new Map<string, { count: number; resetAt: number }>()
-
-function checkRateLimit(ip: string, maxReqs = 45): boolean {
-    const now = Date.now()
-    const windowMs = 60 * 1000
-    const entry = rateLimitMap.get(ip)
-    if (!entry || now > entry.resetAt) {
-        rateLimitMap.set(ip, { count: 1, resetAt: now + windowMs })
-        return true
-    }
-    if (entry.count >= maxReqs) return false
-    entry.count += 1
-    return true
-}
-
 export async function GET(request: Request) {
     try {
         const ip = extractClientIp(request)
-        if (!checkRateLimit(ip)) {
+        if (!checkMemoryRateLimit('ficha-salud-estado', ip, 45, 60_000)) {
             return NextResponse.json(
                 { error: 'Demasiadas consultas. Aguardá unos segundos.' },
                 { status: 429 }
@@ -42,37 +27,10 @@ export async function GET(request: Request) {
         let nombre = nombreParam
         let turnoInfo: { codigo: string; fecha: string; horario: string; servicio: string } | null = null
 
-        if (codigoParam && /^[A-Za-z0-9]{2,28}$/.test(codigoParam)) {
-            const supabase = createServiceClient()
-            let reserva: any = null
-
-            if (codigoParam.length >= 6) {
-                const { data } = await supabase
-                    .from('reservas')
-                    .select('id, nombre, celular, fecha, horario, servicio, mp_preference_id')
-                    .ilike('mp_preference_id', `%"codigo":"${codigoParam}"%`)
-                    .order('id', { ascending: false })
-                    .limit(1)
-                    .maybeSingle()
-                if (data) {
-                    const meta = parseReservaMeta(data.mp_preference_id, data.id)
-                    if (meta.codigo === codigoParam) reserva = data
-                }
-            } else if (/^T\d+$/.test(codigoParam)) {
-                const legacyId = parseInt(codigoParam.slice(1), 10)
-                if (!isNaN(legacyId) && legacyId > 0) {
-                    const { data } = await supabase
-                        .from('reservas')
-                        .select('id, nombre, celular, fecha, horario, servicio, mp_preference_id')
-                        .eq('id', legacyId)
-                        .maybeSingle()
-                    if (data && (!data.mp_preference_id || !data.mp_preference_id.includes('"codigo":'))) {
-                        reserva = data
-                    }
-                }
-            }
-
-            if (reserva) {
+        if (codigoParam) {
+            const found = await buscarReservaPorCodigo(codigoParam)
+            if (found) {
+                const { reserva } = found
                 celular = celular || reserva.celular || ''
                 nombre = nombre || reserva.nombre || ''
                 turnoInfo = {

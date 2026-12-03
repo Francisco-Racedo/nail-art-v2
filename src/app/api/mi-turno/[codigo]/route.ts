@@ -17,75 +17,14 @@ import {
     autoConfirmarPendientesVencidos,
     calcularDisponibilidadParaFecha,
     obtenerDisponibilidadRango,
-    obtenerPlanillasSalud
+    obtenerPlanillasSalud,
+    buscarReservaPorCodigo
 } from '@/lib/reservas-server'
+import { checkMemoryRateLimit } from '@/lib/rate-limit'
 import { resolverClaveCliente } from '@/lib/ficha-salud'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
-
-const miTurnoRateLimitMap = new Map<string, { count: number; resetAt: number }>()
-
-function checkMiTurnoRateLimit(ip: string, maxReqs = 30): boolean {
-    const now = Date.now()
-    const windowMs = 60 * 1000 // 1 minuto
-    const entry = miTurnoRateLimitMap.get(ip)
-    if (!entry || now > entry.resetAt) {
-        miTurnoRateLimitMap.set(ip, { count: 1, resetAt: now + windowMs })
-        return true
-    }
-    if (entry.count >= maxReqs) return false
-    entry.count += 1
-    return true
-}
-
-async function buscarReservaPorCodigo(codigo: string) {
-    const supabase = createServiceClient()
-    const codigoLimpio = (codigo || '').trim()
-
-    // Validación estricta alfanumérica: impide inyección de comodines (%, _) o sintaxis PostgREST
-    if (!/^[A-Za-z0-9]{2,28}$/.test(codigoLimpio)) {
-        return null
-    }
-
-    // 1. Búsqueda principal indexada por código aleatorio secreto en mp_preference_id
-    if (codigoLimpio.length >= 6) {
-        const { data: directa } = await supabase
-            .from('reservas')
-            .select('*')
-            .ilike('mp_preference_id', `%"codigo":"${codigoLimpio}"%`)
-            .order('id', { ascending: false })
-            .limit(1)
-            .maybeSingle()
-
-        if (directa) {
-            const meta = parseReservaMeta(directa.mp_preference_id, directa.id)
-            if (meta.codigo === codigoLimpio) {
-                return { reserva: directa, meta }
-            }
-        }
-    }
-
-    // 2. Fallback exclusivo para registros históricos antiguos que no poseían JSON con código secreto
-    if (/^T\d+$/.test(codigoLimpio)) {
-        const legacyId = parseInt(codigoLimpio.slice(1), 10)
-        if (!isNaN(legacyId) && legacyId > 0) {
-            const { data: porId } = await supabase
-                .from('reservas')
-                .select('*')
-                .eq('id', legacyId)
-                .maybeSingle()
-
-            // Solo se permite acceder con T{id} si el registro realmente no tenía un código aleatorio propio asignado
-            if (porId && (!porId.mp_preference_id || !porId.mp_preference_id.includes('"codigo":'))) {
-                const meta = parseReservaMeta(porId.mp_preference_id, porId.id)
-                return { reserva: porId, meta }
-            }
-        }
-    }
-
-    return null
-}
 
 export async function GET(
     request: Request,
@@ -94,7 +33,7 @@ export async function GET(
     try {
         const ip = extractClientIp(request)
 
-        if (!checkMiTurnoRateLimit(ip, 30)) {
+        if (!checkMemoryRateLimit('mi-turno-get', ip, 30, 60_000)) {
             return NextResponse.json(
                 { error: 'Demasiadas consultas. Por favor aguardá unos instantes.' },
                 { status: 429 }
@@ -196,7 +135,7 @@ export async function PATCH(
     try {
         const ip = extractClientIp(request)
 
-        if (!checkMiTurnoRateLimit(ip, 10)) {
+        if (!checkMemoryRateLimit('mi-turno-patch', ip, 10, 60_000)) {
             return NextResponse.json(
                 { error: 'Demasiadas solicitudes. Por favor aguardá unos instantes.' },
                 { status: 429 }

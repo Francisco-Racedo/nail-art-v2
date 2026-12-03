@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
-import { createServiceClient } from '@/lib/supabase/service'
 import { extractClientIp } from '@/lib/auth-admin'
 import {
     PREGUNTAS_PLANILLA_SALUD,
@@ -8,8 +7,13 @@ import {
     RespuestasPlanillaSalud,
     resolverClaveCliente
 } from '@/lib/ficha-salud'
-import { guardarPlanillasSalud, obtenerPlanillasSalud } from '@/lib/reservas-server'
-import { normalizarCelular, parseReservaMeta } from '@/lib/utils'
+import { checkMemoryRateLimit } from '@/lib/rate-limit'
+import {
+    buscarReservaPorCodigo,
+    guardarPlanillasSalud,
+    obtenerPlanillasSalud
+} from '@/lib/reservas-server'
+import { normalizarCelular } from '@/lib/utils'
 import { notificarCambioServidor } from '@/lib/realtime-server'
 
 export const dynamic = 'force-dynamic'
@@ -45,42 +49,14 @@ const PayloadSchema = z.discriminatedUnion('modo', [
     NovedadSaludSchema
 ])
 
-async function buscarDatosPorCodigo(codigo: string) {
-    if (!/^[A-Za-z0-9]{2,28}$/.test(codigo)) return null
-    const supabase = createServiceClient()
-    if (codigo.length >= 6) {
-        const { data } = await supabase
-            .from('reservas')
-            .select('id, nombre, celular, mp_preference_id')
-            .ilike('mp_preference_id', `%"codigo":"${codigo}"%`)
-            .order('id', { ascending: false })
-            .limit(1)
-            .maybeSingle()
-        if (data) {
-            const meta = parseReservaMeta(data.mp_preference_id, data.id)
-            if (meta.codigo === codigo) return data
-        }
-    } else if (/^T\d+$/.test(codigo)) {
-        const legacyId = parseInt(codigo.slice(1), 10)
-        if (!isNaN(legacyId) && legacyId > 0) {
-            const { data } = await supabase
-                .from('reservas')
-                .select('id, nombre, celular, mp_preference_id')
-                .eq('id', legacyId)
-                .maybeSingle()
-            if (data && (!data.mp_preference_id || !data.mp_preference_id.includes('"codigo":'))) {
-                return data
-            }
-        }
-    }
-    return null
-}
-
 export async function POST(request: Request) {
     try {
         const ip = extractClientIp(request)
-        if (!ip) {
-            return NextResponse.json({ error: 'Solicitud inválida' }, { status: 400 })
+        if (!checkMemoryRateLimit('ficha-salud-post', ip, 15, 10 * 60_000)) {
+            return NextResponse.json(
+                { error: 'Demasiados envíos seguidos. Aguardá unos minutos.' },
+                { status: 429 }
+            )
         }
 
         const body = await request.json()
@@ -95,16 +71,25 @@ export async function POST(request: Request) {
         const data = parsed.data
         const ahoraIso = new Date().toISOString()
 
+        let reservaCodigoValido: {
+            celular?: string | null
+            nombre?: string | null
+        } | null = null
+
+        if (data.codigoTurno?.trim()) {
+            const found = await buscarReservaPorCodigo(data.codigoTurno.trim())
+            if (found) {
+                reservaCodigoValido = found.reserva
+            }
+        }
+
         if (data.modo === 'completa') {
             let celular = data.celular.trim()
             let nombre = (data.nombre || '').trim()
 
-            if (data.codigoTurno) {
-                const resTurno = await buscarDatosPorCodigo(data.codigoTurno.trim())
-                if (resTurno) {
-                    celular = celular || resTurno.celular || ''
-                    nombre = nombre || resTurno.nombre || ''
-                }
+            if (reservaCodigoValido) {
+                celular = celular || reservaCodigoValido.celular || ''
+                nombre = nombre || reservaCodigoValido.nombre || ''
             }
 
             const norm = normalizarCelular(celular)
@@ -113,6 +98,33 @@ export async function POST(request: Request) {
                     { error: 'Ingresá un número de WhatsApp válido (mínimo 8 dígitos).' },
                     { status: 400 }
                 )
+            }
+
+            const planillas = await obtenerPlanillasSalud()
+            const key = resolverClaveCliente(celular, nombre)
+            const existente = planillas[key] || planillas[norm]
+
+            // Si ya existe una planilla completada, exigir un código de turno válido perteneciente a esa clienta para sobrescribirla
+            if (existente?.completada) {
+                const normReserva = normalizarCelular(reservaCodigoValido?.celular)
+                const keyReserva = reservaCodigoValido
+                    ? resolverClaveCliente(
+                          reservaCodigoValido.celular,
+                          reservaCodigoValido.nombre
+                      )
+                    : ''
+                const perteneceAClienta =
+                    Boolean(reservaCodigoValido) &&
+                    (keyReserva === key || (normReserva && normReserva === norm))
+
+                if (!perteneceAClienta) {
+                    return NextResponse.json(
+                        {
+                            error: 'Tu planilla ya está registrada. Para actualizarla, ingresá desde el enlace de tu turno (/mi-turno) o solicitá el enlace al salón.'
+                        },
+                        { status: 403 }
+                    )
+                }
             }
 
             // Validar las 13 preguntas obligatorias y el campo Especificar cuando corresponde
@@ -139,10 +151,6 @@ export async function POST(request: Request) {
                     ...(detalle ? { detalle } : {})
                 }
             }
-
-            const planillas = await obtenerPlanillasSalud()
-            const key = resolverClaveCliente(celular, nombre)
-            const existente = planillas[key] || planillas[norm]
 
             const nuevaPlanilla: PlanillaSaludCliente = {
                 key,
@@ -187,12 +195,9 @@ export async function POST(request: Request) {
 
         let celular = (data.celular || '').trim()
         let nombre = (data.nombre || '').trim()
-        if ((!celular || !nombre) && data.codigoTurno) {
-            const resTurno = await buscarDatosPorCodigo(data.codigoTurno.trim())
-            if (resTurno) {
-                celular = celular || resTurno.celular || ''
-                nombre = nombre || resTurno.nombre || ''
-            }
+        if ((!celular || !nombre) && reservaCodigoValido) {
+            celular = celular || reservaCodigoValido.celular || ''
+            nombre = nombre || reservaCodigoValido.nombre || ''
         }
 
         const norm = normalizarCelular(celular)

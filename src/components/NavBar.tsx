@@ -3,9 +3,15 @@
 import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Sparkles, CalendarCheck } from 'lucide-react'
-import { DEFAULT_CMS_CONTENIDO, mergeCMSContenido } from '@/lib/cms-types'
+import { CMSContenido, DEFAULT_CMS_CONTENIDO, mergeCMSContenido } from '@/lib/cms-types'
 
-export default function NavBar({ initialNombre }: { initialNombre?: string }) {
+export default function NavBar({
+    initialNombre,
+    initialCms
+}: {
+    initialNombre?: string
+    initialCms?: CMSContenido
+}) {
     const { data: config } = useQuery({
         queryKey: ['config'],
         queryFn: async () => {
@@ -16,7 +22,8 @@ export default function NavBar({ initialNombre }: { initialNombre?: string }) {
         staleTime: 10_000
     })
 
-    const cms = config?.cms ? mergeCMSContenido(config.cms) : DEFAULT_CMS_CONTENIDO
+    const cmsRaw = config?.cms || initialCms
+    const cms = cmsRaw ? mergeCMSContenido(cmsRaw) : DEFAULT_CMS_CONTENIDO
 
     const nombreNegocio = (
         config?.nombre_negocio ||

@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Swiper, SwiperSlide } from 'swiper/react'
 import { EffectCoverflow, Autoplay, Pagination } from 'swiper/modules'
 import { Sparkles } from 'lucide-react'
-import { DEFAULT_CMS_CONTENIDO, mergeCMSContenido } from '@/lib/cms-types'
+import { CMSContenido, DEFAULT_CMS_CONTENIDO, mergeCMSContenido } from '@/lib/cms-types'
 import { suscribirCambiosRealtime } from '@/lib/realtime'
 import 'swiper/css'
 import 'swiper/css/effect-coverflow'
@@ -17,7 +17,7 @@ async function fetchCarousel(): Promise<string[]> {
     return res.json()
 }
 
-export default function CarouselGaleria() {
+export default function CarouselGaleria({ initialCms }: { initialCms?: CMSContenido }) {
     const queryClient = useQueryClient()
 
     const { data: fotos = [], isLoading } = useQuery({
@@ -48,7 +48,8 @@ export default function CarouselGaleria() {
         staleTime: 10_000
     })
 
-    const cms = config?.cms ? mergeCMSContenido(config.cms) : DEFAULT_CMS_CONTENIDO
+    const cmsRaw = config?.cms || initialCms
+    const cms = cmsRaw ? mergeCMSContenido(cmsRaw) : DEFAULT_CMS_CONTENIDO
     if (!cms.galeria.visible || isLoading || fotos.length === 0) return null
 
     const g = cms.galeria

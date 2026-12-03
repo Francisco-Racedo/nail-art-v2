@@ -25,10 +25,10 @@ export default async function HomePage() {
     return (
         <main className="font-sans bg-gradient-to-br from-[#F9ECE6] via-[#FDF8F5] to-[#F5E4DC] p-2 sm:p-4 md:p-6 lg:p-10 min-h-screen">
             <div className="bg-[#FAF6F2] rounded-[2rem] sm:rounded-[2.75rem] md:rounded-[3.5rem] shadow-[0_35px_80px_-20px_rgba(90,45,55,0.22)] overflow-hidden max-w-7xl mx-auto relative border border-white/80">
-                <NavBar initialNombre={nombreNegocio} />
+                <NavBar initialNombre={nombreNegocio} initialCms={cms} />
                 <HeroSection initialNombre={nombreNegocio} initialCms={cms} />
-                <CarouselGaleria />
-                <ReelsSection />
+                <CarouselGaleria initialCms={cms} />
+                <ReelsSection initialCms={cms} />
 
                 {/* Secciones personalizadas creadas por el dueño antes de Servicios */}
                 <SeccionesPersonalizadas
@@ -36,7 +36,7 @@ export default async function HomePage() {
                     posicion="antes_servicios"
                 />
 
-                <ListaDePrecios />
+                <ListaDePrecios initialCms={cms} />
 
                 {/* Secciones personalizadas creadas por el dueño después de Servicios */}
                 <SeccionesPersonalizadas
@@ -44,7 +44,7 @@ export default async function HomePage() {
                     posicion="despues_servicios"
                 />
 
-                <AgendadorTurnos />
+                <AgendadorTurnos initialCms={cms} />
 
                 {/* Secciones personalizadas creadas por el dueño después de Reserva */}
                 <SeccionesPersonalizadas
@@ -96,7 +96,7 @@ export default async function HomePage() {
                     </footer>
                 )}
             </div>
-            <FloatingCTA />
+            <FloatingCTA initialCms={cms} />
         </main>
     )
 }

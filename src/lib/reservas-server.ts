@@ -724,3 +724,49 @@ export function construirFichasClientes(
 
     return map
 }
+
+export async function buscarReservaPorCodigo(codigo: string) {
+    const supabase = createServiceClient()
+    const codigoLimpio = (codigo || '').trim()
+
+    // Validación estricta alfanumérica: impide inyección de comodines (%, _) o sintaxis PostgREST
+    if (!/^[A-Za-z0-9]{2,28}$/.test(codigoLimpio)) {
+        return null
+    }
+
+    if (codigoLimpio.length >= 6) {
+        const { data: directa } = await supabase
+            .from('reservas')
+            .select('*')
+            .ilike('mp_preference_id', `%"codigo":"${codigoLimpio}"%`)
+            .order('id', { ascending: false })
+            .limit(1)
+            .maybeSingle()
+
+        if (directa) {
+            const meta = parseReservaMeta(directa.mp_preference_id, directa.id)
+            if (meta.codigo === codigoLimpio) {
+                return { reserva: directa, meta }
+            }
+        }
+    }
+
+    // Fallback exclusivo para registros históricos sin código aleatorio asignado
+    if (/^T\d+$/.test(codigoLimpio)) {
+        const legacyId = parseInt(codigoLimpio.slice(1), 10)
+        if (!isNaN(legacyId) && legacyId > 0) {
+            const { data: porId } = await supabase
+                .from('reservas')
+                .select('*')
+                .eq('id', legacyId)
+                .maybeSingle()
+
+            if (porId && (!porId.mp_preference_id || !porId.mp_preference_id.includes('"codigo":'))) {
+                const meta = parseReservaMeta(porId.mp_preference_id, porId.id)
+                return { reserva: porId, meta }
+            }
+        }
+    }
+
+    return null
+}

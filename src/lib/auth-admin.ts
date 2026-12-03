@@ -9,7 +9,9 @@ export interface AdminAutorizado {
     updatedAt: string
 }
 
-const DEFAULT_SOPORTE_EMAIL = 'franciscor829@gmail.com'
+const DEFAULT_SOPORTE_EMAIL = (process.env.ADMIN_SUPPORT_EMAIL || '')
+    .trim()
+    .toLowerCase()
 
 function getEnvAllowedEmails(): string[] {
     const raw = process.env.ADMIN_ALLOWED_EMAILS || process.env.ADMIN_EMAIL || ''
@@ -58,9 +60,9 @@ export async function obtenerAdminsAutorizados(): Promise<AdminAutorizado[]> {
             } catch {}
         }
 
-        // Asegurar que el correo de soporte técnico principal y los de variables de entorno estén incluidos
+        // Asegurar que el correo de soporte técnico (si está configurado en entorno) y los de variables de entorno estén incluidos
         const emailsSet = new Set(list.map(a => a.email))
-        if (!emailsSet.has(DEFAULT_SOPORTE_EMAIL)) {
+        if (DEFAULT_SOPORTE_EMAIL && !emailsSet.has(DEFAULT_SOPORTE_EMAIL)) {
             list.push({
                 email: DEFAULT_SOPORTE_EMAIL,
                 rol: 'soporte',

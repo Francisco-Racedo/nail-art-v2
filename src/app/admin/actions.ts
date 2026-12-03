@@ -434,6 +434,7 @@ export async function crearTurnoManualAdmin(input: {
     metodo_pago?: 'local' | 'transferencia' | 'mp'
     ocupaBloqueSiguiente?: boolean
     notas_turno?: string
+    politica_aceptada?: boolean
     fecha: string
     horario: string
     estado?: 'pendiente' | 'confirmado'
@@ -525,15 +526,20 @@ export async function crearTurnoManualAdmin(input: {
 
         const nowIso = new Date().toISOString()
         const codigo = generarCodigoPublico()
+        const politicaAceptada = Boolean(input.politica_aceptada)
         const meta = serializeReservaMeta({
             v: 1,
             codigo,
             createdAt: nowIso,
-            ...(adicionalesValidos.length > 0 ? { adicionales: adicionalesValidos } : {}),
-            ...(descuento > 0 ? { descuento_aplicado: descuento } : {}),
-            ...(descuentoMotivo ? { descuento_motivo: descuentoMotivo } : {}),
+            ...(adicionalesValidos.length > 0
+                ? { adicionalesSeleccionados: adicionalesValidos }
+                : {}),
+            ...(descuentoMotivo ? { descuentoMotivo } : {}),
             ...(ocupaBloqueSiguiente ? { ocupaBloqueSiguiente: true } : {}),
-            ...(notasTurno ? { notas_turno: notasTurno } : {}),
+            ...(notasTurno ? { notasTurno } : {}),
+            ...(politicaAceptada
+                ? { politicaAceptada: true, politicaAceptadaEn: nowIso }
+                : {}),
             ...(estado === 'confirmado'
                 ? { confirmadoEn: nowIso, confirmadoPor: 'dueno' as const }
                 : {}),
@@ -542,7 +548,9 @@ export async function crearTurnoManualAdmin(input: {
                     fecha: nowIso,
                     accion: 'creado_admin',
                     actor: 'dueno',
-                    detalle: 'Turno asignado manualmente desde el panel administrativo'
+                    detalle: politicaAceptada
+                        ? 'Turno asignado manualmente (Política y Seña informada/aceptada)'
+                        : 'Turno asignado manualmente desde el panel administrativo'
                 }
             ]
         })
@@ -558,6 +566,7 @@ export async function crearTurnoManualAdmin(input: {
                     fecha,
                     horario,
                     estado,
+                    descuento_aplicado: descuento,
                     mp_preference_id: meta,
                     estado_pago: estadoPago,
                     metodo_pago: metodoPago

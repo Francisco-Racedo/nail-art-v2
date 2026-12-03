@@ -627,7 +627,14 @@ export function parseReservaMeta(mp_preference_id?: string | null, id?: number):
                     v: 1,
                     codigo: parsed.codigo || `T${id || 0}`,
                     createdAt: parsed.createdAt || new Date().toISOString(),
-                    ...parsed
+                    ...parsed,
+                    adicionalesSeleccionados: Array.isArray(parsed.adicionalesSeleccionados)
+                        ? parsed.adicionalesSeleccionados
+                        : Array.isArray(parsed.adicionales)
+                          ? parsed.adicionales
+                          : undefined,
+                    notasTurno: parsed.notasTurno || parsed.notas_turno || undefined,
+                    descuentoMotivo: parsed.descuentoMotivo || parsed.descuento_motivo || undefined
                 }
             }
         } catch {

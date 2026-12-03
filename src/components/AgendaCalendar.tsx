@@ -275,6 +275,7 @@ export default function AgendaCalendar({
     const [nuevoMetodoPago, setNuevoMetodoPago] = useState<'local' | 'transferencia' | 'mp'>('local')
     const [nuevoOcupaBloque, setNuevoOcupaBloque] = useState(false)
     const [nuevoNotas, setNuevoNotas] = useState('')
+    const [nuevoPoliticaAceptada, setNuevoPoliticaAceptada] = useState(true)
     const [cargarSaludManual, setCargarSaludManual] = useState(false)
     const [respuestasSaludManual, setRespuestasSaludManual] = useState<
         Partial<Record<PreguntaSaludId, { valor?: 'si' | 'no'; detalle?: string }>>
@@ -603,6 +604,7 @@ export default function AgendaCalendar({
         setNuevoMetodoPago('local')
         setNuevoOcupaBloque(false)
         setNuevoNotas('')
+        setNuevoPoliticaAceptada(true)
         setCargarSaludManual(false)
         setRespuestasSaludManual({})
     }
@@ -649,6 +651,7 @@ export default function AgendaCalendar({
                 metodo_pago: nuevoMetodoPago,
                 ocupaBloqueSiguiente: nuevoOcupaBloque,
                 notas_turno: nuevoNotas || undefined,
+                politica_aceptada: nuevoPoliticaAceptada,
                 fecha: selectedDayStr,
                 horario: slotLibreElegido,
                 estado: 'confirmado',
@@ -2062,6 +2065,19 @@ export default function AgendaCalendar({
                                 className="w-full bg-white border border-stone-200 rounded-xl px-3.5 py-2 text-xs font-medium text-stone-800"
                             />
                         </div>
+
+                        <label className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2.5 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={nuevoPoliticaAceptada}
+                                onChange={e => setNuevoPoliticaAceptada(e.target.checked)}
+                                className="mt-0.5 w-4 h-4 accent-emerald-600 shrink-0"
+                            />
+                            <span className="text-[11px] font-bold text-emerald-950 leading-snug">
+                                Clienta informada y acepta la Política de Reserva de Turnos y Seña
+                                (50% no reembolsable en caso de inasistencia).
+                            </span>
+                        </label>
                     </div>
 
                     {/* 4. Planilla Pre-Turno de Salud (Verificación automática + carga opcional) */}

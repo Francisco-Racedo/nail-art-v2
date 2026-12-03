@@ -14,7 +14,8 @@ import {
     formatearDuracionLegible,
     parseReservaMeta,
     calcularDesgloseReserva,
-    obtenerLabelsAdicionales
+    obtenerLabelsAdicionales,
+    formatMetodoPagoLabel
 } from '@/lib/utils'
 
 interface EventGridProps {
@@ -218,15 +219,15 @@ export default function EventGrid({
                                                     )}
                                                     {reserva.estado_pago === 'pagado_total' ? (
                                                         <span className="bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0">
-                                                            ✅ Pagado
+                                                            ✅ Pagado · {formatMetodoPagoLabel(reserva.metodo_pago)}
                                                         </span>
                                                     ) : reserva.estado_pago === 'pagado_sena' ? (
                                                         <span className="bg-violet-100 text-violet-800 border border-violet-300 text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0">
-                                                            ✨ Seña -${desglose.montoAbonado.toLocaleString('es-AR')} • Resta ${desglose.saldoRestante.toLocaleString('es-AR')}
+                                                            ✨ Seña -${desglose.montoAbonado.toLocaleString('es-AR')} ({formatMetodoPagoLabel(reserva.metodo_pago)}) • Resta ${desglose.saldoRestante.toLocaleString('es-AR')}
                                                         </span>
                                                     ) : (
                                                         <span className="bg-stone-100 text-stone-600 border border-stone-200 text-[10px] px-2 py-0.5 rounded-full font-semibold shrink-0">
-                                                            ⏳ Sin cobro
+                                                            ⏳ Sin cobro · {formatMetodoPagoLabel(reserva.metodo_pago)}
                                                         </span>
                                                     )}
                                                     {reserva.reprogramado && (

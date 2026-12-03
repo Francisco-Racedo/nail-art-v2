@@ -841,3 +841,13 @@ export function calcularDesgloseReserva(reserva: {
         saldoRestante
     }
 }
+
+export function formatMetodoPagoLabel(metodo?: string | null): string {
+    const val = (metodo || '').trim().toLowerCase()
+    if (val === 'transferencia') return 'Transferencia'
+    if (val === 'mp' || val === 'mercado pago' || val === 'mercadopago') {
+        return 'Mercado Pago'
+    }
+    if (val === 'voucher') return 'Voucher'
+    return 'Efectivo'
+}

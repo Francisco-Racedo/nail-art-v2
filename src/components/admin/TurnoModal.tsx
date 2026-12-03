@@ -48,7 +48,9 @@ import {
     coincideServicioConCatalogo,
     parseReservaMeta,
     formatearFechaHoraArg,
-    normalizarCelular
+    normalizarCelular,
+    calcularDesgloseReserva,
+    formatMetodoPagoLabel
 } from '@/lib/utils'
 import {
     PlanillaSaludCliente,
@@ -382,6 +384,54 @@ export default function TurnoModal({
         modalData.monto_sena
     ])
 
+    const calculoGuardado = useMemo(() => {
+        const estadoGuardado = modalData.estado_pago || 'pendiente'
+        const desglose = calcularDesgloseReserva({
+            id: modalData.id,
+            servicio: modalData.servicio,
+            descuento_aplicado: modalData.descuento_aplicado,
+            mp_preference_id: modalData.mp_preference_id,
+            adicionalesOverride: modalData.adicionales,
+            precioManualOverride: modalData.precio_personalizado ?? null,
+            estado_pago: estadoGuardado,
+            monto_sena: modalData.monto_sena
+        })
+        return {
+            ...desglose,
+            estadoPago: estadoGuardado,
+            metodoLabel: formatMetodoPagoLabel(modalData.metodo_pago)
+        }
+    }, [modalData])
+
+    const hayCambiosCobroSinGuardar = useMemo(() => {
+        const manualActual =
+            precioPersonalizado.trim() !== ''
+                ? parseInt(precioPersonalizado.replace(/\D/g, ''), 10)
+                : null
+        const manualGuardado = modalData.precio_personalizado ?? null
+        const adicGuardados = [...(modalData.adicionales || [])].sort().join(',')
+        const adicActuales = [...adicionalesSel].sort().join(',')
+        return (
+            servicioElegido !== (modalData.servicio || '') ||
+            adicActuales !== adicGuardados ||
+            descuento !== (modalData.descuento_aplicado || 0) ||
+            (manualActual !== null && !isNaN(manualActual) ? manualActual : null) !==
+                manualGuardado ||
+            metodoPago !== (modalData.metodo_pago || 'local') ||
+            estadoPago !== (modalData.estado_pago || 'pendiente') ||
+            ocupaSiguiente !== Boolean(modalData.ocupa_bloque_siguiente)
+        )
+    }, [
+        servicioElegido,
+        adicionalesSel,
+        descuento,
+        precioPersonalizado,
+        metodoPago,
+        estadoPago,
+        ocupaSiguiente,
+        modalData
+    ])
+
     const fechaSugeridaService = useMemo(
         () => sumarDiasFecha(nuevaFecha || modalData.fecha, diasService),
         [nuevaFecha, modalData.fecha, diasService]
@@ -553,6 +603,15 @@ export default function TurnoModal({
                           descuento_motivo: motivoDescuento,
                           metodo_pago: metodoPago,
                           estado_pago: estadoPago,
+                          monto_sena:
+                              estadoPago === 'pendiente'
+                                  ? 0
+                                  : estadoPago === 'pagado_sena'
+                                    ? prev.metodo_pago === 'Mercado Pago' &&
+                                      Number(prev.monto_sena) > 0
+                                        ? prev.monto_sena
+                                        : calculoPrecio.sena50
+                                    : prev.monto_sena,
                           ocupa_bloque_siguiente: ocupaSiguiente,
                           mp_preference_id: data.mp_preference_id || prev.mp_preference_id
                       }
@@ -839,29 +898,25 @@ export default function TurnoModal({
                                 {estadoCfg.label}
                             </span>
                             {(() => {
-                                const mpLabel =
-                                    metodoPago === 'transferencia'
-                                        ? 'Transferencia'
-                                        : metodoPago === 'mp'
-                                          ? 'Mercado Pago'
-                                          : 'Efectivo'
-                                if (estadoPago === 'pagado_total') {
+                                const estadoGuardado = calculoGuardado.estadoPago
+                                const mpLabel = calculoGuardado.metodoLabel
+                                if (estadoGuardado === 'pagado_total') {
                                     return (
                                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
                                             ✅ Pagado Total · {mpLabel}
                                         </span>
                                     )
                                 }
-                                if (estadoPago === 'pagado_sena') {
+                                if (estadoGuardado === 'pagado_sena') {
                                     return (
                                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black bg-violet-100 text-violet-800 border border-violet-300">
-                                            ✨ Seña abonada
+                                            ✨ Seña abonada · {mpLabel}
                                         </span>
                                     )
                                 }
                                 return (
                                     <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                                        ⏳ Pendiente de cobro
+                                        ⏳ Pendiente de cobro · {mpLabel}
                                     </span>
                                 )
                             })()}
@@ -1027,58 +1082,59 @@ export default function TurnoModal({
 
                     <div
                         className={`bg-white/95 rounded-2xl px-5 py-3.5 flex flex-col items-start lg:items-end justify-center shrink-0 shadow-sm border ${
-                            estadoPago === 'pagado_total'
+                            calculoGuardado.estadoPago === 'pagado_total'
                                 ? 'border-emerald-200'
-                                : estadoPago === 'pagado_sena'
+                                : calculoGuardado.estadoPago === 'pagado_sena'
                                   ? 'border-indigo-200'
                                   : 'border-rose-200'
                         }`}
                     >
                         <span className="text-[10px] font-black uppercase tracking-widest text-stone-400">
-                            {estadoPago === 'pagado_total'
+                            {calculoGuardado.estadoPago === 'pagado_total'
                                 ? 'Saldo Pendiente'
-                                : estadoPago === 'pagado_sena'
+                                : calculoGuardado.estadoPago === 'pagado_sena'
                                   ? 'Resta Cobrar en el Salón'
                                   : 'Total a Cobrar'}
                         </span>
                         <span
                             className={`text-3xl font-black leading-tight ${
-                                estadoPago === 'pagado_total'
+                                calculoGuardado.estadoPago === 'pagado_total'
                                     ? 'text-emerald-600'
-                                    : estadoPago === 'pagado_sena'
+                                    : calculoGuardado.estadoPago === 'pagado_sena'
                                       ? 'text-indigo-600'
                                       : 'text-rose-600'
                             }`}
                         >
                             $
-                            {(estadoPago === 'pendiente'
-                                ? calculoPrecio.totalFinal
-                                : calculoPrecio.saldoRestante
+                            {(calculoGuardado.estadoPago === 'pendiente'
+                                ? calculoGuardado.totalFinal
+                                : calculoGuardado.saldoRestante
                             ).toLocaleString('es-AR')}
                         </span>
                         <span className="text-[11px] font-semibold text-stone-500">
-                            {servicioElegido.split('(')[0].trim()}
-                            {adicionalesSel.length > 0 &&
-                                ` + ${adicionalesSel.length} adic.`}
-                            {descuento > 0 && ` (-${descuento}%)`}
+                            {(modalData.servicio || '').split('(')[0].trim()}
+                            {calculoGuardado.adicionalesIds.length > 0 &&
+                                ` + ${calculoGuardado.adicionalesIds.length} adic.`}
+                            {calculoGuardado.descuentoPct > 0 &&
+                                ` (-${calculoGuardado.descuentoPct}%)`}
                         </span>
                         <div className="mt-1.5 flex flex-wrap items-center lg:justify-end gap-1.5 text-[11px] font-bold">
-                            {estadoPago === 'pagado_total' ? (
+                            {calculoGuardado.estadoPago === 'pagado_total' ? (
                                 <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                    ✅ Total ${calculoPrecio.totalFinal.toLocaleString('es-AR')} abonado ({metodoPago || 'Salón'})
+                                    ✅ Total ${calculoGuardado.totalFinal.toLocaleString('es-AR')} abonado ({calculoGuardado.metodoLabel})
                                 </span>
-                            ) : estadoPago === 'pagado_sena' ? (
+                            ) : calculoGuardado.estadoPago === 'pagado_sena' ? (
                                 <>
                                     <span className="text-stone-500">
-                                        Total: ${calculoPrecio.totalFinal.toLocaleString('es-AR')}
+                                        Total: ${calculoGuardado.totalFinal.toLocaleString('es-AR')}
                                     </span>
                                     <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                        Seña ({metodoPago || '50%'}): -${calculoPrecio.montoAbonado.toLocaleString('es-AR')}
+                                        Seña ({calculoGuardado.metodoLabel}): -${calculoGuardado.montoAbonado.toLocaleString('es-AR')}
                                     </span>
                                 </>
                             ) : (
                                 <span className="text-amber-700">
-                                    Seña sugerida (50%): ${calculoPrecio.sena50.toLocaleString('es-AR')}
+                                    Seña sugerida (50%): ${calculoGuardado.sena50.toLocaleString('es-AR')}
                                 </span>
                             )}
                         </div>
@@ -1547,12 +1603,17 @@ export default function TurnoModal({
                                 <p className="text-[11px] font-semibold text-stone-300 mt-0.5">
                                     Total servicio: ${calculoPrecio.totalFinal.toLocaleString('es-AR')}
                                     {estadoPago === 'pagado_sena' &&
-                                        ` − Seña (${metodoPago || '50%'}): $${calculoPrecio.montoAbonado.toLocaleString('es-AR')}`}
+                                        ` − Seña (${formatMetodoPagoLabel(metodoPago)}): $${calculoPrecio.montoAbonado.toLocaleString('es-AR')}`}
                                     {estadoPago === 'pagado_total' &&
-                                        ` • ✅ Pagado 100% (${metodoPago || 'Salón'})`}
+                                        ` • ✅ Pagado 100% (${formatMetodoPagoLabel(metodoPago)})`}
                                     {estadoPago === 'pendiente' &&
-                                        ` • Seña (50%): $${calculoPrecio.sena50.toLocaleString('es-AR')}`}
+                                        ` • Seña (50%): $${calculoPrecio.sena50.toLocaleString('es-AR')} (${formatMetodoPagoLabel(metodoPago)})`}
                                 </p>
+                                {hayCambiosCobroSinGuardar && (
+                                    <p className="text-[10px] font-bold text-amber-300 mt-1">
+                                        ⚠️ Vista previa: presioná &quot;Guardar Servicio y Cobro&quot; para confirmar los cambios.
+                                    </p>
+                                )}
                             </div>
                             <button
                                 type="button"

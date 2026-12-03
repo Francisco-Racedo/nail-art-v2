@@ -788,6 +788,8 @@ export function calcularDesgloseReserva(reserva: {
     id?: number
     adicionalesOverride?: string[]
     precioManualOverride?: number | null
+    estado_pago?: string | null
+    monto_sena?: number | null
 }) {
     const meta = parseReservaMeta(reserva.mp_preference_id, reserva.id)
     const precioBaseServicio = parsePrecioServicioBase(reserva.servicio)
@@ -810,6 +812,19 @@ export function calcularDesgloseReserva(reserva: {
     const descuentoPct = Number(reserva.descuento_aplicado) || 0
     const montoDescuento = Math.round(subtotalBruto * (descuentoPct / 100))
     const totalFinal = Math.max(0, subtotalBruto - montoDescuento)
+    const sena50 = Math.round(totalFinal * 0.5)
+    const estadoPago = reserva.estado_pago || 'pendiente'
+    let montoAbonado = 0
+    if (estadoPago === 'pagado_total') {
+        montoAbonado = totalFinal
+    } else if (estadoPago === 'pagado_sena') {
+        const senaGuardada = Number(reserva.monto_sena)
+        montoAbonado =
+            Number.isFinite(senaGuardada) && senaGuardada > 0
+                ? Math.min(totalFinal, senaGuardada)
+                : sena50
+    }
+    const saldoRestante = Math.max(0, totalFinal - montoAbonado)
 
     return {
         precioBaseServicio,
@@ -820,6 +835,9 @@ export function calcularDesgloseReserva(reserva: {
         subtotalBruto,
         descuentoPct,
         montoDescuento,
-        totalFinal
+        totalFinal,
+        sena50,
+        montoAbonado,
+        saldoRestante
     }
 }

@@ -15,7 +15,8 @@ import {
     celularParaWhatsapp,
     generarCodigoPublico,
     getHorariosDelDia,
-    ADICIONALES_CATALOGO
+    ADICIONALES_CATALOGO,
+    calcularDesgloseReserva
 } from '@/lib/utils'
 import {
     getConfigCompleta,
@@ -555,6 +556,14 @@ export async function crearTurnoManualAdmin(input: {
             ]
         })
 
+        const desglose = calcularDesgloseReserva({
+            servicio,
+            descuento_aplicado: descuento,
+            mp_preference_id: meta,
+            estado_pago: estadoPago
+        })
+        const montoSena = estadoPago === 'pagado_sena' ? desglose.sena50 : 0
+
         const { data: insertada, error } = await supabaseAdmin
             .from('reservas')
             .insert([
@@ -569,7 +578,8 @@ export async function crearTurnoManualAdmin(input: {
                     descuento_aplicado: descuento,
                     mp_preference_id: meta,
                     estado_pago: estadoPago,
-                    metodo_pago: metodoPago
+                    metodo_pago: metodoPago,
+                    monto_sena: montoSena
                 }
             ])
             .select('*')

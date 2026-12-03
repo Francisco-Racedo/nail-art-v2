@@ -648,7 +648,7 @@ export default function RecordatoriosMananaPanel({
                                                     </span>
                                                 ) : r.estado_pago === 'pagado_sena' ? (
                                                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-100 text-violet-800 border border-violet-300">
-                                                        ✨ Seña abonada
+                                                        ✨ Seña ${desglose.montoAbonado.toLocaleString('es-AR')} • Resta ${desglose.saldoRestante.toLocaleString('es-AR')}
                                                     </span>
                                                 ) : (
                                                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-stone-100 text-stone-600 border border-stone-200">

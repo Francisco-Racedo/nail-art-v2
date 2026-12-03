@@ -11,7 +11,8 @@ import {
     esTurnoActivoEnGrilla,
     normalizarCelular,
     getEstadoEfectivo,
-    validarTransicionEstado
+    validarTransicionEstado,
+    calcularDesgloseReserva
 } from '@/lib/utils'
 import { obtenerFichasCRM, guardarKvConfig } from '@/lib/reservas-server'
 
@@ -273,6 +274,30 @@ export async function PATCH(
         }
 
         updatePayload.mp_preference_id = serializeReservaMeta(meta)
+
+        const estadoPagoFinal =
+            (updatePayload.estado_pago as string | undefined) ||
+            actual.estado_pago ||
+            'pendiente'
+        if (estadoPagoFinal === 'pendiente') {
+            updatePayload.monto_sena = 0
+        } else if (estadoPagoFinal === 'pagado_sena') {
+            const tieneSenaMp =
+                actual.metodo_pago === 'Mercado Pago' &&
+                Number(actual.monto_sena) > 0
+            if (!tieneSenaMp) {
+                const desglose = calcularDesgloseReserva({
+                    id: actual.id,
+                    servicio: (updatePayload.servicio as string) ?? actual.servicio,
+                    descuento_aplicado:
+                        (updatePayload.descuento_aplicado as number) ??
+                        actual.descuento_aplicado,
+                    mp_preference_id: updatePayload.mp_preference_id as string,
+                    estado_pago: estadoPagoFinal
+                })
+                updatePayload.monto_sena = desglose.sena50
+            }
+        }
 
         const { error } = await supabaseAdmin
             .from('reservas')

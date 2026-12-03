@@ -220,7 +220,7 @@ export default function EventGrid({
                                                         </span>
                                                     ) : reserva.estado_pago === 'pagado_sena' ? (
                                                         <span className="bg-violet-100 text-violet-800 border border-violet-300 text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0">
-                                                            ✨ Seña
+                                                            ✨ Seña ${desglose.montoAbonado.toLocaleString('es-AR')} • Resta ${desglose.saldoRestante.toLocaleString('es-AR')}
                                                         </span>
                                                     ) : (
                                                         <span className="bg-stone-100 text-stone-600 border border-stone-200 text-[10px] px-2 py-0.5 rounded-full font-semibold shrink-0">

@@ -345,6 +345,20 @@ export default function TurnoModal({
         const subtotalBase = !isNaN(manualNum) && manualNum >= 0 ? manualNum : subtotalAutomatico
         const montoDescuento = Math.round(subtotalBase * ((descuento || 0) / 100))
         const totalFinal = Math.max(0, subtotalBase - montoDescuento)
+        const sena50 = Math.round(totalFinal * 0.5)
+        const senaMpGuardada =
+            modalData.metodo_pago === 'Mercado Pago' && Number(modalData.monto_sena) > 0
+                ? Number(modalData.monto_sena)
+                : 0
+        const montoAbonado =
+            estadoPago === 'pagado_total'
+                ? totalFinal
+                : estadoPago === 'pagado_sena'
+                  ? senaMpGuardada > 0
+                      ? Math.min(totalFinal, senaMpGuardada)
+                      : sena50
+                  : 0
+        const saldoRestante = Math.max(0, totalFinal - montoAbonado)
 
         return {
             baseServicio,
@@ -353,9 +367,20 @@ export default function TurnoModal({
             subtotalBase,
             montoDescuento,
             totalFinal,
+            sena50,
+            montoAbonado,
+            saldoRestante,
             usaManual: !isNaN(manualNum) && manualNum >= 0
         }
-    }, [servicioElegido, adicionalesSel, precioPersonalizado, descuento])
+    }, [
+        servicioElegido,
+        adicionalesSel,
+        precioPersonalizado,
+        descuento,
+        estadoPago,
+        modalData.metodo_pago,
+        modalData.monto_sena
+    ])
 
     const fechaSugeridaService = useMemo(
         () => sumarDiasFecha(nuevaFecha || modalData.fecha, diasService),
@@ -1013,6 +1038,21 @@ export default function TurnoModal({
                                 ` + ${adicionalesSel.length} adic.`}
                             {descuento > 0 && ` (-${descuento}%)`}
                         </span>
+                        <span className="text-[11px] font-bold mt-1 text-stone-600">
+                            {estadoPago === 'pagado_total' ? (
+                                <span className="text-emerald-700">
+                                    ✅ Abonado total • Resta: $0
+                                </span>
+                            ) : estadoPago === 'pagado_sena' ? (
+                                <span className="text-indigo-700">
+                                    Seña: ${calculoPrecio.montoAbonado.toLocaleString('es-AR')} • Resta: ${calculoPrecio.saldoRestante.toLocaleString('es-AR')}
+                                </span>
+                            ) : (
+                                <span className="text-amber-700">
+                                    Seña (50%): ${calculoPrecio.sena50.toLocaleString('es-AR')} • Resta: ${calculoPrecio.saldoRestante.toLocaleString('es-AR')}
+                                </span>
+                            )}
+                        </span>
                     </div>
                 </div>
 
@@ -1471,8 +1511,17 @@ export default function TurnoModal({
                                         ` - Desc.: $${calculoPrecio.montoDescuento.toLocaleString('es-AR')}`}
                                 </p>
                                 <p className="text-lg font-black text-white">
-                                    Total a cobrar: $
-                                    {calculoPrecio.totalFinal.toLocaleString('es-AR')}
+                                    {estadoPago === 'pendiente'
+                                        ? `Total a cobrar: $${calculoPrecio.totalFinal.toLocaleString('es-AR')}`
+                                        : `Resta cobrar: $${calculoPrecio.saldoRestante.toLocaleString('es-AR')}`}
+                                </p>
+                                <p className="text-[11px] font-semibold text-stone-300 mt-0.5">
+                                    Total turno: ${calculoPrecio.totalFinal.toLocaleString('es-AR')}
+                                    {estadoPago === 'pagado_sena' &&
+                                        ` • Seña abonada: $${calculoPrecio.montoAbonado.toLocaleString('es-AR')}`}
+                                    {estadoPago === 'pagado_total' && ' • ✅ Pagado 100%'}
+                                    {estadoPago === 'pendiente' &&
+                                        ` • Seña (50%): $${calculoPrecio.sena50.toLocaleString('es-AR')}`}
                                 </p>
                             </div>
                             <button

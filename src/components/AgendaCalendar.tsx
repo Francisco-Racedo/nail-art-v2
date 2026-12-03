@@ -307,6 +307,15 @@ export default function AgendaCalendar({
         return Math.max(0, Math.round(bruto * (1 - nuevoDescuento / 100)))
     }, [nuevoServicio, nuevoAdicionales, nuevoDescuento])
 
+    const sena50Manual = Math.round(totalEstimadoManual * 0.5)
+    const montoAbonadoManual =
+        nuevoEstadoPago === 'pagado_total'
+            ? totalEstimadoManual
+            : nuevoEstadoPago === 'pagado_sena'
+              ? sena50Manual
+              : 0
+    const saldoRestanteManual = Math.max(0, totalEstimadoManual - montoAbonadoManual)
+
     // Panel de Configuración de Horarios del Día (Horario Especial / Reducido / Cerrado)
     const [showConfigHorarios, setShowConfigHorarios] = useState(false)
     const [horariosConfigSel, setHorariosConfigSel] = useState<string[]>([])
@@ -2043,13 +2052,51 @@ export default function AgendaCalendar({
                         </div>
 
                         {nuevoServicio && (
-                            <div className="rounded-xl bg-stone-900 text-white px-4 py-2.5 flex items-center justify-between text-xs">
-                                <span className="font-semibold text-stone-300">
-                                    Total estimado del turno:
-                                </span>
-                                <span className="text-base font-black text-emerald-400">
-                                    ${totalEstimadoManual.toLocaleString('es-AR')}
-                                </span>
+                            <div className="rounded-xl bg-stone-900 text-white px-4 py-3 space-y-1.5 text-xs">
+                                <div className="flex items-center justify-between">
+                                    <span className="font-semibold text-stone-300">
+                                        Total del turno:
+                                    </span>
+                                    <span className="text-base font-black text-white">
+                                        ${totalEstimadoManual.toLocaleString('es-AR')}
+                                    </span>
+                                </div>
+                                <div className="flex items-center justify-between text-[11px] border-t border-stone-800 pt-1.5">
+                                    <span className="text-stone-400">
+                                        {nuevoEstadoPago === 'pagado_sena'
+                                            ? '✨ Seña abonada (50%):'
+                                            : nuevoEstadoPago === 'pagado_total'
+                                              ? '✅ Abonado total:'
+                                              : 'Seña sugerida (50%):'}
+                                    </span>
+                                    <span
+                                        className={`font-bold ${
+                                            nuevoEstadoPago === 'pendiente'
+                                                ? 'text-stone-300'
+                                                : 'text-emerald-400'
+                                        }`}
+                                    >
+                                        $
+                                        {(nuevoEstadoPago === 'pagado_total'
+                                            ? totalEstimadoManual
+                                            : sena50Manual
+                                        ).toLocaleString('es-AR')}
+                                    </span>
+                                </div>
+                                <div className="flex items-center justify-between text-xs border-t border-stone-800 pt-1.5">
+                                    <span className="font-bold text-stone-200">
+                                        Resta cobrar en el salón:
+                                    </span>
+                                    <span
+                                        className={`text-sm font-black ${
+                                            saldoRestanteManual === 0
+                                                ? 'text-emerald-400'
+                                                : 'text-amber-300'
+                                        }`}
+                                    >
+                                        ${saldoRestanteManual.toLocaleString('es-AR')}
+                                    </span>
+                                </div>
                             </div>
                         )}
 

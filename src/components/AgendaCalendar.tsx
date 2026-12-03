@@ -1871,35 +1871,76 @@ export default function AgendaCalendar({
                         </div>
 
                         <div>
-                            <label className="block text-xs font-bold text-stone-600 uppercase mb-1.5">
+                            <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
                                 Adicionales / Nail Art / Retirado (Opcional)
                             </label>
-                            <div className="flex flex-wrap gap-1.5">
+                            <select
+                                value=""
+                                onChange={e => {
+                                    const val = e.target.value
+                                    if (!val) return
+                                    if (val === '__clear__') {
+                                        setNuevoAdicionales([])
+                                        return
+                                    }
+                                    setNuevoAdicionales(prev =>
+                                        prev.includes(val)
+                                            ? prev.filter(x => x !== val)
+                                            : [...prev, val]
+                                    )
+                                }}
+                                className="w-full bg-white border border-stone-200 focus:border-rose-400 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-stone-800 transition"
+                            >
+                                <option value="">
+                                    {nuevoAdicionales.length === 0
+                                        ? 'Sin adicionales (Seleccionar para agregar...)'
+                                        : `✓ ${nuevoAdicionales.length} ${
+                                              nuevoAdicionales.length === 1
+                                                  ? 'adicional seleccionado'
+                                                  : 'adicionales seleccionados'
+                                          } (Sumar otro o quitar)`}
+                                </option>
+                                {nuevoAdicionales.length > 0 && (
+                                    <option value="__clear__">
+                                        ✕ Quitar todos los adicionales
+                                    </option>
+                                )}
                                 {ADICIONALES_CATALOGO.map(adic => {
                                     const activo = nuevoAdicionales.includes(adic.id)
                                     return (
-                                        <button
-                                            key={adic.id}
-                                            type="button"
-                                            onClick={() =>
-                                                setNuevoAdicionales(prev =>
-                                                    activo
-                                                        ? prev.filter(id => id !== adic.id)
-                                                        : [...prev, adic.id]
-                                                )
-                                            }
-                                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
-                                                activo
-                                                    ? 'bg-rose-600 text-white border-rose-600 shadow-2xs'
-                                                    : 'bg-stone-50 text-stone-700 border-stone-200 hover:border-rose-300'
-                                            }`}
-                                        >
+                                        <option key={adic.id} value={adic.id}>
                                             {activo ? '✓ ' : '+ '}
                                             {adic.label} (+${adic.precio.toLocaleString('es-AR')})
-                                        </button>
+                                        </option>
                                     )
                                 })}
-                            </div>
+                            </select>
+                            {nuevoAdicionales.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5 mt-2">
+                                    {nuevoAdicionales.map(id => {
+                                        const item = ADICIONALES_CATALOGO.find(a => a.id === id)
+                                        if (!item) return null
+                                        return (
+                                            <button
+                                                key={id}
+                                                type="button"
+                                                onClick={() =>
+                                                    setNuevoAdicionales(prev =>
+                                                        prev.filter(x => x !== id)
+                                                    )
+                                                }
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-600 text-white text-[11px] font-bold cursor-pointer hover:bg-rose-700 transition"
+                                            >
+                                                <span>
+                                                    {item.label} (+$
+                                                    {item.precio.toLocaleString('es-AR')})
+                                                </span>
+                                                <X className="w-3 h-3" />
+                                            </button>
+                                        )
+                                    })}
+                                </div>
+                            )}
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

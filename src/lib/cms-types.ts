@@ -146,6 +146,7 @@ export interface CMSContenido {
         mostrar_horarios: boolean
         horarios_modo: 'auto' | 'personalizado'
         horarios_texto: string
+        horarios_bloques?: string[]
         derechos: string
         copyright?: string
     }
@@ -273,6 +274,7 @@ export const DEFAULT_CMS_CONTENIDO: CMSContenido = {
         mostrar_horarios: true,
         horarios_modo: 'auto',
         horarios_texto: '',
+        horarios_bloques: [],
         derechos: 'Pintaditas Nails by Mili Tripolone • Estudio de Manicuría Profesional',
         copyright: '© 2026 Pintaditas Nails by Mili Tripolone • Todos los derechos reservados.'
     },
@@ -309,6 +311,9 @@ export function mergeCMSContenido(raw?: string | Partial<CMSContenido> | null): 
                 ...(parsed.footer || {}),
                 horarios_modo:
                     parsed.footer?.horarios_modo === 'personalizado' ? 'personalizado' : 'auto',
+                horarios_bloques: Array.isArray(parsed.footer?.horarios_bloques)
+                    ? parsed.footer.horarios_bloques
+                    : [],
                 copyright:
                     parsed.footer?.copyright !== undefined
                         ? parsed.footer.copyright
@@ -321,4 +326,23 @@ export function mergeCMSContenido(raw?: string | Partial<CMSContenido> | null): 
     } catch {
         return DEFAULT_CMS_CONTENIDO
     }
+}
+
+export function parsearBloquesHorarioFooter(
+    footer: CMSContenido['footer'],
+    autoResumen: string
+): string[] {
+    if (footer.mostrar_horarios === false) return []
+    if (footer.horarios_modo === 'personalizado') {
+        if (Array.isArray(footer.horarios_bloques) && footer.horarios_bloques.length > 0) {
+            return footer.horarios_bloques.map(b => b.trim()).filter(Boolean)
+        }
+        const raw = (footer.horarios_texto || '').trim()
+        if (!raw) return []
+        return raw
+            .split(/\||\r?\n/)
+            .map(s => s.trim())
+            .filter(Boolean)
+    }
+    return autoResumen ? [autoResumen] : []
 }

@@ -23,12 +23,26 @@ export default function FloatingCTA({ initialCms }: { initialCms?: CMSContenido 
 
     useEffect(() => {
         const reserva = document.getElementById('reserva')
-        if (!reserva) return
+        const footer = document.querySelector('footer')
+        if (!reserva && !footer) return
+
+        const visibleTargets = new Set<Element>()
         const obs = new IntersectionObserver(
-            ([e]) => setVisible(!e.isIntersecting),
-            { threshold: 0.1 }
+            entries => {
+                for (const entry of entries) {
+                    if (entry.isIntersecting) {
+                        visibleTargets.add(entry.target)
+                    } else {
+                        visibleTargets.delete(entry.target)
+                    }
+                }
+                setVisible(visibleTargets.size === 0)
+            },
+            { threshold: 0.08 }
         )
-        obs.observe(reserva)
+
+        if (reserva) obs.observe(reserva)
+        if (footer) obs.observe(footer)
         return () => obs.disconnect()
     }, [])
 

@@ -8,6 +8,7 @@ import FloatingCTA from '@/components/FloatingCTA'
 import SeccionesPersonalizadas from '@/components/SeccionesPersonalizadas'
 import ScrollReveal from '@/components/ui/ScrollReveal'
 import { getConfigCompleta } from '@/lib/reservas-server'
+import { parsearBloquesHorarioFooter } from '@/lib/cms-types'
 import { resumirDiasYHorarios } from '@/lib/utils'
 import { MapPin, Clock, Sparkles } from 'lucide-react'
 
@@ -21,6 +22,10 @@ export default async function HomePage() {
         cfg.horario_semanal,
         cfg.hora_inicio,
         cfg.hora_fin
+    )
+    const bloquesHorariosFooter = parsearBloquesHorarioFooter(
+        cms.footer,
+        `${diasTexto} • ${horarioTexto}`
     )
 
     return (
@@ -54,7 +59,7 @@ export default async function HomePage() {
                 />
 
                 {cms.footer.visible && (
-                    <footer className="py-14 px-6 text-center border-t border-rose-200/50 bg-gradient-to-b from-[#FAF6F2] to-[#F3E9E2] text-stone-600">
+                    <footer className="pt-14 pb-24 sm:pb-14 px-4 sm:px-6 text-center border-t border-rose-200/50 bg-gradient-to-b from-[#FAF6F2] to-[#F3E9E2] text-stone-600">
                         <ScrollReveal variant="bloque" className="max-w-3xl mx-auto flex flex-col items-center gap-4">
                             <div className="w-10 h-10 rounded-full bg-rose-100 border border-rose-200 flex items-center justify-center text-rose-600 shadow-sm">
                                 <Sparkles className="w-4 h-4" />
@@ -73,11 +78,8 @@ export default async function HomePage() {
                                 )}
                             {((cms.footer.mostrar_ubicacion !== false &&
                                 cms.footer.ubicacion?.trim()) ||
-                                (cms.footer.mostrar_horarios !== false &&
-                                    (cms.footer.horarios_modo === 'personalizado'
-                                        ? cms.footer.horarios_texto?.trim()
-                                        : `${diasTexto} • ${horarioTexto}`))) && (
-                                <div className="flex flex-wrap items-center justify-center gap-3 text-xs sm:text-sm font-medium text-stone-600">
+                                bloquesHorariosFooter.length > 0) && (
+                                <div className="flex flex-col items-center gap-2.5 w-full text-xs sm:text-sm font-medium text-stone-600">
                                     {cms.footer.mostrar_ubicacion !== false &&
                                         cms.footer.ubicacion?.trim() && (
                                             <a
@@ -86,26 +88,25 @@ export default async function HomePage() {
                                                 )}`}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
-                                                className="inline-flex items-center gap-1.5 bg-white/90 hover:bg-rose-50 text-stone-700 hover:text-rose-700 px-4 py-2 rounded-full border border-rose-200/80 shadow-sm transition"
+                                                className="inline-flex items-center justify-center gap-1.5 bg-white/90 hover:bg-rose-50 text-stone-700 hover:text-rose-700 px-4 py-2 rounded-2xl sm:rounded-full border border-rose-200/80 shadow-sm transition max-w-full text-center leading-relaxed"
                                             >
                                                 <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0" />
                                                 <span>{cms.footer.ubicacion}</span>
                                             </a>
                                         )}
-                                    {cms.footer.mostrar_horarios !== false &&
-                                        (() => {
-                                            const textoHorarios =
-                                                cms.footer.horarios_modo === 'personalizado'
-                                                    ? cms.footer.horarios_texto?.trim()
-                                                    : `${diasTexto} • ${horarioTexto}`
-                                            if (!textoHorarios) return null
-                                            return (
-                                                <span className="inline-flex items-center gap-1.5 bg-white/90 px-4 py-2 rounded-full border border-rose-200/80 shadow-sm">
+                                    {bloquesHorariosFooter.length > 0 && (
+                                        <div className="flex flex-wrap items-center justify-center gap-2 max-w-2xl">
+                                            {bloquesHorariosFooter.map((bloque, idx) => (
+                                                <span
+                                                    key={idx}
+                                                    className="inline-flex items-center justify-center gap-1.5 bg-white/90 px-3.5 py-2 rounded-2xl sm:rounded-full border border-rose-200/80 shadow-sm text-center leading-snug"
+                                                >
                                                     <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                                                    {textoHorarios}
+                                                    <span>{bloque}</span>
                                                 </span>
-                                            )
-                                        })()}
+                                            ))}
+                                        </div>
+                                    )}
                                 </div>
                             )}
                             {cms.footer.derechos?.trim() && (

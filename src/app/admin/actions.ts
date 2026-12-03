@@ -13,13 +13,23 @@ import {
     serializeReservaMeta,
     esTurnoActivoEnGrilla,
     celularParaWhatsapp,
-    generarCodigoPublico
+    generarCodigoPublico,
+    getHorariosDelDia,
+    ADICIONALES_CATALOGO
 } from '@/lib/utils'
 import {
     getConfigCompleta,
     guardarKvConfig,
-    JornadaEspecial
+    JornadaEspecial,
+    obtenerPlanillasSalud,
+    guardarPlanillasSalud
 } from '@/lib/reservas-server'
+import {
+    PREGUNTAS_PLANILLA_SALUD,
+    PlanillaSaludCliente,
+    RespuestasPlanillaSalud,
+    resolverClaveCliente
+} from '@/lib/ficha-salud'
 import { notificarCambioServidor } from '@/lib/realtime-server'
 
 const loginAttemptMap = new Map<string, { fails: number; lockUntil: number }>()
@@ -415,34 +425,102 @@ export async function actualizarMesesVisiblesAction(meses: number) {
 export async function crearTurnoManualAdmin(input: {
     nombre: string
     celular?: string
+    fecha_nacimiento?: string
     servicio: string
+    adicionales?: string[]
+    descuento_aplicado?: number
+    descuento_motivo?: string
+    estado_pago?: 'pendiente' | 'pagado_sena' | 'pagado_total'
+    metodo_pago?: 'local' | 'transferencia' | 'mp'
+    ocupaBloqueSiguiente?: boolean
+    notas_turno?: string
     fecha: string
     horario: string
     estado?: 'pendiente' | 'confirmado'
+    respuestasSalud?: RespuestasPlanillaSalud
 }) {
     try {
         const { authorized } = await requireAdminUser()
         if (!authorized) return { error: 'No autorizado' }
 
         const nombre = (input.nombre || '').trim()
+        const celular = (input.celular || '').trim()
+        const fechaNacimiento = (input.fecha_nacimiento || '').trim()
         const servicio = (input.servicio || '').trim()
         const fecha = (input.fecha || '').substring(0, 10)
         const horario = (input.horario || '').substring(0, 5)
         const estado = input.estado || 'confirmado'
+        const adicionalesValidos = Array.isArray(input.adicionales)
+            ? input.adicionales.filter(id => ADICIONALES_CATALOGO.some(a => a.id === id))
+            : []
+        const descuento = Math.max(0, Math.min(100, Number(input.descuento_aplicado) || 0))
+        const descuentoMotivo = (input.descuento_motivo || '').trim()
+        const estadoPago =
+            descuento === 100
+                ? 'pagado_total'
+                : input.estado_pago || 'pendiente'
+        const metodoPago = input.metodo_pago || 'local'
+        const ocupaBloqueSiguiente = Boolean(input.ocupaBloqueSiguiente)
+        const notasTurno = (input.notas_turno || '').trim()
 
         if (nombre.length < 2 || !servicio || !fecha || !horario) {
             return { error: 'Completá nombre, servicio, fecha y horario.' }
         }
 
-        const supabaseAdmin = createServiceClient()
-        const { data: existentes } = await supabaseAdmin
-            .from('reservas')
-            .select('id, estado, mp_preference_id')
-            .eq('fecha', fecha)
-            .in('horario', [horario, `${horario}:00`])
+        // Si se envió Planilla Pre-Turno, validar las 13 respuestas antes de insertar
+        if (input.respuestasSalud) {
+            for (const def of PREGUNTAS_PLANILLA_SALUD) {
+                const item = input.respuestasSalud[def.id]
+                if (!item || (item.valor !== 'si' && item.valor !== 'no')) {
+                    return {
+                        error: `Completá la pregunta ${def.numero} de la Planilla Pre-Turno (${def.etiquetaCorta}).`
+                    }
+                }
+                const det = (item.detalle || '').trim()
+                if (def.requiereDetalleSiSi && item.valor === 'si' && det.length < 2) {
+                    return {
+                        error: `Especificá el detalle en la pregunta ${def.numero} de la Planilla Pre-Turno.`
+                    }
+                }
+            }
+        }
 
-        if ((existentes || []).some(r => esTurnoActivoEnGrilla(r))) {
+        const supabaseAdmin = createServiceClient()
+        const { data: reservasDia } = await supabaseAdmin
+            .from('reservas')
+            .select('id, horario, estado, mp_preference_id')
+            .eq('fecha', fecha)
+
+        const ocupadosDia = new Set<string>()
+        const cfg = await getConfigCompleta()
+        const horariosDia = getHorariosDelDia(fecha, cfg).horarios
+
+        for (const r of reservasDia || []) {
+            if (!esTurnoActivoEnGrilla(r)) continue
+            const h = (r.horario || '').replace(/^~/, '').split('#')[0].substring(0, 5)
+            ocupadosDia.add(h)
+            const rMeta = parseReservaMeta(r.mp_preference_id, r.id)
+            if (rMeta.ocupaBloqueSiguiente) {
+                const idx = horariosDia.indexOf(h)
+                if (idx >= 0 && idx + 1 < horariosDia.length) {
+                    ocupadosDia.add(horariosDia[idx + 1])
+                }
+            }
+        }
+
+        if (ocupadosDia.has(horario)) {
             return { error: 'Ese horario ya está ocupado en esta fecha.' }
+        }
+
+        if (ocupaBloqueSiguiente) {
+            const idx = horariosDia.indexOf(horario)
+            if (idx < 0 || idx + 1 >= horariosDia.length) {
+                return { error: 'No hay un bloque horario siguiente disponible para un servicio largo.' }
+            }
+            const bloqueSig = horariosDia[idx + 1]
+            if (ocupadosDia.has(bloqueSig)) {
+                return { error: `El bloque siguiente (${bloqueSig} hs) ya está ocupado.` }
+            }
         }
 
         const nowIso = new Date().toISOString()
@@ -451,6 +529,11 @@ export async function crearTurnoManualAdmin(input: {
             v: 1,
             codigo,
             createdAt: nowIso,
+            ...(adicionalesValidos.length > 0 ? { adicionales: adicionalesValidos } : {}),
+            ...(descuento > 0 ? { descuento_aplicado: descuento } : {}),
+            ...(descuentoMotivo ? { descuento_motivo: descuentoMotivo } : {}),
+            ...(ocupaBloqueSiguiente ? { ocupaBloqueSiguiente: true } : {}),
+            ...(notasTurno ? { notas_turno: notasTurno } : {}),
             ...(estado === 'confirmado'
                 ? { confirmadoEn: nowIso, confirmadoPor: 'dueno' as const }
                 : {}),
@@ -464,26 +547,62 @@ export async function crearTurnoManualAdmin(input: {
             ]
         })
 
-        const { error } = await supabaseAdmin.from('reservas').insert([
-            {
-                nombre,
-                celular: (input.celular || '').trim() || null,
-                servicio,
-                fecha,
-                horario,
-                estado,
-                mp_preference_id: meta,
-                estado_pago: 'pendiente'
-            }
-        ])
+        const { data: insertada, error } = await supabaseAdmin
+            .from('reservas')
+            .insert([
+                {
+                    nombre,
+                    celular: celular || null,
+                    fecha_nacimiento: fechaNacimiento || null,
+                    servicio,
+                    fecha,
+                    horario,
+                    estado,
+                    mp_preference_id: meta,
+                    estado_pago: estadoPago,
+                    metodo_pago: metodoPago
+                }
+            ])
+            .select('*')
+            .single()
 
         if (error) {
             console.error('Error crearTurnoManualAdmin:', error)
             return { error: 'No se pudo guardar el turno.' }
         }
 
+        let planillaGuardada: PlanillaSaludCliente | undefined
+        if (input.respuestasSalud) {
+            const planillas = await obtenerPlanillasSalud()
+            const key = resolverClaveCliente(celular, nombre)
+            const existente = planillas[key]
+            planillaGuardada = {
+                key,
+                nombre: nombre || existente?.nombre,
+                celular: celular || existente?.celular,
+                completada: true,
+                completadaEn: existente?.completadaEn || nowIso,
+                ultimaActualizacionEn: nowIso,
+                origen: 'admin',
+                declaracionVeracidad: true,
+                respuestas: input.respuestasSalud,
+                novedades: existente?.novedades || []
+            }
+            planillas[key] = planillaGuardada
+            await guardarPlanillasSalud(planillas)
+        }
+
+        await notificarCambioServidor('reservas', { id: insertada?.id, fecha })
         revalidatePath('/', 'layout')
-        return { success: true, codigo }
+        revalidatePath('/admin/dashboard')
+        revalidatePath('/admin/dashboard/clientes')
+        revalidatePath('/admin/dashboard/rendimiento')
+        return {
+            success: true,
+            codigo,
+            reserva: insertada,
+            planillaSalud: planillaGuardada
+        }
     } catch {
         return { error: 'Error al crear el turno.' }
     }

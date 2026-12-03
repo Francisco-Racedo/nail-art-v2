@@ -20,7 +20,15 @@ import WeekNavigator from './admin/WeekNavigator'
 import EventGrid from './admin/EventGrid'
 import TurnoModal from './admin/TurnoModal'
 import RecordatoriosMananaPanel from './admin/RecordatoriosMananaPanel'
-import type { PlanillaSaludCliente } from '@/lib/ficha-salud'
+import {
+    PREGUNTAS_PLANILLA_SALUD,
+    SECCIONES_PLANILLA_SALUD,
+    calcularResumenSalud,
+    resolverClaveCliente,
+    type PlanillaSaludCliente,
+    type PreguntaSaludId,
+    type RespuestasPlanillaSalud
+} from '@/lib/ficha-salud'
 import PanoramaTurnosPanel from './admin/PanoramaTurnosPanel'
 import BottomSheetModal from './ui/BottomSheetModal'
 import {
@@ -44,7 +52,10 @@ import {
     celularParaWhatsapp,
     getAhoraArgentina,
     esServicioPrincipal,
-    formatearOpcionServicio
+    formatearOpcionServicio,
+    ADICIONALES_CATALOGO,
+    calcularTotalAdicionales,
+    parsePrecioServicioBase
 } from '@/lib/utils'
 import {
     toggleTurnoNocturnoAction,
@@ -89,6 +100,11 @@ export default function AgendaCalendar({
 }) {
     const router = useRouter()
     const [reservasList, setReservasList] = useState<Reserva[]>(initialReservas)
+    const [planillasSaludState, setPlanillasSaludState] =
+        useState<Record<string, PlanillaSaludCliente>>(planillasSalud)
+    useEffect(() => {
+        setPlanillasSaludState(planillasSalud)
+    }, [planillasSalud])
     const [viewDate, setViewDate] = useState(() => {
         const now = getAhoraArgentina()
         return new Date(now.getFullYear(), now.getMonth(), 1)
@@ -250,11 +266,45 @@ export default function AgendaCalendar({
     const [slotLibreElegido, setSlotLibreElegido] = useState<string | null>(null)
     const [nuevoNombre, setNuevoNombre] = useState('')
     const [nuevoCelular, setNuevoCelular] = useState('')
+    const [nuevoFechaNac, setNuevoFechaNac] = useState('')
     const [nuevoServicio, setNuevoServicio] = useState('')
+    const [nuevoAdicionales, setNuevoAdicionales] = useState<string[]>([])
+    const [nuevoDescuento, setNuevoDescuento] = useState<number>(0)
+    const [nuevoDescuentoMotivo, setNuevoDescuentoMotivo] = useState('')
+    const [nuevoEstadoPago, setNuevoEstadoPago] = useState<'pendiente' | 'pagado_sena' | 'pagado_total'>('pendiente')
+    const [nuevoMetodoPago, setNuevoMetodoPago] = useState<'local' | 'transferencia' | 'mp'>('local')
+    const [nuevoOcupaBloque, setNuevoOcupaBloque] = useState(false)
+    const [nuevoNotas, setNuevoNotas] = useState('')
+    const [cargarSaludManual, setCargarSaludManual] = useState(false)
+    const [respuestasSaludManual, setRespuestasSaludManual] = useState<
+        Partial<Record<PreguntaSaludId, { valor?: 'si' | 'no'; detalle?: string }>>
+    >({})
     const [serviciosLista, setServiciosLista] = useState<
         { id: number; nombre: string; precio: number; categoria: string }[]
     >([])
     const [guardandoManual, setGuardandoManual] = useState(false)
+
+    const claveSaludManual = useMemo(() => {
+        if (!nuevoCelular.trim() && !nuevoNombre.trim()) return ''
+        return resolverClaveCliente(nuevoCelular, nuevoNombre)
+    }, [nuevoCelular, nuevoNombre])
+
+    const resumenSaludManualExistente = useMemo(() => {
+        if (!claveSaludManual) return undefined
+        const norm = normalizarCelular(nuevoCelular)
+        const p =
+            planillasSaludState[claveSaludManual] ||
+            (norm ? planillasSaludState[norm] : undefined)
+        return calcularResumenSalud(p)
+    }, [claveSaludManual, nuevoCelular, planillasSaludState])
+
+    const totalEstimadoManual = useMemo(() => {
+        const base = parsePrecioServicioBase(nuevoServicio)
+        const adic = calcularTotalAdicionales(nuevoAdicionales)
+        const bruto = base + adic
+        if (bruto <= 0) return 0
+        return Math.max(0, Math.round(bruto * (1 - nuevoDescuento / 100)))
+    }, [nuevoServicio, nuevoAdicionales, nuevoDescuento])
 
     // Panel de Configuración de Horarios del Día (Horario Especial / Reducido / Cerrado)
     const [showConfigHorarios, setShowConfigHorarios] = useState(false)
@@ -541,12 +591,48 @@ export default function AgendaCalendar({
         })
     }
 
+    const resetFormularioManual = () => {
+        setNuevoNombre('')
+        setNuevoCelular('')
+        setNuevoFechaNac('')
+        setNuevoServicio('')
+        setNuevoAdicionales([])
+        setNuevoDescuento(0)
+        setNuevoDescuentoMotivo('')
+        setNuevoEstadoPago('pendiente')
+        setNuevoMetodoPago('local')
+        setNuevoOcupaBloque(false)
+        setNuevoNotas('')
+        setCargarSaludManual(false)
+        setRespuestasSaludManual({})
+    }
+
     const handleCrearTurnoManual = async (e: React.FormEvent) => {
         e.preventDefault()
         if (!slotLibreElegido || !nuevoNombre || !nuevoServicio) {
-            toast.error('Completá el nombre del cliente y el servicio.')
+            toast.error('Completá el nombre de la clienta y el servicio.')
             return
         }
+
+        let respuestasSaludValidas: RespuestasPlanillaSalud | undefined
+        if (cargarSaludManual && !resumenSaludManualExistente) {
+            const payloadSalud: Record<string, { valor: 'si' | 'no'; detalle?: string }> = {}
+            for (const def of PREGUNTAS_PLANILLA_SALUD) {
+                const item = respuestasSaludManual[def.id]
+                if (!item?.valor) {
+                    toast.error(`Respondé la pregunta ${def.numero} de la Planilla Pre-Turno.`)
+                    return
+                }
+                const det = (item.detalle || '').trim()
+                if (def.requiereDetalleSiSi && item.valor === 'si' && det.length < 2) {
+                    toast.error(`Especificá el detalle en la pregunta ${def.numero} de la Planilla Pre-Turno.`)
+                    return
+                }
+                payloadSalud[def.id] = { valor: item.valor, ...(det ? { detalle: det } : {}) }
+            }
+            respuestasSaludValidas = payloadSalud as RespuestasPlanillaSalud
+        }
+
         setGuardandoManual(true)
         const toastId = toast.loading('Asignando turno...')
         try {
@@ -554,19 +640,38 @@ export default function AgendaCalendar({
             const res = await crearTurnoManualAdmin({
                 nombre: nuevoNombre,
                 celular: nuevoCelular,
+                fecha_nacimiento: nuevoFechaNac || undefined,
                 servicio: nuevoServicio,
+                adicionales: nuevoAdicionales,
+                descuento_aplicado: nuevoDescuento,
+                descuento_motivo: nuevoDescuentoMotivo || undefined,
+                estado_pago: nuevoEstadoPago,
+                metodo_pago: nuevoMetodoPago,
+                ocupaBloqueSiguiente: nuevoOcupaBloque,
+                notas_turno: nuevoNotas || undefined,
                 fecha: selectedDayStr,
                 horario: slotLibreElegido,
-                estado: 'confirmado'
+                estado: 'confirmado',
+                respuestasSalud: respuestasSaludValidas
             })
             if (res.error) {
                 toast.error(res.error, { id: toastId })
             } else {
-                toast.success('Turno asignado y confirmado', { id: toastId })
+                toast.success('Turno asignado y confirmado ✓', { id: toastId })
+                if (res.reserva) {
+                    setReservasList(prev => {
+                        const sinDuplicado = prev.filter(r => r.id !== res.reserva.id)
+                        return [...sinDuplicado, res.reserva]
+                    })
+                }
+                if (res.planillaSalud) {
+                    setPlanillasSaludState(prev => ({
+                        ...prev,
+                        [res.planillaSalud!.key]: res.planillaSalud!
+                    }))
+                }
                 setSlotLibreElegido(null)
-                setNuevoNombre('')
-                setNuevoCelular('')
-                setNuevoServicio('')
+                resetFormularioManual()
                 router.refresh()
                 notificarCambioEnTiempoReal('reservas')
             }
@@ -836,7 +941,7 @@ export default function AgendaCalendar({
                         reservas={reservasList}
                         config={config}
                         historialPorCliente={historialPorCliente}
-                        planillasSalud={planillasSalud}
+                        planillasSalud={planillasSaludState}
                         onOpenTurno={r => handleEventClick(r)}
                         onIrAGrillaFecha={fechaStr => {
                             const [y, m, d] = (fechaStr || '').split('-').map(Number)
@@ -876,7 +981,7 @@ export default function AgendaCalendar({
                         config={config}
                         serviciosCatalogo={serviciosLista}
                         historialCliente={clienteHistModal}
-                        planillasSalud={planillasSalud}
+                        planillasSalud={planillasSaludState}
                         onUpdated={partial => {
                             if (partial?.id) {
                                 setReservasList(prev =>
@@ -1650,8 +1755,11 @@ export default function AgendaCalendar({
             {/* Modal Slide-Up 3: Asignar turno cuando se hace clic en un horario libre */}
             <BottomSheetModal
                 isOpen={!!slotLibreElegido}
-                onClose={() => setSlotLibreElegido(null)}
-                maxWidthClass="max-w-md"
+                onClose={() => {
+                    setSlotLibreElegido(null)
+                    resetFormularioManual()
+                }}
+                maxWidthClass="max-w-lg"
                 headerClassName="bg-gradient-to-r from-emerald-50/80 via-teal-50/40 to-white"
                 icon={
                     <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-700 border border-emerald-200 flex items-center justify-center shadow-2xs">
@@ -1665,7 +1773,10 @@ export default function AgendaCalendar({
                     <div className="flex items-center gap-2.5 w-full">
                         <button
                             type="button"
-                            onClick={() => setSlotLibreElegido(null)}
+                            onClick={() => {
+                                setSlotLibreElegido(null)
+                                resetFormularioManual()
+                            }}
                             className="px-4 py-3 rounded-xl border border-stone-300 bg-white hover:bg-stone-100 text-stone-700 text-xs sm:text-sm font-bold transition cursor-pointer"
                         >
                             Cancelar
@@ -1684,58 +1795,395 @@ export default function AgendaCalendar({
                 <form
                     id="form-turno-manual-agenda"
                     onSubmit={handleCrearTurnoManual}
-                    className="space-y-3.5"
+                    className="space-y-4"
                 >
-                    <div>
-                        <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
-                            Nombre y Apellido de la Clienta *
-                        </label>
-                        <input
-                            type="text"
-                            required
-                            value={nuevoNombre}
-                            onChange={e => setNuevoNombre(e.target.value)}
-                            placeholder="Ej: Sofía González"
-                            className="w-full bg-white border border-stone-200 rounded-xl px-3.5 py-3 text-sm font-semibold text-stone-800"
-                        />
+                    {/* 1. Datos de la clienta */}
+                    <div className="space-y-3">
+                        <div>
+                            <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
+                                Nombre y Apellido de la Clienta *
+                            </label>
+                            <input
+                                type="text"
+                                required
+                                value={nuevoNombre}
+                                onChange={e => setNuevoNombre(e.target.value)}
+                                placeholder="Ej: Sofía González"
+                                className="w-full bg-white border border-stone-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-stone-800"
+                            />
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
+                                    WhatsApp (sin 0 ni 15)
+                                </label>
+                                <input
+                                    type="tel"
+                                    value={nuevoCelular}
+                                    onChange={e =>
+                                        setNuevoCelular(e.target.value.replace(/\D/g, ''))
+                                    }
+                                    placeholder="Ej: 3814556677"
+                                    className="w-full bg-white border border-stone-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-stone-800"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
+                                    Fecha de Cumpleaños / Nac.
+                                </label>
+                                <input
+                                    type="date"
+                                    value={nuevoFechaNac}
+                                    onChange={e => setNuevoFechaNac(e.target.value)}
+                                    className="w-full bg-white border border-stone-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-stone-800"
+                                />
+                            </div>
+                        </div>
                     </div>
-                    <div>
-                        <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
-                            WhatsApp (sin 0 ni 15)
-                        </label>
-                        <input
-                            type="tel"
-                            value={nuevoCelular}
-                            onChange={e => setNuevoCelular(e.target.value.replace(/\D/g, ''))}
-                            placeholder="Ej: 3814556677"
-                            className="w-full bg-white border border-stone-200 rounded-xl px-3.5 py-3 text-sm font-semibold text-stone-800"
-                        />
-                    </div>
-                    <div>
-                        <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
-                            Servicio a Realizar *
-                        </label>
-                        <select
-                            required
-                            value={nuevoServicio}
-                            onChange={e => setNuevoServicio(e.target.value)}
-                            className="w-full bg-white border border-stone-200 rounded-xl px-3.5 py-3 text-sm font-semibold text-stone-800"
-                        >
-                            <option value="">Seleccionar servicio *</option>
-                            {serviciosLista
-                                .filter(s => esServicioPrincipal(s))
-                                .map(s => {
-                                    const val = formatearOpcionServicio(
-                                        s.nombre,
-                                        s.precio
-                                    )
+
+                    {/* 2. Servicio principal, adicionales, descuento y duración */}
+                    <div className="space-y-3 pt-2 border-t border-stone-100">
+                        <div>
+                            <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
+                                Servicio a Realizar *
+                            </label>
+                            <select
+                                required
+                                value={nuevoServicio}
+                                onChange={e => setNuevoServicio(e.target.value)}
+                                className="w-full bg-white border border-stone-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-stone-800"
+                            >
+                                <option value="">Seleccionar servicio *</option>
+                                {serviciosLista
+                                    .filter(s => esServicioPrincipal(s))
+                                    .map(s => {
+                                        const val = formatearOpcionServicio(
+                                            s.nombre,
+                                            s.precio
+                                        )
+                                        return (
+                                            <option key={s.id} value={val}>
+                                                {val}
+                                            </option>
+                                        )
+                                    })}
+                            </select>
+                        </div>
+
+                        <div>
+                            <label className="block text-xs font-bold text-stone-600 uppercase mb-1.5">
+                                Adicionales / Nail Art / Retirado (Opcional)
+                            </label>
+                            <div className="flex flex-wrap gap-1.5">
+                                {ADICIONALES_CATALOGO.map(adic => {
+                                    const activo = nuevoAdicionales.includes(adic.id)
                                     return (
-                                        <option key={s.id} value={val}>
-                                            {val}
-                                        </option>
+                                        <button
+                                            key={adic.id}
+                                            type="button"
+                                            onClick={() =>
+                                                setNuevoAdicionales(prev =>
+                                                    activo
+                                                        ? prev.filter(id => id !== adic.id)
+                                                        : [...prev, adic.id]
+                                                )
+                                            }
+                                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
+                                                activo
+                                                    ? 'bg-rose-600 text-white border-rose-600 shadow-2xs'
+                                                    : 'bg-stone-50 text-stone-700 border-stone-200 hover:border-rose-300'
+                                            }`}
+                                        >
+                                            {activo ? '✓ ' : '+ '}
+                                            {adic.label} (+${adic.precio.toLocaleString('es-AR')})
+                                        </button>
                                     )
                                 })}
-                        </select>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
+                                    Descuento / Promo (%)
+                                </label>
+                                <div className="flex flex-wrap gap-1">
+                                    {[0, 10, 15, 20, 25, 100].map(pct => (
+                                        <button
+                                            key={pct}
+                                            type="button"
+                                            onClick={() => {
+                                                setNuevoDescuento(pct)
+                                                if (pct === 100) {
+                                                    setNuevoDescuentoMotivo('Voucher / Gift Card 🎁')
+                                                    setNuevoEstadoPago('pagado_total')
+                                                } else if (pct === 10) {
+                                                    setNuevoDescuentoMotivo('Descuento Fidelidad / Cumple')
+                                                } else if (pct === 0) {
+                                                    setNuevoDescuentoMotivo('')
+                                                }
+                                            }}
+                                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                                                nuevoDescuento === pct
+                                                    ? 'bg-rose-600 text-white border-rose-600'
+                                                    : 'bg-white text-stone-700 border-stone-200 hover:border-rose-300'
+                                            }`}
+                                        >
+                                            {pct === 0
+                                                ? '0%'
+                                                : pct === 100
+                                                  ? '100% Voucher'
+                                                  : `-${pct}%`}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                            <div className="flex items-end">
+                                <label className="flex items-center gap-2.5 w-full rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2.5 cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={nuevoOcupaBloque}
+                                        onChange={e => setNuevoOcupaBloque(e.target.checked)}
+                                        className="w-4 h-4 accent-amber-600 shrink-0"
+                                    />
+                                    <span className="text-[11px] font-bold text-amber-950 leading-tight">
+                                        Servicio largo (ocupar también el bloque siguiente)
+                                    </span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* 3. Cobro y Notas */}
+                    <div className="space-y-3 pt-2 border-t border-stone-100">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
+                                    Medio de Pago
+                                </label>
+                                <select
+                                    value={nuevoMetodoPago}
+                                    onChange={e =>
+                                        setNuevoMetodoPago(
+                                            e.target.value as 'local' | 'transferencia' | 'mp'
+                                        )
+                                    }
+                                    className="w-full bg-white border border-stone-200 rounded-xl px-3 py-2.5 text-xs font-bold text-stone-800"
+                                >
+                                    <option value="local">💵 Efectivo / En el Salón</option>
+                                    <option value="transferencia">🏦 Transferencia</option>
+                                    <option value="mp">💳 Mercado Pago</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
+                                    Estado del Cobro
+                                </label>
+                                <select
+                                    value={nuevoEstadoPago}
+                                    onChange={e =>
+                                        setNuevoEstadoPago(
+                                            e.target.value as
+                                                | 'pendiente'
+                                                | 'pagado_sena'
+                                                | 'pagado_total'
+                                        )
+                                    }
+                                    className="w-full bg-white border border-stone-200 rounded-xl px-3 py-2.5 text-xs font-bold text-stone-800"
+                                >
+                                    <option value="pendiente">⏳ Pendiente de cobro</option>
+                                    <option value="pagado_sena">✨ Seña abonada</option>
+                                    <option value="pagado_total">✅ Pagado Total</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        {nuevoServicio && (
+                            <div className="rounded-xl bg-stone-900 text-white px-4 py-2.5 flex items-center justify-between text-xs">
+                                <span className="font-semibold text-stone-300">
+                                    Total estimado del turno:
+                                </span>
+                                <span className="text-base font-black text-emerald-400">
+                                    ${totalEstimadoManual.toLocaleString('es-AR')}
+                                </span>
+                            </div>
+                        )}
+
+                        <div>
+                            <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
+                                Notas del Turno (Opcional)
+                            </label>
+                            <textarea
+                                rows={2}
+                                value={nuevoNotas}
+                                onChange={e => setNuevoNotas(e.target.value)}
+                                placeholder="Ej: Pidió diseño floral, viene con retirado de otro salón..."
+                                className="w-full bg-white border border-stone-200 rounded-xl px-3.5 py-2 text-xs font-medium text-stone-800"
+                            />
+                        </div>
+                    </div>
+
+                    {/* 4. Planilla Pre-Turno de Salud (Verificación automática + carga opcional) */}
+                    <div className="pt-2 border-t border-stone-100">
+                        {resumenSaludManualExistente ? (
+                            <div
+                                className={`rounded-2xl border p-3 text-xs space-y-1 ${
+                                    resumenSaludManualExistente.alertas.length > 0
+                                        ? 'bg-rose-50 border-rose-200 text-rose-900'
+                                        : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                                }`}
+                            >
+                                <p className="font-extrabold">
+                                    {resumenSaludManualExistente.alertas.length > 0
+                                        ? `✓ Planilla Pre-Turno ya registrada (${resumenSaludManualExistente.alertas.length} alerta/s)`
+                                        : '✓ Planilla Pre-Turno ya registrada (sin alertas)'}
+                                </p>
+                                {resumenSaludManualExistente.alertas.length > 0 && (
+                                    <div className="flex flex-wrap gap-1 pt-0.5">
+                                        {resumenSaludManualExistente.alertas.map(a => (
+                                            <span
+                                                key={a.id}
+                                                className="bg-white border border-rose-200 px-2 py-0.5 rounded-md text-[10px] font-bold"
+                                            >
+                                                {a.etiqueta}
+                                                {a.detalle ? `: ${a.detalle}` : ''}
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        ) : (
+                            <div className="rounded-2xl border border-rose-200/80 bg-rose-50/40 p-3 space-y-3">
+                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                    <div>
+                                        <p className="text-xs font-extrabold text-stone-900">
+                                            🩺 Planilla Pre-Turno de Salud (Opcional)
+                                        </p>
+                                        <p className="text-[11px] text-stone-500">
+                                            Si ya tenés los datos de salud de la clienta, podés
+                                            cargarlos ahora.
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setCargarSaludManual(v => !v)}
+                                        className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold border transition cursor-pointer ${
+                                            cargarSaludManual
+                                                ? 'bg-rose-600 text-white border-rose-600'
+                                                : 'bg-white text-rose-700 border-rose-300 hover:bg-rose-50'
+                                        }`}
+                                    >
+                                        {cargarSaludManual
+                                            ? 'Ocultar planilla'
+                                            : 'Cargar las 13 preguntas'}
+                                    </button>
+                                </div>
+
+                                {cargarSaludManual && (
+                                    <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
+                                        {[
+                                            {
+                                                titulo: SECCIONES_PLANILLA_SALUD[1],
+                                                items: PREGUNTAS_PLANILLA_SALUD.filter(
+                                                    p => p.seccion === 1
+                                                )
+                                            },
+                                            {
+                                                titulo: SECCIONES_PLANILLA_SALUD[2],
+                                                items: PREGUNTAS_PLANILLA_SALUD.filter(
+                                                    p => p.seccion === 2
+                                                )
+                                            }
+                                        ].map(bloque => (
+                                            <div key={bloque.titulo} className="space-y-2">
+                                                <h5 className="text-[11px] font-black uppercase tracking-wider text-stone-700 border-b border-rose-200 pb-1">
+                                                    {bloque.titulo}
+                                                </h5>
+                                                {bloque.items.map(def => {
+                                                    const cur = respuestasSaludManual[def.id]
+                                                    return (
+                                                        <div
+                                                            key={def.id}
+                                                            className="rounded-xl bg-white border border-stone-200 p-2.5 space-y-1.5"
+                                                        >
+                                                            <p className="text-[11px] font-semibold text-stone-800">
+                                                                {def.numero}. {def.pregunta}
+                                                            </p>
+                                                            <div className="flex gap-1.5">
+                                                                {(['si', 'no'] as const).map(
+                                                                    op => (
+                                                                        <button
+                                                                            key={op}
+                                                                            type="button"
+                                                                            onClick={() =>
+                                                                                setRespuestasSaludManual(
+                                                                                    prev => ({
+                                                                                        ...prev,
+                                                                                        [def.id]: {
+                                                                                            valor: op,
+                                                                                            detalle:
+                                                                                                op ===
+                                                                                                'no'
+                                                                                                    ? ''
+                                                                                                    : prev[
+                                                                                                          def
+                                                                                                              .id
+                                                                                                      ]
+                                                                                                          ?.detalle ||
+                                                                                                      ''
+                                                                                        }
+                                                                                    })
+                                                                                )
+                                                                            }
+                                                                            className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase border cursor-pointer ${
+                                                                                cur?.valor === op
+                                                                                    ? op === 'si'
+                                                                                        ? 'bg-rose-600 text-white border-rose-600'
+                                                                                        : 'bg-stone-800 text-white border-stone-800'
+                                                                                    : 'bg-stone-50 text-stone-700 border-stone-200'
+                                                                            }`}
+                                                                        >
+                                                                            {op === 'si'
+                                                                                ? 'Sí'
+                                                                                : 'No'}
+                                                                        </button>
+                                                                    )
+                                                                )}
+                                                            </div>
+                                                            {def.requiereDetalleSiSi &&
+                                                                cur?.valor === 'si' && (
+                                                                    <input
+                                                                        type="text"
+                                                                        required
+                                                                        value={cur.detalle || ''}
+                                                                        onChange={e =>
+                                                                            setRespuestasSaludManual(
+                                                                                prev => ({
+                                                                                    ...prev,
+                                                                                    [def.id]: {
+                                                                                        ...prev[
+                                                                                            def.id
+                                                                                        ],
+                                                                                        detalle:
+                                                                                            e.target
+                                                                                                .value
+                                                                                    }
+                                                                                })
+                                                                            )
+                                                                        }
+                                                                        placeholder={`${def.placeholderDetalle || 'Especificar'} *`}
+                                                                        className="w-full rounded-lg border border-rose-300 bg-rose-50/30 px-2.5 py-1.5 text-[11px] text-stone-900"
+                                                                    />
+                                                                )}
+                                                        </div>
+                                                    )
+                                                })}
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
                     </div>
                 </form>
             </BottomSheetModal>

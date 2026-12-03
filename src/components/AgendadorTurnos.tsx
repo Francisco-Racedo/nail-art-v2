@@ -28,7 +28,7 @@ import {
 } from '../lib/utils'
 import { CMSContenido, DEFAULT_CMS_CONTENIDO, mergeCMSContenido } from '../lib/cms-types'
 import type { DisponibilidadDia } from '../lib/reservas-server'
-import { emitirCambioRealtime } from '@/lib/realtime'
+import { emitirCambioRealtime, suscribirCambiosRealtime } from '@/lib/realtime'
 
 const FormVisitanteSchema = z.object({
     nombre: z
@@ -200,6 +200,21 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
 
     const disponibilidadPorDia = rangoData?.dias || {}
     const infoDiaSeleccionado = fecha ? disponibilidadPorDia[fecha] : undefined
+
+    // Escuchar cambios en tiempo real desde el panel administrador (turnos manuales, bloqueos, cancelaciones)
+    useEffect(() => {
+        const unsub = suscribirCambiosRealtime(evento => {
+            if (evento.tipo === 'reservas' || evento.tipo === 'all') {
+                queryClient.invalidateQueries({ queryKey: ['disponibilidad-rango'] })
+                queryClient.invalidateQueries({ queryKey: ['horarios-dia'] })
+            }
+            if (evento.tipo === 'config' || evento.tipo === 'all') {
+                queryClient.invalidateQueries({ queryKey: ['config'] })
+                queryClient.invalidateQueries({ queryKey: ['disponibilidad-rango'] })
+            }
+        })
+        return () => unsub()
+    }, [queryClient])
 
     // Consulta puntual del día elegido para garantizar frescura inmediata
     const { data: diaPuntual } = useQuery({

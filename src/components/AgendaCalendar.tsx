@@ -299,12 +299,18 @@ export default function AgendaCalendar({
         return calcularResumenSalud(p)
     }, [claveSaludManual, nuevoCelular, planillasSaludState])
 
-    const totalEstimadoManual = useMemo(() => {
+    const { totalEstimadoManual, montoDescuentoManual } = useMemo(() => {
         const base = parsePrecioServicioBase(nuevoServicio)
         const adic = calcularTotalAdicionales(nuevoAdicionales)
         const bruto = base + adic
-        if (bruto <= 0) return 0
-        return Math.max(0, Math.round(bruto * (1 - nuevoDescuento / 100)))
+        if (bruto <= 0) {
+            return { totalEstimadoManual: 0, montoDescuentoManual: 0 }
+        }
+        const desc = Math.round(bruto * (nuevoDescuento / 100))
+        return {
+            totalEstimadoManual: Math.max(0, bruto - desc),
+            montoDescuentoManual: desc
+        }
     }, [nuevoServicio, nuevoAdicionales, nuevoDescuento])
 
     const sena50Manual = Math.round(totalEstimadoManual * 0.5)
@@ -2053,6 +2059,14 @@ export default function AgendaCalendar({
 
                         {nuevoServicio && (
                             <div className="rounded-xl bg-stone-900 text-white px-4 py-3 space-y-1.5 text-xs">
+                                {montoDescuentoManual > 0 && (
+                                    <div className="flex items-center justify-between text-[11px] text-rose-300">
+                                        <span>Descuento ({nuevoDescuento}%):</span>
+                                        <span className="font-bold">
+                                            -${montoDescuentoManual.toLocaleString('es-AR')}
+                                        </span>
+                                    </div>
+                                )}
                                 <div className="flex items-center justify-between">
                                     <span className="font-semibold text-stone-300">
                                         Total del turno:
@@ -2064,9 +2078,9 @@ export default function AgendaCalendar({
                                 <div className="flex items-center justify-between text-[11px] border-t border-stone-800 pt-1.5">
                                     <span className="text-stone-400">
                                         {nuevoEstadoPago === 'pagado_sena'
-                                            ? '✨ Seña abonada (50%):'
+                                            ? `✨ Seña abonada (${nuevoMetodoPago || '50%'}):`
                                             : nuevoEstadoPago === 'pagado_total'
-                                              ? '✅ Abonado total:'
+                                              ? `✅ Abonado total (${nuevoMetodoPago || 'Salón'}):`
                                               : 'Seña sugerida (50%):'}
                                     </span>
                                     <span
@@ -2076,7 +2090,7 @@ export default function AgendaCalendar({
                                                 : 'text-emerald-400'
                                         }`}
                                     >
-                                        $
+                                        {nuevoEstadoPago === 'pendiente' ? '' : '-'}$
                                         {(nuevoEstadoPago === 'pagado_total'
                                             ? totalEstimadoManual
                                             : sena50Manual

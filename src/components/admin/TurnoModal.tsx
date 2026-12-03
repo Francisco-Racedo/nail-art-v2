@@ -1025,12 +1025,36 @@ export default function TurnoModal({
                                 })()}
                     </div>
 
-                    <div className="bg-white/95 border border-rose-200 rounded-2xl px-5 py-3.5 flex flex-col items-start lg:items-end justify-center shrink-0 shadow-sm">
+                    <div
+                        className={`bg-white/95 rounded-2xl px-5 py-3.5 flex flex-col items-start lg:items-end justify-center shrink-0 shadow-sm border ${
+                            estadoPago === 'pagado_total'
+                                ? 'border-emerald-200'
+                                : estadoPago === 'pagado_sena'
+                                  ? 'border-indigo-200'
+                                  : 'border-rose-200'
+                        }`}
+                    >
                         <span className="text-[10px] font-black uppercase tracking-widest text-stone-400">
-                            Total Final del Turno
+                            {estadoPago === 'pagado_total'
+                                ? 'Saldo Pendiente'
+                                : estadoPago === 'pagado_sena'
+                                  ? 'Resta Cobrar en el Salón'
+                                  : 'Total a Cobrar'}
                         </span>
-                        <span className="text-3xl font-black text-rose-600 leading-tight">
-                            ${calculoPrecio.totalFinal.toLocaleString('es-AR')}
+                        <span
+                            className={`text-3xl font-black leading-tight ${
+                                estadoPago === 'pagado_total'
+                                    ? 'text-emerald-600'
+                                    : estadoPago === 'pagado_sena'
+                                      ? 'text-indigo-600'
+                                      : 'text-rose-600'
+                            }`}
+                        >
+                            $
+                            {(estadoPago === 'pendiente'
+                                ? calculoPrecio.totalFinal
+                                : calculoPrecio.saldoRestante
+                            ).toLocaleString('es-AR')}
                         </span>
                         <span className="text-[11px] font-semibold text-stone-500">
                             {servicioElegido.split('(')[0].trim()}
@@ -1038,21 +1062,26 @@ export default function TurnoModal({
                                 ` + ${adicionalesSel.length} adic.`}
                             {descuento > 0 && ` (-${descuento}%)`}
                         </span>
-                        <span className="text-[11px] font-bold mt-1 text-stone-600">
+                        <div className="mt-1.5 flex flex-wrap items-center lg:justify-end gap-1.5 text-[11px] font-bold">
                             {estadoPago === 'pagado_total' ? (
-                                <span className="text-emerald-700">
-                                    ✅ Abonado total • Resta: $0
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                    ✅ Total ${calculoPrecio.totalFinal.toLocaleString('es-AR')} abonado ({metodoPago || 'Salón'})
                                 </span>
                             ) : estadoPago === 'pagado_sena' ? (
-                                <span className="text-indigo-700">
-                                    Seña: ${calculoPrecio.montoAbonado.toLocaleString('es-AR')} • Resta: ${calculoPrecio.saldoRestante.toLocaleString('es-AR')}
-                                </span>
+                                <>
+                                    <span className="text-stone-500">
+                                        Total: ${calculoPrecio.totalFinal.toLocaleString('es-AR')}
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                        Seña ({metodoPago || '50%'}): -${calculoPrecio.montoAbonado.toLocaleString('es-AR')}
+                                    </span>
+                                </>
                             ) : (
                                 <span className="text-amber-700">
-                                    Seña (50%): ${calculoPrecio.sena50.toLocaleString('es-AR')} • Resta: ${calculoPrecio.saldoRestante.toLocaleString('es-AR')}
+                                    Seña sugerida (50%): ${calculoPrecio.sena50.toLocaleString('es-AR')}
                                 </span>
                             )}
-                        </span>
+                        </div>
                     </div>
                 </div>
 
@@ -1508,18 +1537,19 @@ export default function TurnoModal({
                                     {calculoPrecio.extraAdicionales > 0 &&
                                         ` + Adic.: $${calculoPrecio.extraAdicionales.toLocaleString('es-AR')}`}
                                     {calculoPrecio.montoDescuento > 0 &&
-                                        ` - Desc.: $${calculoPrecio.montoDescuento.toLocaleString('es-AR')}`}
+                                        ` − Desc. (${descuento}%): $${calculoPrecio.montoDescuento.toLocaleString('es-AR')}`}
                                 </p>
                                 <p className="text-lg font-black text-white">
                                     {estadoPago === 'pendiente'
                                         ? `Total a cobrar: $${calculoPrecio.totalFinal.toLocaleString('es-AR')}`
-                                        : `Resta cobrar: $${calculoPrecio.saldoRestante.toLocaleString('es-AR')}`}
+                                        : `Saldo a cobrar: $${calculoPrecio.saldoRestante.toLocaleString('es-AR')}`}
                                 </p>
                                 <p className="text-[11px] font-semibold text-stone-300 mt-0.5">
-                                    Total turno: ${calculoPrecio.totalFinal.toLocaleString('es-AR')}
+                                    Total servicio: ${calculoPrecio.totalFinal.toLocaleString('es-AR')}
                                     {estadoPago === 'pagado_sena' &&
-                                        ` • Seña abonada: $${calculoPrecio.montoAbonado.toLocaleString('es-AR')}`}
-                                    {estadoPago === 'pagado_total' && ' • ✅ Pagado 100%'}
+                                        ` − Seña (${metodoPago || '50%'}): $${calculoPrecio.montoAbonado.toLocaleString('es-AR')}`}
+                                    {estadoPago === 'pagado_total' &&
+                                        ` • ✅ Pagado 100% (${metodoPago || 'Salón'})`}
                                     {estadoPago === 'pendiente' &&
                                         ` • Seña (50%): $${calculoPrecio.sena50.toLocaleString('es-AR')}`}
                                 </p>

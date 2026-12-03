@@ -211,7 +211,9 @@ export default function EventGrid({
                                                     </span>
                                                     {precioFinal > 0 && (
                                                         <span className="bg-amber-50 text-amber-900 border border-amber-200 text-[11px] px-2 py-0.5 rounded-full font-black shrink-0">
-                                                            ${precioFinal.toLocaleString('es-AR')}
+                                                            {reserva.estado_pago === 'pagado_sena'
+                                                                ? `Total $${precioFinal.toLocaleString('es-AR')}`
+                                                                : `$${precioFinal.toLocaleString('es-AR')}`}
                                                         </span>
                                                     )}
                                                     {reserva.estado_pago === 'pagado_total' ? (
@@ -220,7 +222,7 @@ export default function EventGrid({
                                                         </span>
                                                     ) : reserva.estado_pago === 'pagado_sena' ? (
                                                         <span className="bg-violet-100 text-violet-800 border border-violet-300 text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0">
-                                                            ✨ Seña ${desglose.montoAbonado.toLocaleString('es-AR')} • Resta ${desglose.saldoRestante.toLocaleString('es-AR')}
+                                                            ✨ Seña -${desglose.montoAbonado.toLocaleString('es-AR')} • Resta ${desglose.saldoRestante.toLocaleString('es-AR')}
                                                         </span>
                                                     ) : (
                                                         <span className="bg-stone-100 text-stone-600 border border-stone-200 text-[10px] px-2 py-0.5 rounded-full font-semibold shrink-0">

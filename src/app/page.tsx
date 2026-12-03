@@ -18,15 +18,12 @@ export default async function HomePage() {
     const cfg = await getConfigCompleta()
     const nombreNegocio = cfg.nombre_negocio || 'Pintaditas Nails'
     const cms = cfg.cms
-    const { diasTexto, horarioTexto } = resumirDiasYHorarios(
+    const { bloques } = resumirDiasYHorarios(
         cfg.horario_semanal,
         cfg.hora_inicio,
         cfg.hora_fin
     )
-    const bloquesHorariosFooter = parsearBloquesHorarioFooter(
-        cms.footer,
-        `${diasTexto} • ${horarioTexto}`
-    )
+    const bloquesHorariosFooter = parsearBloquesHorarioFooter(cms.footer, bloques)
 
     return (
         <main className="font-sans bg-gradient-to-br from-[#F9ECE6] via-[#FDF8F5] to-[#F5E4DC] p-2 sm:p-4 md:p-6 lg:p-10 min-h-screen">

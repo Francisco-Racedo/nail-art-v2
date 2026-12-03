@@ -38,6 +38,7 @@ interface TabCMSVisualProps {
     persistirCMS: (nuevoCms: CMSContenido, mensaje?: string) => Promise<void>
     nombreNegocio: string
     resumenHorariosAuto?: string
+    bloquesHorariosAuto?: string[]
 }
 
 const OPCIONES_ICONOS: { value: IconoAnimadoCMS; label: string; desc: string }[] = [
@@ -61,7 +62,8 @@ export default function TabCMSVisual({
     guardandoCMS,
     persistirCMS,
     nombreNegocio,
-    resumenHorariosAuto = 'Según horarios configurados'
+    resumenHorariosAuto = 'Según horarios configurados',
+    bloquesHorariosAuto
 }: TabCMSVisualProps) {
     const [subSeccion, setSubSeccion] = useState<
         'portada' | 'servicios' | 'agenda' | 'lookbook' | 'nav_footer'
@@ -1925,7 +1927,9 @@ export default function TabCMSVisual({
                                             )}
                                         {parsearBloquesHorarioFooter(
                                             cms.footer,
-                                            resumenHorariosAuto
+                                            bloquesHorariosAuto && bloquesHorariosAuto.length > 0
+                                                ? bloquesHorariosAuto
+                                                : resumenHorariosAuto
                                         ).map((bloque, idx) => (
                                             <span
                                                 key={idx}

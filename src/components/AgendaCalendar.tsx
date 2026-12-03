@@ -1192,21 +1192,41 @@ export default function AgendaCalendar({
                             </button>
                             <button
                                 type="button"
-                                onClick={() => setHorariosConfigSel([...HORARIOS_DOMINGO_DICIEMBRE])}
+                                onClick={() => {
+                                    const semanal = mergeHorarioSemanal(config?.horario_semanal)
+                                    const dom = semanal['0']?.horarios || []
+                                    setHorariosConfigSel(
+                                        dom.length > 0 ? [...dom] : [...HORARIOS_DOMINGO_DICIEMBRE]
+                                    )
+                                }}
                                 className="text-xs font-bold px-3 py-1.5 rounded-xl border border-stone-200 bg-white hover:bg-rose-50 hover:border-rose-300 text-stone-700 transition shadow-2xs cursor-pointer"
                             >
-                                ☀️ Horario Domingo (11:00 a 16:00)
+                                ☀️ Horario Domingo
                             </button>
                             <button
                                 type="button"
-                                onClick={() => setHorariosConfigSel(['08:30', '10:00'])}
+                                onClick={() => {
+                                    const semanal = mergeHorarioSemanal(config?.horario_semanal)
+                                    const hsDia = semanal[String(selectedDate.getDay())]?.horarios || []
+                                    const base = hsDia.length > 0 ? hsDia : HORARIOS_ESTANDAR_HABITUALES
+                                    const manana = base.filter(h => h < '13:00')
+                                    setHorariosConfigSel(
+                                        manana.length > 0 ? manana : base.slice(0, 2)
+                                    )
+                                }}
                                 className="text-xs font-bold px-3 py-1.5 rounded-xl border border-stone-200 bg-white hover:bg-rose-50 hover:border-rose-300 text-stone-700 transition shadow-2xs cursor-pointer"
                             >
                                 🌅 Solo Mañana
                             </button>
                             <button
                                 type="button"
-                                onClick={() => setHorariosConfigSel(['13:30', '15:00', '16:30', '18:00'])}
+                                onClick={() => {
+                                    const semanal = mergeHorarioSemanal(config?.horario_semanal)
+                                    const hsDia = semanal[String(selectedDate.getDay())]?.horarios || []
+                                    const base = hsDia.length > 0 ? hsDia : HORARIOS_ESTANDAR_HABITUALES
+                                    const tarde = base.filter(h => h >= '13:00')
+                                    setHorariosConfigSel(tarde.length > 0 ? tarde : base)
+                                }}
                                 className="text-xs font-bold px-3 py-1.5 rounded-xl border border-stone-200 bg-white hover:bg-rose-50 hover:border-rose-300 text-stone-700 transition shadow-2xs cursor-pointer"
                             >
                                 🌆 Solo Tarde

@@ -469,7 +469,7 @@ export default function AjustesClient({
 
             {/* PESTAÑA 3: Personalización Visual CMS */}
             {tabActiva === 'contenido' && (() => {
-                const { diasTexto, horarioTexto } = resumirDiasYHorarios(
+                const { diasTexto, horarioTexto, bloques } = resumirDiasYHorarios(
                     horarioSemanal,
                     config?.hora_inicio,
                     config?.hora_fin
@@ -483,7 +483,10 @@ export default function AjustesClient({
                         guardandoCMS={guardandoCMS}
                         persistirCMS={persistirCMS}
                         nombreNegocio={nombreNegocio}
-                        resumenHorariosAuto={`${diasTexto} • ${horarioTexto}`}
+                        resumenHorariosAuto={
+                            bloques.length > 1 ? bloques.join(' | ') : `${diasTexto} • ${horarioTexto}`
+                        }
+                        bloquesHorariosAuto={bloques}
                     />
                 )
             })()}

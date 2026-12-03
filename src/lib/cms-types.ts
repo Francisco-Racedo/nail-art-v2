@@ -243,7 +243,7 @@ export const DEFAULT_CMS_CONTENIDO: CMSContenido = {
         badge: 'Reserva Online en Tiempo Real',
         titulo: 'Agenda tu Turno',
         subtitulo:
-            'Seleccioná el día en el calendario y el horario disponible que mejor te quede (Lunes a Sábado de 08:30 a 20:00 hs).',
+            'Seleccioná el día en el calendario y el horario disponible que mejor te quede.',
         texto_compromiso:
             'Si asistís con un trabajo realizado por otra profesional y debemos retirarlo, el retiro se cobra aparte según el material (Semi $3.000, Capping $4.000, Soft Gel $4.500). Recibimos Efectivo y Transferencia.',
         texto_boton_confirmar: 'Confirmar Reserva',
@@ -330,7 +330,7 @@ export function mergeCMSContenido(raw?: string | Partial<CMSContenido> | null): 
 
 export function parsearBloquesHorarioFooter(
     footer: CMSContenido['footer'],
-    autoResumen: string
+    autoResumen: string | string[]
 ): string[] {
     if (footer.mostrar_horarios === false) return []
     if (footer.horarios_modo === 'personalizado') {
@@ -343,6 +343,9 @@ export function parsearBloquesHorarioFooter(
             .split(/\||\r?\n/)
             .map(s => s.trim())
             .filter(Boolean)
+    }
+    if (Array.isArray(autoResumen)) {
+        return autoResumen.map(b => b.trim()).filter(Boolean)
     }
     return autoResumen ? [autoResumen] : []
 }

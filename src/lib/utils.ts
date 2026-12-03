@@ -124,7 +124,7 @@ export function resumirDiasYHorarios(
     horarioSemanal?: HorarioSemanal | null,
     fallbackInicio = '08:30',
     fallbackFin = '20:00'
-): { diasTexto: string; horarioTexto: string } {
+): { diasTexto: string; horarioTexto: string; bloques: string[] } {
     const hs = horarioSemanal ? mergeHorarioSemanal(horarioSemanal) : DEFAULT_HORARIO_SEMANAL
     const ordenDias = [
         { k: '1', nombre: 'Lunes' },
@@ -135,25 +135,70 @@ export function resumirDiasYHorarios(
         { k: '6', nombre: 'Sábado' },
         { k: '0', nombre: 'Domingo' }
     ]
-    const abiertos = ordenDias.filter(d => hs[d.k]?.abierto && hs[d.k].horarios.length > 0)
+    const abiertos = ordenDias
+        .map((d, idx) => {
+            const cfg = hs[d.k]
+            const slots = cfg?.abierto ? [...(cfg.horarios || [])].sort() : []
+            return { ...d, idx, slots }
+        })
+        .filter(d => d.slots.length > 0)
 
-    let diasTexto = 'Sin días habilitados'
+    if (abiertos.length === 0) {
+        return {
+            diasTexto: 'Sin días habilitados',
+            horarioTexto: 'Sin horarios',
+            bloques: []
+        }
+    }
+
+    let diasTexto = ''
     if (abiertos.length === 7) {
         diasTexto = 'Lunes a Domingo'
     } else if (abiertos.length === 6 && !hs['0']?.abierto) {
         diasTexto = 'Lunes a Sábado'
     } else if (abiertos.length === 5 && !hs['6']?.abierto && !hs['0']?.abierto) {
         diasTexto = 'Lunes a Viernes'
-    } else if (abiertos.length > 0) {
+    } else {
         diasTexto = abiertos.map(d => d.nombre).join(', ')
     }
 
-    const todosSlots = abiertos.flatMap(d => hs[d.k].horarios).sort()
-    const primero = todosSlots[0] || fallbackInicio
-    const ultimo = todosSlots[todosSlots.length - 1] || fallbackFin
-    const horarioTexto = `${primero} a ${ultimo} hs`
+    // Agrupar días consecutivos que comparten exactamente el mismo rango (primero -> último)
+    const grupos: { dias: string[]; lastIdx: number; rango: string }[] = []
+    for (const d of abiertos) {
+        const primero = d.slots[0] || fallbackInicio
+        const ultimo = d.slots[d.slots.length - 1] || fallbackFin
+        const rango = primero === ultimo ? `${primero} hs` : `${primero} a ${ultimo} hs`
+        const ultimoGrupo = grupos[grupos.length - 1]
+        if (ultimoGrupo && ultimoGrupo.rango === rango && ultimoGrupo.lastIdx === d.idx - 1) {
+            ultimoGrupo.dias.push(d.nombre)
+            ultimoGrupo.lastIdx = d.idx
+        } else {
+            grupos.push({ dias: [d.nombre], lastIdx: d.idx, rango })
+        }
+    }
 
-    return { diasTexto, horarioTexto }
+    const bloques = grupos.map(g => {
+        const etiquetaDias =
+            g.dias.length >= 3
+                ? `${g.dias[0]} a ${g.dias[g.dias.length - 1]}`
+                : g.dias.join(' y ')
+        return `${etiquetaDias} • ${g.rango}`
+    })
+
+    const horarioTexto =
+        grupos.length === 1
+            ? grupos[0].rango
+            : grupos
+                  .map(g => {
+                      const etiquetaDias =
+                          g.dias.length >= 3
+                              ? `${g.dias[0]} a ${g.dias[g.dias.length - 1]}`
+                              : g.dias.join(' y ')
+                      return `${etiquetaDias} ${g.rango}`
+                  })
+                  .join(' · ')
+
+    return { diasTexto, horarioTexto, bloques }
 }
 
 export function formatearFechaHoraArg(iso?: string | null): string {

@@ -6,6 +6,7 @@ import ListaDePrecios from '@/components/ListaDePrecios'
 import AgendadorTurnos from '@/components/AgendadorTurnos'
 import FloatingCTA from '@/components/FloatingCTA'
 import SeccionesPersonalizadas from '@/components/SeccionesPersonalizadas'
+import ScrollReveal from '@/components/ui/ScrollReveal'
 import { getConfigCompleta } from '@/lib/reservas-server'
 import { resumirDiasYHorarios } from '@/lib/utils'
 import { MapPin, Clock, Sparkles } from 'lucide-react'
@@ -54,7 +55,7 @@ export default async function HomePage() {
 
                 {cms.footer.visible && (
                     <footer className="py-14 px-6 text-center border-t border-rose-200/50 bg-gradient-to-b from-[#FAF6F2] to-[#F3E9E2] text-stone-600">
-                        <div className="max-w-3xl mx-auto flex flex-col items-center gap-4">
+                        <ScrollReveal variant="bloque" className="max-w-3xl mx-auto flex flex-col items-center gap-4">
                             <div className="w-10 h-10 rounded-full bg-rose-100 border border-rose-200 flex items-center justify-center text-rose-600 shadow-sm">
                                 <Sparkles className="w-4 h-4" />
                             </div>
@@ -92,7 +93,7 @@ export default async function HomePage() {
                                     {cms.footer.copyright}
                                 </p>
                             )}
-                        </div>
+                        </ScrollReveal>
                     </footer>
                 )}
             </div>

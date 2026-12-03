@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { suscribirCambiosRealtime } from '@/lib/realtime'
 import { CMSContenido, DEFAULT_CMS_CONTENIDO, mergeCMSContenido } from '@/lib/cms-types'
+import ScrollReveal from './ui/ScrollReveal'
 
 import 'swiper/css'
 import 'swiper/css/navigation'
@@ -243,7 +244,7 @@ export default function ReelsSection({ initialCms }: { initialCms?: CMSContenido
             className="py-14 md:py-20 bg-gradient-to-b from-[#FAF6F2] via-[#FDF8F5] to-[#FAF3EE] border-b border-rose-200/40 relative overflow-hidden"
             style={{ contain: 'paint' }}
         >
-            <div className="container mx-auto px-6 mb-8 text-center relative z-10">
+            <ScrollReveal variant="texto" className="container mx-auto px-6 mb-8 text-center relative z-10">
                 {cms.reels.badge && (
                     <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-rose-100/90 border border-rose-200 text-rose-700 text-[10px] sm:text-xs font-bold uppercase tracking-[0.25em] mb-2.5 shadow-sm">
                         <Sparkles className="w-3.5 h-3.5 text-rose-600" /> {cms.reels.badge}
@@ -260,10 +261,10 @@ export default function ReelsSection({ initialCms }: { initialCms?: CMSContenido
                         {cms.reels.subtitulo}
                     </p>
                 )}
-            </div>
+            </ScrollReveal>
 
             {/* Carrusel Swiper de Reels */}
-            <div className="w-full relative px-2 sm:px-6 md:px-10 z-10 max-w-7xl mx-auto">
+            <ScrollReveal variant="media" className="w-full relative px-2 sm:px-6 md:px-10 z-10 max-w-7xl mx-auto">
                 {/* Botón Navegación Izquierda (Desktop/Tablet) */}
                 <button
                     type="button"
@@ -460,7 +461,7 @@ export default function ReelsSection({ initialCms }: { initialCms?: CMSContenido
                         )
                     })}
                 </Swiper>
-            </div>
+            </ScrollReveal>
         </section>
     )
 }

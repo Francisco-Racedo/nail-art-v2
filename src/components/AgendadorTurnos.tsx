@@ -12,6 +12,7 @@ import { Sparkles, Calendar, User, Cake, Phone, CheckCircle2, X } from 'lucide-r
 import CalendarioReserva from './CalendarioReserva'
 import WhatsAppActionPrompt, { abrirWhatsAppSeguro } from './ui/WhatsAppActionPrompt'
 import PlanillaSaludWidget from './PlanillaSaludWidget'
+import ScrollReveal from './ui/ScrollReveal'
 import {
     getHorariosDelDia,
     formatearDuracionLegible,
@@ -396,7 +397,7 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
             <div className="hidden md:block absolute -bottom-20 -right-10 w-[500px] h-[500px] bg-amber-200/35 rounded-full blur-[90px] pointer-events-none z-0" />
 
             <div className="container mx-auto px-4 sm:px-6 max-w-5xl relative z-10">
-                <div className="text-center mb-10 md:mb-14">
+                <ScrollReveal variant="texto" className="text-center mb-10 md:mb-14">
                     {cms.reserva.badge && (
                         <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-rose-100/80 border border-rose-200 text-rose-700 text-[10px] font-bold uppercase tracking-[0.25em] mb-3">
                             <Sparkles className="w-3 h-3" /> {cms.reserva.badge}
@@ -421,11 +422,14 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
                             </Link>
                         </div>
                     )}
-                </div>
+                </ScrollReveal>
 
                 {/* Tarjeta Destacada: Política de Reserva de Turnos y Seña */}
                 {cms.reserva.politica_reserva?.visible !== false && !submitted && (
-                    <div className="mb-8 md:mb-10 bg-white/95 backdrop-blur-md rounded-3xl border border-rose-200/90 shadow-lg shadow-rose-900/5 p-5 sm:p-7">
+                    <ScrollReveal
+                        variant="tarjeta"
+                        className="mb-8 md:mb-10 bg-white/95 backdrop-blur-md rounded-3xl border border-rose-200/90 shadow-lg shadow-rose-900/5 p-5 sm:p-7"
+                    >
                         <div className="text-center mb-5">
                             <h3 className="font-editorial text-lg sm:text-2xl font-bold text-[#231C19] tracking-wide">
                                 💕 {cms.reserva.politica_reserva.titulo} 💕
@@ -463,16 +467,17 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
                                 </p>
                             )}
                         </div>
-                    </div>
+                    </ScrollReveal>
                 )}
 
                 <div className="grid grid-cols-1 md:grid-cols-5 gap-6 md:gap-8">
                     {/* Panel 1: Calendario y Grilla de Horarios */}
                     {!submitted && (
                         <motion.div
-                            initial={{ opacity: 0, y: 20 }}
+                            initial={{ opacity: 0, y: 18 }}
                             whileInView={{ opacity: 1, y: 0 }}
-                            viewport={{ once: true }}
+                            viewport={{ once: false, amount: 'some' }}
+                            transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
                             className="glass-editorial relative z-10 rounded-[2rem] p-5 sm:p-7 md:col-span-2 flex flex-col"
                         >
                             <h3
@@ -577,9 +582,10 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
 
                     {/* Panel 2: Formulario de Datos del Cliente */}
                     <motion.div
-                        initial={{ opacity: 0, y: 20 }}
+                        initial={{ opacity: 0, y: 18 }}
                         whileInView={{ opacity: 1, y: 0 }}
-                        viewport={{ once: true }}
+                        viewport={{ once: false, amount: 'some' }}
+                        transition={{ duration: 0.55, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
                         className={`glass-editorial relative z-10 rounded-[2rem] p-6 sm:p-8 md:p-10 transition-all duration-300 ${
                             submitted ? 'md:col-span-5 max-w-2xl mx-auto w-full' : 'md:col-span-3'
                         }`}

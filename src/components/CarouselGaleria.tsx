@@ -7,6 +7,7 @@ import { EffectCoverflow, Autoplay, Pagination } from 'swiper/modules'
 import { Sparkles } from 'lucide-react'
 import { CMSContenido, DEFAULT_CMS_CONTENIDO, mergeCMSContenido } from '@/lib/cms-types'
 import { suscribirCambiosRealtime } from '@/lib/realtime'
+import ScrollReveal from './ui/ScrollReveal'
 import 'swiper/css'
 import 'swiper/css/effect-coverflow'
 import 'swiper/css/pagination'
@@ -59,7 +60,7 @@ export default function CarouselGaleria({ initialCms }: { initialCms?: CMSConten
             id="galeria"
             className="py-16 md:py-20 bg-gradient-to-b from-[#FAF3EE] via-[#FDF9F6] to-[#FAF6F2] overflow-hidden border-y border-rose-200/40"
         >
-            <div className="container mx-auto px-6 mb-10 text-center">
+            <ScrollReveal variant="texto" className="container mx-auto px-6 mb-10 text-center">
                 {g.badge && (
                     <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-rose-100/70 border border-rose-200 text-rose-700 text-[10px] font-bold uppercase tracking-[0.25em] mb-3">
                         <Sparkles className="w-3 h-3" /> {g.badge}
@@ -76,8 +77,9 @@ export default function CarouselGaleria({ initialCms }: { initialCms?: CMSConten
                         {g.subtitulo}
                     </p>
                 )}
-            </div>
+            </ScrollReveal>
 
+            <ScrollReveal variant="media">
             <Swiper
                 modules={[EffectCoverflow, Autoplay, Pagination]}
                 effect="coverflow"
@@ -109,6 +111,7 @@ export default function CarouselGaleria({ initialCms }: { initialCms?: CMSConten
                     </SwiperSlide>
                 ))}
             </Swiper>
+            </ScrollReveal>
         </section>
     )
 }

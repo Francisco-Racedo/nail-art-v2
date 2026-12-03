@@ -46,7 +46,8 @@ export default function HeroSection({
                     {mounted ? (
                         <motion.div
                             initial="hidden"
-                            animate="visible"
+                            whileInView="visible"
+                            viewport={{ once: false, amount: 0.15 }}
                             variants={{
                                 hidden: {},
                                 visible: { transition: { staggerChildren: 0.12 } }
@@ -186,9 +187,10 @@ export default function HeroSection({
                 {/* Columna Visual Derecha (5 cols) — Composición Editorial en Arco */}
                 {mounted && (
                     <motion.div
-                        initial={{ opacity: 0, scale: 0.94 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        transition={{ delay: 0.25, duration: 0.9, ease: 'easeOut' }}
+                        initial={{ opacity: 0, scale: 0.94, y: 12 }}
+                        whileInView={{ opacity: 1, scale: 1, y: 0 }}
+                        viewport={{ once: false, amount: 0.12 }}
+                        transition={{ delay: 0.12, duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
                         className="relative w-full lg:col-span-5 h-[360px] sm:h-[500px] lg:h-[580px] max-w-xs sm:max-w-md lg:max-w-none mx-auto"
                     >
                         {/* Marco Principal en Arco (Imagen o Video) */}

@@ -174,7 +174,7 @@ export default function SeccionesPersonalizadas({
                         <motion.div
                             initial={anim.initial}
                             whileInView={anim.whileInView}
-                            viewport={{ once: true }}
+                            viewport={{ once: false, amount: 0.12 }}
                             transition={anim.transition}
                             className="max-w-6xl mx-auto relative z-10"
                         >

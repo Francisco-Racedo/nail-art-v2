@@ -28,10 +28,14 @@ function ServiceCard({ s, index }: { s: Servicio; index: number }) {
     const [open, setOpen] = useState(false)
     return (
         <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.4, delay: index * 0.05 }}
+            initial={{ opacity: 0, y: 24, scale: 0.98 }}
+            whileInView={{ opacity: 1, y: 0, scale: 1 }}
+            viewport={{ once: false, amount: 0.12 }}
+            transition={{
+                duration: 0.52,
+                delay: Math.min(index * 0.06, 0.24),
+                ease: [0.22, 1, 0.36, 1]
+            }}
             whileHover={{ y: -3 }}
             className="glass-editorial rounded-2xl cursor-pointer flex overflow-hidden w-full transition-all duration-300 relative group hover:border-rose-300/80"
             onClick={() => setOpen(v => !v)}
@@ -138,7 +142,7 @@ export default function ListaDePrecios({ initialCms }: { initialCms?: CMSConteni
                         <motion.div
                             initial={{ opacity: 0, y: 20 }}
                             whileInView={{ opacity: 1, y: 0 }}
-                            viewport={{ once: true }}
+                            viewport={{ once: false, amount: 0.12 }}
                             className="text-center mb-14 md:mb-16"
                         >
                             {sv.badge && (
@@ -228,7 +232,7 @@ export default function ListaDePrecios({ initialCms }: { initialCms?: CMSConteni
                                             <motion.div
                                                 initial={{ opacity: 0, y: 20 }}
                                                 whileInView={{ opacity: 1, y: 0 }}
-                                                viewport={{ once: true }}
+                                                viewport={{ once: false, amount: 0.12 }}
                                                 whileHover={{ y: -4 }}
                                                 className="bg-gradient-to-br from-[#231C19] via-[#332622] to-[#231C19] text-[#FDF8F5] p-4 sm:p-8 rounded-[2rem] sm:rounded-[2.5rem] shadow-2xl relative overflow-hidden border border-rose-300/20 flex flex-col justify-between"
                                             >
@@ -356,7 +360,7 @@ export default function ListaDePrecios({ initialCms }: { initialCms?: CMSConteni
                                             <motion.div
                                                 initial={{ opacity: 0, y: 20 }}
                                                 whileInView={{ opacity: 1, y: 0 }}
-                                                viewport={{ once: true }}
+                                                viewport={{ once: false, amount: 0.12 }}
                                                 whileHover={{ y: -4 }}
                                                 className="bg-gradient-to-br from-[#FFF5F8] via-[#FFEBF1] to-[#FCE6EE] p-7 sm:p-8 rounded-[2.5rem] shadow-xl relative overflow-hidden border-2 border-rose-200/80 flex flex-col justify-between text-center"
                                             >
@@ -404,7 +408,7 @@ export default function ListaDePrecios({ initialCms }: { initialCms?: CMSConteni
                                                 <motion.div
                                                     initial={{ opacity: 0, y: 20 }}
                                                     whileInView={{ opacity: 1, y: 0 }}
-                                                    viewport={{ once: true }}
+                                                    viewport={{ once: false, amount: 0.12 }}
                                                     whileHover={{ y: -4 }}
                                                     className="glass-editorial p-7 sm:p-8 rounded-[2.5rem] shadow-xl relative overflow-hidden flex flex-col justify-between"
                                                 >

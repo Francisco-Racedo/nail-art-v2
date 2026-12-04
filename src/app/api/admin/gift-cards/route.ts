@@ -23,6 +23,7 @@ const CreateGiftCardSchema = z.object({
 const UpdateGiftCardSchema = z.object({
     id: z.string().min(1),
     estado: z.enum(['pendiente_pago', 'activa', 'canjeada']),
+    servicio: z.string().min(2).max(200).optional(),
     metodo_pago: z.enum(['local', 'transferencia', 'mp']).optional(),
     monto: z.number().min(0).max(5000000).optional(),
     celular_destino: z.string().max(30).optional()
@@ -107,7 +108,7 @@ export async function PATCH(request: Request) {
             return NextResponse.json({ error: 'Datos inválidos' }, { status: 400 })
         }
 
-        const { id, estado, metodo_pago, monto, celular_destino } = parsed.data
+        const { id, estado, servicio, metodo_pago, monto, celular_destino } = parsed.data
         const actuales = await obtenerGiftCardsEmitidas()
         const nowIso = new Date().toISOString()
         const updated = actuales.map(c =>
@@ -115,6 +116,7 @@ export async function PATCH(request: Request) {
                 ? {
                       ...c,
                       estado,
+                      ...(servicio ? { servicio: servicio.trim() } : {}),
                       ...(metodo_pago ? { metodo_pago } : {}),
                       ...(monto !== undefined ? { monto: Math.round(monto) } : {}),
                       ...(celular_destino !== undefined

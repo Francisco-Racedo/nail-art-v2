@@ -12,6 +12,7 @@ const SolicitarGiftCardSchema = z.object({
     para_nombre: z.string().min(2).max(80),
     de_parte_de: z.string().min(2).max(80),
     celular_comprador: z.string().min(6).max(30),
+    celular_destino: z.string().max(30).optional(),
     servicio: z.string().min(2).max(200)
 })
 
@@ -53,6 +54,7 @@ export async function POST(request: Request) {
             para_nombre: d.para_nombre.trim(),
             de_parte_de: d.de_parte_de.trim(),
             celular_comprador: d.celular_comprador.replace(/\D/g, ''),
+            celular_destino: d.celular_destino?.replace(/\D/g, '') || undefined,
             servicio: d.servicio.trim(),
             monto: Math.round(montoReal),
             metodo_pago: 'transferencia',

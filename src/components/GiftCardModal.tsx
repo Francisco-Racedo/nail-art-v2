@@ -41,6 +41,7 @@ export interface GiftCardModalProps {
         pagos_habilitados?: boolean
     } | null
     serviciosCatalogo?: ServicioGiftCard[]
+    defaultTab?: 'emitir' | 'historial'
     onUpdated?: () => void
 }
 
@@ -80,9 +81,12 @@ export default function GiftCardModal({
     clienteDestino,
     config,
     serviciosCatalogo,
+    defaultTab,
     onUpdated
 }: GiftCardModalProps) {
-    const [tabActiva, setTabActiva] = useState<'emitir' | 'historial'>('emitir')
+    const [tabActiva, setTabActiva] = useState<'emitir' | 'historial'>(
+        defaultTab || 'emitir'
+    )
     const [paraNombre, setParaNombre] = useState(clienteDestino?.nombre || '')
     const [deParteDe, setDeParteDe] = useState('')
     const [celularComprador, setCelularComprador] = useState('')
@@ -107,7 +111,14 @@ export default function GiftCardModal({
 
     // Estados auxiliares para confirmar cobro o enviar WhatsApp desde la pestaña Gestionar
     const [cobroDraft, setCobroDraft] = useState<
-        Record<string, { metodo: 'local' | 'transferencia' | 'mp'; monto: string }>
+        Record<
+            string,
+            {
+                metodo: 'local' | 'transferencia' | 'mp'
+                monto: string
+                servicio: string
+            }
+        >
     >({})
     const [celDestinoDraft, setCelDestinoDraft] = useState<Record<string, string>>({})
 
@@ -145,8 +156,14 @@ export default function GiftCardModal({
         setCodigoVoucher(generarCodigoVoucher())
         setGuardadoCodigo(null)
         setDeParteDe('')
-        setTabActiva('emitir')
-    }, [isOpen, clienteDestino?.nombre, clienteDestino?.celular, defaultServicio])
+        setTabActiva(defaultTab || 'emitir')
+    }, [
+        isOpen,
+        clienteDestino?.nombre,
+        clienteDestino?.celular,
+        defaultServicio,
+        defaultTab
+    ])
 
     useEffect(() => {
         if (!isOpen) return
@@ -254,6 +271,7 @@ export default function GiftCardModal({
                     para_nombre: paraNombre.trim(),
                     de_parte_de: deParteDe.trim(),
                     celular_comprador: celularComprador.replace(/\D/g, ''),
+                    celular_destino: celularEnvio.replace(/\D/g, '') || undefined,
                     servicio
                 })
             })
@@ -361,6 +379,7 @@ export default function GiftCardModal({
     const confirmarCobroYActivar = async (card: GiftCardEmitida) => {
         const draft = cobroDraft[card.id]
         const metodo = draft?.metodo || card.metodo_pago || 'transferencia'
+        const servicioFinal = draft?.servicio || card.servicio
         const montoFinal =
             draft?.monto !== undefined
                 ? Math.max(0, parseInt(draft.monto.replace(/\D/g, ''), 10) || 0)
@@ -373,6 +392,7 @@ export default function GiftCardModal({
                 body: JSON.stringify({
                     id: card.id,
                     estado: 'activa',
+                    servicio: servicioFinal,
                     metodo_pago: metodo,
                     monto: montoFinal
                 })
@@ -384,6 +404,7 @@ export default function GiftCardModal({
                         ? {
                               ...c,
                               estado: 'activa',
+                              servicio: servicioFinal,
                               metodo_pago: metodo,
                               monto: montoFinal,
                               cobrado_en: new Date().toISOString()
@@ -395,6 +416,43 @@ export default function GiftCardModal({
             toast.success(`Cobro confirmado · Gift Card ${card.codigo} activada ✓`)
         } catch {
             toast.error('No se pudo confirmar el cobro')
+        }
+    }
+
+    const actualizarServicioCardActiva = async (
+        card: GiftCardEmitida,
+        nuevoServicio: string
+    ) => {
+        const srvObj = serviciosPrincipales.find(
+            s => s.nombre.toLowerCase() === nuevoServicio.trim().toLowerCase()
+        )
+        const nuevoMonto = srvObj ? srvObj.precio : card.monto
+        try {
+            const res = await fetch('/api/admin/gift-cards', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    id: card.id,
+                    estado: card.estado,
+                    servicio: nuevoServicio,
+                    ...(srvObj && card.monto === 0 ? { monto: nuevoMonto } : {})
+                })
+            })
+            if (!res.ok) throw new Error()
+            setHistorialCards(prev =>
+                prev.map(c =>
+                    c.id === card.id
+                        ? {
+                              ...c,
+                              servicio: nuevoServicio,
+                              ...(srvObj && card.monto === 0 ? { monto: nuevoMonto } : {})
+                          }
+                        : c
+                )
+            )
+            toast.success('Servicio del voucher actualizado ✓')
+        } catch {
+            toast.error('No se pudo actualizar el servicio')
         }
     }
 
@@ -600,6 +658,7 @@ export default function GiftCardModal({
                                     card.estado === 'activa' && card.valido_hasta < hoyStr
                                 const draft = cobroDraft[card.id]
                                 const metodoDraft = draft?.metodo || card.metodo_pago || 'transferencia'
+                                const servicioDraft = draft?.servicio || card.servicio
                                 const montoDraft =
                                     draft?.monto !== undefined
                                         ? draft.monto
@@ -681,6 +740,42 @@ export default function GiftCardModal({
 
                                         {card.estado === 'pendiente_pago' && (
                                             <div className="bg-white rounded-xl border border-amber-200 p-2.5 space-y-2">
+                                                <div>
+                                                    <label className="block text-[10px] font-bold text-stone-500 uppercase mb-0.5">
+                                                        Servicio del Voucher
+                                                    </label>
+                                                    <select
+                                                        value={servicioDraft}
+                                                        onChange={e => {
+                                                            const nuevoSrv = e.target.value
+                                                            const srvObj = serviciosPrincipales.find(
+                                                                s =>
+                                                                    s.nombre.toLowerCase() ===
+                                                                    nuevoSrv.trim().toLowerCase()
+                                                            )
+                                                            setCobroDraft(prev => ({
+                                                                ...prev,
+                                                                [card.id]: {
+                                                                    metodo: metodoDraft,
+                                                                    servicio: nuevoSrv,
+                                                                    monto: srvObj
+                                                                        ? String(srvObj.precio)
+                                                                        : montoDraft
+                                                                }
+                                                            }))
+                                                        }}
+                                                        className="w-full border border-stone-200 rounded-lg px-2 py-1.5 text-xs font-bold text-stone-900 bg-white"
+                                                    >
+                                                        <option value="Servicio de Manicuría a Elección">
+                                                            Servicio de Manicuría a Elección ✨
+                                                        </option>
+                                                        {serviciosPrincipales.map(s => (
+                                                            <option key={s.id} value={s.nombre}>
+                                                                {s.nombre} (${s.precio.toLocaleString('es-AR')})
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </div>
                                                 <div className="grid grid-cols-2 gap-2">
                                                     <div>
                                                         <label className="block text-[10px] font-bold text-stone-500 uppercase mb-0.5">
@@ -697,6 +792,7 @@ export default function GiftCardModal({
                                                                     ...prev,
                                                                     [card.id]: {
                                                                         metodo: metodoDraft,
+                                                                        servicio: servicioDraft,
                                                                         monto: e.target.value
                                                                     }
                                                                 }))
@@ -718,6 +814,7 @@ export default function GiftCardModal({
                                                                             | 'local'
                                                                             | 'transferencia'
                                                                             | 'mp',
+                                                                        servicio: servicioDraft,
                                                                         monto: montoDraft
                                                                     }
                                                                 }))
@@ -744,30 +841,56 @@ export default function GiftCardModal({
                                         )}
 
                                         {card.estado === 'activa' && (
-                                            <div className="bg-stone-50 rounded-xl border border-stone-200 p-2 flex flex-wrap items-center gap-2">
-                                                <input
-                                                    type="tel"
-                                                    placeholder="WhatsApp agasajada (opcional)"
-                                                    value={celDestVal}
-                                                    onChange={e =>
-                                                        setCelDestinoDraft(prev => ({
-                                                            ...prev,
-                                                            [card.id]: e.target.value.replace(
-                                                                /\D/g,
-                                                                ''
+                                            <div className="bg-stone-50 rounded-xl border border-stone-200 p-2 space-y-2">
+                                                <div>
+                                                    <label className="block text-[10px] font-bold text-stone-500 uppercase mb-0.5">
+                                                        Servicio elegido para el turno
+                                                    </label>
+                                                    <select
+                                                        value={card.servicio}
+                                                        onChange={e =>
+                                                            actualizarServicioCardActiva(
+                                                                card,
+                                                                e.target.value
                                                             )
-                                                        }))
-                                                    }
-                                                    className="flex-1 min-w-[140px] bg-white border border-stone-200 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-stone-900"
-                                                />
-                                                <button
-                                                    type="button"
-                                                    onClick={() => enviarRegaloDesdeHistorial(card)}
-                                                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                                                >
-                                                    <Send className="w-3 h-3" />
-                                                    Enviar Regalo
-                                                </button>
+                                                        }
+                                                        className="w-full bg-white border border-stone-200 rounded-lg px-2 py-1.5 text-[11px] font-bold text-stone-900"
+                                                    >
+                                                        <option value="Servicio de Manicuría a Elección">
+                                                            Servicio de Manicuría a Elección ✨
+                                                        </option>
+                                                        {serviciosPrincipales.map(s => (
+                                                            <option key={s.id} value={s.nombre}>
+                                                                {s.nombre} (${s.precio.toLocaleString('es-AR')})
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </div>
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <input
+                                                        type="tel"
+                                                        placeholder="WhatsApp agasajada (opcional)"
+                                                        value={celDestVal}
+                                                        onChange={e =>
+                                                            setCelDestinoDraft(prev => ({
+                                                                ...prev,
+                                                                [card.id]: e.target.value.replace(
+                                                                    /\D/g,
+                                                                    ''
+                                                                )
+                                                            }))
+                                                        }
+                                                        className="flex-1 min-w-[140px] bg-white border border-stone-200 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-stone-900"
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => enviarRegaloDesdeHistorial(card)}
+                                                        className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                                                    >
+                                                        <Send className="w-3 h-3" />
+                                                        Enviar Regalo
+                                                    </button>
+                                                </div>
                                             </div>
                                         )}
 
@@ -928,19 +1051,39 @@ export default function GiftCardModal({
                             </div>
 
                             {!isAdmin && (
-                                <div>
-                                    <label className="block font-bold text-stone-700 mb-1">
-                                        Tu WhatsApp * (para coordinar el pago)
-                                    </label>
-                                    <input
-                                        type="tel"
-                                        placeholder="Ej: 3814556677 (sin 0 ni 15)"
-                                        value={celularComprador}
-                                        onChange={e =>
-                                            setCelularComprador(e.target.value.replace(/\D/g, ''))
-                                        }
-                                        className="w-full bg-white border border-stone-200 rounded-xl px-3 py-2.5 text-stone-900 focus:outline-none focus:ring-2 focus:ring-rose-400 font-medium"
-                                    />
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div>
+                                        <label className="block font-bold text-stone-700 mb-1">
+                                            Tu WhatsApp * (para coordinar el pago)
+                                        </label>
+                                        <input
+                                            type="tel"
+                                            placeholder="Ej: 3814556677 (sin 0 ni 15)"
+                                            value={celularComprador}
+                                            onChange={e =>
+                                                setCelularComprador(
+                                                    e.target.value.replace(/\D/g, '')
+                                                )
+                                            }
+                                            className="w-full bg-white border border-stone-200 rounded-xl px-3 py-2.5 text-stone-900 focus:outline-none focus:ring-2 focus:ring-rose-400 font-medium"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block font-bold text-stone-700 mb-1">
+                                            WhatsApp de la agasajada (Opcional)
+                                        </label>
+                                        <input
+                                            type="tel"
+                                            placeholder="Opcional: o coordiná con la dueña"
+                                            value={celularEnvio}
+                                            onChange={e =>
+                                                setCelularEnvio(
+                                                    e.target.value.replace(/\D/g, '')
+                                                )
+                                            }
+                                            className="w-full bg-white border border-stone-200 rounded-xl px-3 py-2.5 text-stone-900 focus:outline-none focus:ring-2 focus:ring-rose-400 font-medium"
+                                        />
+                                    </div>
                                 </div>
                             )}
 

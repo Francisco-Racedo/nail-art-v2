@@ -2395,6 +2395,7 @@ export default function AgendaCalendar({
                 isOpen={giftCardModalOpen}
                 onClose={() => setGiftCardModalOpen(false)}
                 isAdmin={true}
+                defaultTab={giftCardsPendientes > 0 ? 'historial' : 'emitir'}
                 defaultServicio="Servicio de Manicuría a Elección"
                 config={config}
                 serviciosCatalogo={serviciosLista}

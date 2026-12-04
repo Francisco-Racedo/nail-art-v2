@@ -432,9 +432,27 @@ export default function TurnoModal({
         modalData
     ])
 
+    const hayCambiosDatosSinGuardar = useMemo(() => {
+        return (
+            nombreCliente.trim() !== (modalData.cliente || '').trim() ||
+            celularCliente.trim() !== (modalData.celular || '').trim() ||
+            nacimientoCliente.trim() !== (modalData.fecha_nacimiento || '').trim() ||
+            notasTurno.trim() !== (modalData.notas_turno || '').trim()
+        )
+    }, [nombreCliente, celularCliente, nacimientoCliente, notasTurno, modalData])
+
+    const horaElegidaBox2 = (
+        usarHorarioCustom ? horarioCustom : nuevoHorario
+    )
+        .trim()
+        .substring(0, 5)
+    const huboCambioFechaHora =
+        nuevaFecha !== modalData.fecha ||
+        (!!horaElegidaBox2 && horaElegidaBox2 !== (modalData.hora || '').substring(0, 5))
+
     const fechaSugeridaService = useMemo(
-        () => sumarDiasFecha(nuevaFecha || modalData.fecha, diasService),
-        [nuevaFecha, modalData.fecha, diasService]
+        () => sumarDiasFecha(modalData.fecha, diasService),
+        [modalData.fecha, diasService]
     )
 
     const getOrigin = () =>
@@ -556,6 +574,8 @@ export default function TurnoModal({
         onUpdated?.({
             id: modalData.id,
             ...payload,
+            ...(data.estado_pago !== undefined ? { estado_pago: data.estado_pago } : {}),
+            ...(data.monto_sena !== undefined ? { monto_sena: data.monto_sena } : {}),
             ...(data.mp_preference_id ? { mp_preference_id: data.mp_preference_id } : {})
         })
         router.refresh()
@@ -633,6 +653,10 @@ export default function TurnoModal({
 
         if (!nuevaFecha || !/^\d{2}:\d{2}$/.test(horaElegida)) {
             toast.error('Seleccioná una fecha y un horario válido (HH:MM).')
+            return
+        }
+        if (!huboCambioFechaHora) {
+            toast.info('No realizaste cambios en la fecha ni en el horario.')
             return
         }
 
@@ -747,10 +771,11 @@ export default function TurnoModal({
 
         const toastId = toast.loading('Actualizando estado del turno...')
         try {
-            const data = await patchTurno(
-                payload,
-                `Estado cambiado a ${ESTADO_CONFIG[nuevoEstado].label}`
-            )
+            const msgExito =
+                nuevoEstado === 'completado'
+                    ? `Turno completado · Pagado Total (${formatMetodoPagoLabel(modalData.metodo_pago || metodoPago)})`
+                    : `Estado cambiado a ${ESTADO_CONFIG[nuevoEstado].label}`
+            const data = await patchTurno(payload, msgExito)
             toast.dismiss(toastId)
             setModalData(prev =>
                 prev
@@ -1774,16 +1799,19 @@ export default function TurnoModal({
                             type="button"
                             disabled={
                                 isRescheduling ||
+                                !huboCambioFechaHora ||
                                 (!usarHorarioCustom && !nuevoHorario) ||
                                 (usarHorarioCustom && !horarioCustom)
                             }
                             onClick={handleGuardarFechaHora}
-                            className="w-full bg-stone-900 hover:bg-stone-800 text-white font-bold py-3 rounded-xl shadow-sm disabled:opacity-50 flex justify-center items-center gap-2 text-xs sm:text-sm transition cursor-pointer"
+                            className="w-full bg-stone-900 hover:bg-stone-800 text-white font-bold py-3 rounded-xl shadow-sm disabled:opacity-50 flex justify-center items-center gap-2 text-xs sm:text-sm transition cursor-pointer disabled:cursor-not-allowed"
                         >
                             <CheckCircle2 className="w-4 h-4 text-emerald-400" />
                             {isRescheduling
                                 ? 'Actualizando horario...'
-                                : 'Guardar Día y Horario del Turno'}
+                                : !huboCambioFechaHora
+                                  ? 'Sin cambios en fecha u horario'
+                                  : 'Guardar Día y Horario del Turno'}
                         </button>
                     </div>
                 </div>
@@ -1838,8 +1866,11 @@ export default function TurnoModal({
                                 value={diasService}
                                 onChange={e =>
                                     setDiasService(
-                                        Math.max(1, parseInt(e.target.value || '18', 10))
+                                        Math.max(1, Math.min(90, parseInt(e.target.value || '18', 10)))
                                     )
+                                }
+                                onBlur={() =>
+                                    setDiasService(d => Math.max(5, Math.min(90, d || 18)))
                                 }
                                 className="w-20 bg-white border border-indigo-200 rounded-xl px-3 py-1.5 text-xs font-black text-indigo-900 text-center"
                             />
@@ -1963,6 +1994,12 @@ export default function TurnoModal({
                                 className="w-full bg-stone-50 border border-stone-200 rounded-xl p-3 text-xs font-medium text-stone-800"
                             />
                         </div>
+
+                        {hayCambiosDatosSinGuardar && (
+                            <p className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mb-3">
+                                ⚠️ Tenés cambios sin guardar en los datos o notas técnicas. Presioná el botón para confirmar.
+                            </p>
+                        )}
 
                         <button
                             type="button"

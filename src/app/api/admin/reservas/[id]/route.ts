@@ -12,9 +12,10 @@ import {
     normalizarCelular,
     getEstadoEfectivo,
     validarTransicionEstado,
-    calcularDesgloseReserva
+    calcularDesgloseReserva,
+    getHorariosDelDia
 } from '@/lib/utils'
-import { obtenerFichasCRM, guardarKvConfig } from '@/lib/reservas-server'
+import { obtenerFichasCRM, guardarKvConfig, getConfigCompleta } from '@/lib/reservas-server'
 
 const UpdateReservaSchema = z.object({
     estado: z
@@ -120,43 +121,90 @@ export async function PATCH(
         const updatePayload: Record<string, unknown> = {}
         const cambiosDetalle: string[] = []
 
-        // Si se cambia fecha u horario, verificar que no esté ocupado por otro turno activo
+        // Si se cambia fecha, horario o se activa servicio largo, verificar colisiones y bloque siguiente
         const targetFecha = d.fecha || actual.fecha
-        const targetHora = d.horario || (actual.horario || '').substring(0, 5)
+        const targetHora = (d.horario || (actual.horario || '')).replace(/^~/, '').split('#')[0].substring(0, 5)
+        const cambioFechaOHora =
+            (!!d.fecha && d.fecha !== actual.fecha) ||
+            (!!d.horario &&
+                d.horario !== (actual.horario || '').replace(/^~/, '').split('#')[0].substring(0, 5))
+        const ocupaBloqueFinal =
+            d.ocupa_bloque_siguiente !== undefined
+                ? d.ocupa_bloque_siguiente
+                : Boolean(meta.ocupaBloqueSiguiente)
+        const activandoBloqueLargo =
+            d.ocupa_bloque_siguiente === true && !meta.ocupaBloqueSiguiente
 
-        if (
-            (d.fecha && d.fecha !== actual.fecha) ||
-            (d.horario && d.horario !== (actual.horario || '').substring(0, 5))
-        ) {
-            const { data: colisiones } = await supabaseAdmin
-                .from('reservas')
-                .select('id, estado, mp_preference_id, nombre')
-                .eq('fecha', targetFecha)
-                .in('horario', [targetHora, `${targetHora}:00`])
-                .neq('id', id)
+        if (cambioFechaOHora || activandoBloqueLargo) {
+            const [{ data: reservasDia }, cfg] = await Promise.all([
+                supabaseAdmin
+                    .from('reservas')
+                    .select('id, horario, estado, mp_preference_id, nombre')
+                    .eq('fecha', targetFecha)
+                    .neq('id', id),
+                getConfigCompleta()
+            ])
 
-            const ocupadoPorOtro = (colisiones || []).find(r => esTurnoActivoEnGrilla(r))
-            if (ocupadoPorOtro) {
+            const horariosDia = getHorariosDelDia(targetFecha, cfg).horarios
+            const ocupadosDia = new Map<string, string>()
+
+            for (const r of reservasDia || []) {
+                if (!esTurnoActivoEnGrilla(r)) continue
+                const h = (r.horario || '').replace(/^~/, '').split('#')[0].substring(0, 5)
+                if (h) ocupadosDia.set(h, r.nombre || 'otra clienta')
+                const rMeta = parseReservaMeta(r.mp_preference_id, r.id)
+                if (rMeta.ocupaBloqueSiguiente) {
+                    const idx = horariosDia.indexOf(h)
+                    if (idx >= 0 && idx + 1 < horariosDia.length) {
+                        ocupadosDia.set(horariosDia[idx + 1], r.nombre || 'otra clienta')
+                    }
+                }
+            }
+
+            if (cambioFechaOHora && ocupadosDia.has(targetHora)) {
                 return NextResponse.json(
                     {
-                        error: `El horario ${targetHora} hs del ${targetFecha.split('-').reverse().join('/')} ya está ocupado por ${ocupadoPorOtro.nombre}.`
+                        error: `El horario ${targetHora} hs del ${targetFecha.split('-').reverse().join('/')} ya está ocupado por ${ocupadosDia.get(targetHora)}.`
                     },
                     { status: 409 }
                 )
             }
 
-            meta.fechaOriginal = meta.fechaOriginal || actual.fecha
-            meta.horarioOriginal =
-                meta.horarioOriginal || (actual.horario || '').substring(0, 5)
-            updatePayload.fecha = targetFecha
-            updatePayload.horario = targetHora
-            updatePayload.reprogramado = true
-            if (meta.subEstado === 'reprogramar') {
-                meta.subEstado = undefined
+            if (ocupaBloqueFinal) {
+                const idxTarget = horariosDia.indexOf(targetHora)
+                if (idxTarget < 0 || idxTarget + 1 >= horariosDia.length) {
+                    return NextResponse.json(
+                        {
+                            error: 'No hay un bloque horario siguiente disponible para un servicio largo en ese horario.'
+                        },
+                        { status: 400 }
+                    )
+                }
+                const bloqueSig = horariosDia[idxTarget + 1]
+                if (ocupadosDia.has(bloqueSig)) {
+                    return NextResponse.json(
+                        {
+                            error: `El bloque siguiente (${bloqueSig} hs) ya está ocupado por ${ocupadosDia.get(bloqueSig)}.`
+                        },
+                        { status: 409 }
+                    )
+                }
             }
-            cambiosDetalle.push(
-                `Reprogramado a ${targetFecha.split('-').reverse().join('/')} ${targetHora} hs`
-            )
+
+            if (cambioFechaOHora) {
+                meta.fechaOriginal = meta.fechaOriginal || actual.fecha
+                meta.horarioOriginal =
+                    meta.horarioOriginal || (actual.horario || '').substring(0, 5)
+                updatePayload.fecha = targetFecha
+                updatePayload.horario = targetHora
+                updatePayload.reprogramado = true
+                if (meta.subEstado === 'reprogramar') {
+                    meta.subEstado = undefined
+                }
+                cambiosDetalle.push(
+                    `Reprogramado a ${targetFecha.split('-').reverse().join('/')} ${targetHora} hs`
+                )
+            }
         }
 
         if (d.nombre !== undefined && d.nombre.trim() !== actual.nombre) {
@@ -164,13 +212,21 @@ export async function PATCH(
             cambiosDetalle.push(`Cliente: ${d.nombre.trim()}`)
         }
         if (d.celular !== undefined) {
-            updatePayload.celular = (d.celular || '').trim() || null
+            const nuevoCel = (d.celular || '').trim() || null
+            if (nuevoCel !== (actual.celular || null)) {
+                cambiosDetalle.push('WhatsApp actualizado')
+            }
+            updatePayload.celular = nuevoCel
         }
         if (d.email !== undefined) {
             updatePayload.email = (d.email || '').trim() || null
         }
         if (d.fecha_nacimiento !== undefined) {
-            updatePayload.fecha_nacimiento = (d.fecha_nacimiento || '').trim() || null
+            const nuevoNac = (d.fecha_nacimiento || '').trim() || null
+            if (nuevoNac !== (actual.fecha_nacimiento || null)) {
+                cambiosDetalle.push('Fecha de nacimiento actualizada')
+            }
+            updatePayload.fecha_nacimiento = nuevoNac
         }
         if (d.servicio !== undefined && d.servicio !== actual.servicio) {
             updatePayload.servicio = d.servicio
@@ -251,6 +307,9 @@ export async function PATCH(
             }
         }
         if (d.notas_turno !== undefined) {
+            if (d.notas_turno.trim() !== (meta.notasTurno || '').trim()) {
+                cambiosDetalle.push('Notas técnicas actualizadas')
+            }
             meta.notasTurno = d.notas_turno
         }
         if (d.precio_personalizado !== undefined) {
@@ -373,6 +432,14 @@ export async function PATCH(
         return NextResponse.json({
             success: true,
             estado: d.estado || actual.estado,
+            estado_pago:
+                (updatePayload.estado_pago as string | undefined) ??
+                actual.estado_pago ??
+                'pendiente',
+            monto_sena:
+                updatePayload.monto_sena !== undefined
+                    ? updatePayload.monto_sena
+                    : actual.monto_sena,
             codigo: meta.codigo,
             mp_preference_id: updatePayload.mp_preference_id
         })

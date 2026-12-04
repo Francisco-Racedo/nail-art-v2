@@ -464,6 +464,7 @@ export default function ListaDePrecios({ initialCms }: { initialCms?: CMSConteni
             <GiftCardModal
                 isOpen={giftCardOpen}
                 onClose={() => setGiftCardOpen(false)}
+                serviciosCatalogo={servicios}
             />
         </>
     )

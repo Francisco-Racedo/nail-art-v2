@@ -517,14 +517,17 @@ export interface GiftCardEmitida {
     codigo: string
     para_nombre: string
     de_parte_de?: string
+    celular_comprador?: string
     celular_destino?: string
     servicio: string
     monto: number
     metodo_pago: 'local' | 'transferencia' | 'mp'
     valido_hasta: string
     creado_en: string
-    estado: 'activa' | 'canjeada'
+    cobrado_en?: string
+    estado: 'pendiente_pago' | 'activa' | 'canjeada'
     canjeada_en?: string
+    origen?: 'web' | 'admin'
 }
 
 export async function obtenerGiftCardsEmitidas(): Promise<GiftCardEmitida[]> {

@@ -20,14 +20,12 @@ import {
     Save,
     RefreshCw,
     History,
-    Gift,
     Lock,
     X
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
 import { notificarCambioEnTiempoReal } from '@/app/providers'
-import GiftCardModal from '../GiftCardModal'
 import { ConfirmBottomSheetModal } from '../ui/BottomSheetModal'
 import WhatsAppActionPrompt, { abrirWhatsAppSeguro } from '../ui/WhatsAppActionPrompt'
 import {
@@ -149,7 +147,6 @@ export default function TurnoModal({
         !!modalData.ocupa_bloque_siguiente
     )
     const [guardandoServicio, setGuardandoServicio] = useState(false)
-    const [giftCardModalOpen, setGiftCardModalOpen] = useState(false)
     const [confirmSalirSinGuardar, setConfirmSalirSinGuardar] = useState(false)
 
     // 2. Estado de Fecha y Horario (Zona Horaria Argentina)
@@ -918,14 +915,6 @@ export default function TurnoModal({
                 </div>
 
                 <div className="flex items-center gap-2">
-                    <button
-                        type="button"
-                        onClick={() => setGiftCardModalOpen(true)}
-                        className="inline-flex items-center gap-1.5 bg-gradient-to-r from-pink-500 to-rose-500 hover:from-pink-600 hover:to-rose-600 text-white text-xs font-bold px-3 py-2 rounded-xl transition shadow-sm cursor-pointer"
-                    >
-                        <Gift className="w-3.5 h-3.5" />
-                        Emitir Gift Card
-                    </button>
                     <button
                         type="button"
                         onClick={handleCopiarLinkCliente}
@@ -2261,20 +2250,6 @@ export default function TurnoModal({
                 confirmLabel="Sí, Eliminar Turno"
                 cancelLabel="Cancelar"
                 variant="danger"
-            />
-
-            {/* Modal de Emisión de Gift Card digital */}
-            <GiftCardModal
-                isOpen={giftCardModalOpen}
-                onClose={() => setGiftCardModalOpen(false)}
-                isAdmin={true}
-                defaultServicio={servicioElegido.split('(')[0].trim()}
-                clienteDestino={{
-                    nombre: nombreCliente || modalData.cliente,
-                    celular: celularCliente || modalData.celular
-                }}
-                config={config}
-                serviciosCatalogo={serviciosCatalogo}
             />
 
             {/* Modal de Planilla Pre-Turno y Salud */}

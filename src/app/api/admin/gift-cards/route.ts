@@ -6,11 +6,13 @@ import {
     obtenerGiftCardsEmitidas,
     guardarGiftCardsEmitidas
 } from '@/lib/reservas-server'
+import { notificarCambioServidor } from '@/lib/realtime-server'
 
 const CreateGiftCardSchema = z.object({
     codigo: z.string().min(3).max(20).optional(),
     para_nombre: z.string().min(1).max(80),
     de_parte_de: z.string().max(80).optional(),
+    celular_comprador: z.string().max(30).optional(),
     celular_destino: z.string().max(30).optional(),
     servicio: z.string().min(2).max(200),
     monto: z.number().min(0).max(5000000),
@@ -20,7 +22,10 @@ const CreateGiftCardSchema = z.object({
 
 const UpdateGiftCardSchema = z.object({
     id: z.string().min(1),
-    estado: z.enum(['activa', 'canjeada'])
+    estado: z.enum(['pendiente_pago', 'activa', 'canjeada']),
+    metodo_pago: z.enum(['local', 'transferencia', 'mp']).optional(),
+    monto: z.number().min(0).max(5000000).optional(),
+    celular_destino: z.string().max(30).optional()
 })
 
 export async function GET() {
@@ -59,21 +64,26 @@ export async function POST(request: Request) {
             return NextResponse.json({ giftCard: existente, yaExistia: true })
         }
 
+        const nowIso = new Date().toISOString()
         const nueva: GiftCardEmitida = {
             id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
             codigo,
             para_nombre: d.para_nombre.trim(),
             de_parte_de: d.de_parte_de?.trim() || undefined,
-            celular_destino: d.celular_destino?.trim() || undefined,
+            celular_comprador: d.celular_comprador?.replace(/\D/g, '') || undefined,
+            celular_destino: d.celular_destino?.replace(/\D/g, '') || undefined,
             servicio: d.servicio.trim(),
             monto: Math.round(d.monto),
             metodo_pago: d.metodo_pago,
             valido_hasta: d.valido_hasta,
-            creado_en: new Date().toISOString(),
-            estado: 'activa'
+            creado_en: nowIso,
+            cobrado_en: nowIso,
+            estado: 'activa',
+            origen: 'admin'
         }
 
         await guardarGiftCardsEmitidas([nueva, ...actuales].slice(0, 300))
+        notificarCambioServidor('gift_card_actualizada', { id: nueva.id }).catch(() => {})
         return NextResponse.json({ giftCard: nueva }, { status: 201 })
     } catch (e) {
         console.error('POST /api/admin/gift-cards error:', e)
@@ -97,19 +107,27 @@ export async function PATCH(request: Request) {
             return NextResponse.json({ error: 'Datos inválidos' }, { status: 400 })
         }
 
-        const { id, estado } = parsed.data
+        const { id, estado, metodo_pago, monto, celular_destino } = parsed.data
         const actuales = await obtenerGiftCardsEmitidas()
+        const nowIso = new Date().toISOString()
         const updated = actuales.map(c =>
             c.id === id
                 ? {
                       ...c,
                       estado,
-                      canjeada_en:
-                          estado === 'canjeada' ? new Date().toISOString() : undefined
+                      ...(metodo_pago ? { metodo_pago } : {}),
+                      ...(monto !== undefined ? { monto: Math.round(monto) } : {}),
+                      ...(celular_destino !== undefined
+                          ? { celular_destino: celular_destino.replace(/\D/g, '') || undefined }
+                          : {}),
+                      cobrado_en:
+                          estado === 'activa' ? c.cobrado_en || nowIso : c.cobrado_en,
+                      canjeada_en: estado === 'canjeada' ? nowIso : undefined
                   }
                 : c
         )
         await guardarGiftCardsEmitidas(updated)
+        notificarCambioServidor('gift_card_actualizada', { id, estado }).catch(() => {})
         return NextResponse.json({ success: true })
     } catch {
         return NextResponse.json(
@@ -133,5 +151,6 @@ export async function DELETE(request: Request) {
 
     const actuales = await obtenerGiftCardsEmitidas()
     await guardarGiftCardsEmitidas(actuales.filter(c => c.id !== id))
+    notificarCambioServidor('gift_card_actualizada', { id, deleted: true }).catch(() => {})
     return NextResponse.json({ success: true })
 }

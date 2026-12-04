@@ -9,15 +9,13 @@ import {
     Save,
     CheckCircle2,
     Trash2,
-    RefreshCw
+    RefreshCw,
+    Clock
 } from 'lucide-react'
 import { toast } from 'sonner'
 import BottomSheetModal from './ui/BottomSheetModal'
 import { abrirWhatsAppSeguro } from './ui/WhatsAppActionPrompt'
-import {
-    esServicioPrincipal,
-    formatMetodoPagoLabel
-} from '@/lib/utils'
+import { esServicioPrincipal, formatMetodoPagoLabel } from '@/lib/utils'
 import type { GiftCardEmitida } from '@/lib/reservas-server'
 
 export interface ServicioGiftCard {
@@ -43,10 +41,36 @@ export interface GiftCardModalProps {
         pagos_habilitados?: boolean
     } | null
     serviciosCatalogo?: ServicioGiftCard[]
+    onUpdated?: () => void
 }
 
 const generarCodigoVoucher = () =>
     `GC-${Math.floor(1000 + Math.random() * 9000)}`
+
+const construirMensajeRegalo = (params: {
+    paraNombre: string
+    deParteDe?: string
+    codigo: string
+    servicio: string
+    validoHasta: string
+    nombreNegocio: string
+    direccionSalon: string
+    urlReserva: string
+}) => {
+    const fechaLatam = params.validoHasta.split('-').reverse().join('/')
+    return `🎁✨ *¡TENÉS UNA GIFT CARD DE REGALO!* ✨🎁
+¡Hola ${params.paraNombre || 'hermosa'}! Te regalaron una experiencia en *${params.nombreNegocio}* 💅🌸
+
+_¡Nada mejora tu actitud, cómo unas uñas preciosas!_
+
+• *Código de Gift Card:* ${params.codigo}
+• *Vale por:* ${params.servicio}
+• *Válido hasta el día:* ${fechaLatam}
+${params.deParteDe ? `• *De parte de:* ${params.deParteDe}\n` : ''}
+📍 *Salón:* ${params.direccionSalon}
+📲 *Reservá tu turno online en:* ${params.urlReserva}
+o escribinos a este WhatsApp con tu código. ¡Te esperamos para mimarte! 🥂💕`
+}
 
 export default function GiftCardModal({
     isOpen,
@@ -55,18 +79,20 @@ export default function GiftCardModal({
     defaultServicio = 'Servicio de Manicuría a Elección',
     clienteDestino,
     config,
-    serviciosCatalogo
+    serviciosCatalogo,
+    onUpdated
 }: GiftCardModalProps) {
     const [tabActiva, setTabActiva] = useState<'emitir' | 'historial'>('emitir')
     const [paraNombre, setParaNombre] = useState(clienteDestino?.nombre || '')
     const [deParteDe, setDeParteDe] = useState('')
+    const [celularComprador, setCelularComprador] = useState('')
     const [celularEnvio, setCelularEnvio] = useState(clienteDestino?.celular || '')
     const [servicio, setServicio] = useState(defaultServicio)
     const [monto, setMonto] = useState<string>('')
     const [metodoPago, setMetodoPago] = useState<'local' | 'transferencia' | 'mp'>('local')
     const [codigoVoucher, setCodigoVoucher] = useState(generarCodigoVoucher)
     const [validoHasta, setValidoHasta] = useState(() => {
-        const d = new Date()
+        const d = new Date(Date.now() - 3 * 3600 * 1000)
         d.setDate(d.getDate() + 45)
         return d.toISOString().split('T')[0]
     })
@@ -78,6 +104,12 @@ export default function GiftCardModal({
     )
     const [historialCards, setHistorialCards] = useState<GiftCardEmitida[]>([])
     const [cargandoHistorial, setCargandoHistorial] = useState(false)
+
+    // Estados auxiliares para confirmar cobro o enviar WhatsApp desde la pestaña Gestionar
+    const [cobroDraft, setCobroDraft] = useState<
+        Record<string, { metodo: 'local' | 'transferencia' | 'mp'; monto: string }>
+    >({})
+    const [celDestinoDraft, setCelDestinoDraft] = useState<Record<string, string>>({})
 
     const hoyStr = new Date(Date.now() - 3 * 3600 * 1000)
         .toISOString()
@@ -106,13 +138,14 @@ export default function GiftCardModal({
 
     useEffect(() => {
         if (!isOpen) return
-        setTabActiva('emitir')
         setParaNombre(clienteDestino?.nombre || '')
         setCelularEnvio((clienteDestino?.celular || '').replace(/\D/g, ''))
+        setCelularComprador('')
         setServicio(defaultServicio || 'Servicio de Manicuría a Elección')
         setCodigoVoucher(generarCodigoVoucher())
         setGuardadoCodigo(null)
         setDeParteDe('')
+        setTabActiva('emitir')
     }, [isOpen, clienteDestino?.nombre, clienteDestino?.celular, defaultServicio])
 
     useEffect(() => {
@@ -120,15 +153,19 @@ export default function GiftCardModal({
         if (serviciosCatalogo && serviciosCatalogo.length > 0) {
             setServiciosLista(serviciosCatalogo)
         } else {
-            fetch('/api/servicios')
+            fetch('/api/servicios', { cache: 'no-store' })
                 .then(r => (r.ok ? r.json() : null))
                 .then(data => {
-                    if (Array.isArray(data?.servicios)) {
-                        setServiciosLista(data.servicios)
-                    }
+                    const arr = Array.isArray(data)
+                        ? data
+                        : Array.isArray(data?.servicios)
+                          ? data.servicios
+                          : []
+                    if (arr.length > 0) setServiciosLista(arr)
                 })
                 .catch(() => {})
         }
+
         if (isAdmin) {
             setCargandoHistorial(true)
             fetch('/api/admin/gift-cards', { cache: 'no-store' })
@@ -136,12 +173,18 @@ export default function GiftCardModal({
                 .then(data => {
                     if (Array.isArray(data?.giftCards)) {
                         setHistorialCards(data.giftCards)
+                        const hayPendientes = data.giftCards.some(
+                            (c: GiftCardEmitida) => c.estado === 'pendiente_pago'
+                        )
+                        if (hayPendientes && !clienteDestino?.nombre) {
+                            setTabActiva('historial')
+                        }
                     }
                 })
                 .catch(() => {})
                 .finally(() => setCargandoHistorial(false))
         }
-    }, [isOpen, isAdmin, serviciosCatalogo])
+    }, [isOpen, isAdmin, serviciosCatalogo, clienteDestino?.nombre])
 
     // Sincronizar monto automático cuando cambia el servicio seleccionado
     useEffect(() => {
@@ -152,34 +195,84 @@ export default function GiftCardModal({
         if (match) {
             setMonto(String(match.precio))
         } else if (servicio === 'Servicio de Manicuría a Elección') {
-            setMonto(prev => prev || '')
+            setMonto('')
         }
     }, [servicio, serviciosPrincipales, isOpen])
 
     const fechaLatam = validoHasta.split('-').reverse().join('/')
     const montoNumerico = Math.max(0, parseInt(monto.replace(/\D/g, ''), 10) || 0)
 
-    const textoWhatsAppCliente = `¡Hola! 🌸 Quiero solicitar una *GIFT CARD DE REGALO* de *${nombreNegocio}* 🎁✨
+    const pendientesCount = useMemo(
+        () => historialCards.filter(c => c.estado === 'pendiente_pago').length,
+        [historialCards]
+    )
+
+    const textoWhatsAppCliente = (codigoSolicitado: string) => `¡Hola! 🌸 Quiero solicitar una *GIFT CARD DE REGALO* de *${nombreNegocio}* 🎁✨
+• *Código de solicitud:* ${codigoSolicitado}
 • *Para:* ${paraNombre || 'Una persona especial'}
 • *De parte de:* ${deParteDe || 'Yo'}
-• *Vale por:* ${servicio}${montoNumerico > 0 ? ` ($${montoNumerico.toLocaleString('es-AR')})` : ''}
+• *Vale por:* ${servicio}${montoNumerico > 0 ? ` (Valor: $${montoNumerico.toLocaleString('es-AR')})` : ''}
 • *Válido hasta:* ${fechaLatam}
-¿Me pasás los datos para abonarla y recibir la tarjeta digital? ¡Muchas gracias! 💕`
+¿Me pasás los datos para abonarla y activar el regalo? ¡Muchas gracias! 💕`
 
-    const textoWhatsAppAdmin = `🎁✨ *¡TENÉS UNA GIFT CARD DE REGALO!* ✨🎁
-¡Hola ${paraNombre || 'hermosa'}! Te regalaron una experiencia en *${nombreNegocio}* 💅🌸
+    const textoWhatsAppAdmin = construirMensajeRegalo({
+        paraNombre,
+        deParteDe,
+        codigo: codigoVoucher,
+        servicio,
+        validoHasta,
+        nombreNegocio,
+        direccionSalon,
+        urlReserva
+    })
 
-_¡Nada mejora tu actitud, cómo unas uñas preciosas!_
+    const mensajeAEnviar = isAdmin
+        ? textoWhatsAppAdmin
+        : textoWhatsAppCliente(guardadoCodigo || codigoVoucher)
 
-• *Código de Voucher:* ${codigoVoucher}
-• *Vale por:* ${servicio}${montoNumerico > 0 ? ` ($${montoNumerico.toLocaleString('es-AR')})` : ''}
-• *Válido hasta el día:* ${fechaLatam}
-${deParteDe ? `• *De parte de:* ${deParteDe}\n` : ''}
-📍 *Salón:* ${direccionSalon}
-📲 *Reservá tu turno online en:* ${urlReserva}
-o escribinos a este WhatsApp. ¡Te esperamos para mimarte! 🥂💕`
+    const registrarSolicitudCliente = async (): Promise<string | null> => {
+        if (guardadoCodigo) return guardadoCodigo
+        if (paraNombre.trim().length < 2) {
+            toast.error('Ingresá el nombre de la persona a quien se la regalás.')
+            return null
+        }
+        if (deParteDe.trim().length < 2) {
+            toast.error('Ingresá tu nombre en "De parte de".')
+            return null
+        }
+        if (celularComprador.replace(/\D/g, '').length < 6) {
+            toast.error('Ingresá tu WhatsApp para poder coordinar el pago.')
+            return null
+        }
 
-    const mensajeAEnviar = isAdmin ? textoWhatsAppAdmin : textoWhatsAppCliente
+        setGuardando(true)
+        try {
+            const res = await fetch('/api/gift-cards', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    para_nombre: paraNombre.trim(),
+                    de_parte_de: deParteDe.trim(),
+                    celular_comprador: celularComprador.replace(/\D/g, ''),
+                    servicio
+                })
+            })
+            const data = await res.json()
+            if (!res.ok) {
+                throw new Error(data.error || 'No se pudo registrar la solicitud')
+            }
+            const cod = data.giftCard?.codigo || codigoVoucher
+            setCodigoVoucher(cod)
+            setGuardadoCodigo(cod)
+            toast.success(`Solicitud ${cod} enviada al salón ✓`)
+            return cod
+        } catch (err: any) {
+            toast.error(err.message || 'Error al registrar la Gift Card')
+            return null
+        } finally {
+            setGuardando(false)
+        }
+    }
 
     const persistirGiftCardSiAdmin = async (silencioso = false) => {
         if (!isAdmin) return true
@@ -212,6 +305,7 @@ o escribinos a este WhatsApp. ¡Te esperamos para mimarte! 🥂💕`
             if (data.giftCard && !data.yaExistia) {
                 setHistorialCards(prev => [data.giftCard, ...prev])
             }
+            onUpdated?.()
             if (!silencioso) {
                 toast.success(`Gift Card ${codigoVoucher} registrada ✓`)
             }
@@ -228,17 +322,28 @@ o escribinos a este WhatsApp. ¡Te esperamos para mimarte! 🥂💕`
         if (isAdmin) {
             const ok = await persistirGiftCardSiAdmin(false)
             if (!ok) return
-        }
-        const celLimpio = (isAdmin ? celularEnvio : whatsappSalon).replace(/\D/g, '')
-        if (isAdmin && !celLimpio) {
-            toast.info('Gift Card guardada. Ingresá un WhatsApp para enviarla directo.')
+            const celLimpio = celularEnvio.replace(/\D/g, '')
+            if (!celLimpio) {
+                toast.info('Gift Card guardada. Ingresá un WhatsApp para enviarla directo.')
+                return
+            }
+            const celFinal = celLimpio.startsWith('54') ? celLimpio : `549${celLimpio}`
+            const url = `https://wa.me/${celFinal}?text=${encodeURIComponent(textoWhatsAppAdmin)}`
+            const { bloqueado } = abrirWhatsAppSeguro(url)
+            if (bloqueado) {
+                toast.info('Si no se abrió WhatsApp, usá "Copiar Texto" y pegalo en el chat.')
+            }
             return
         }
-        const celFinal = celLimpio.startsWith('54') ? celLimpio : `549${celLimpio}`
-        const url = `https://wa.me/${celFinal}?text=${encodeURIComponent(mensajeAEnviar)}`
+
+        const cod = await registrarSolicitudCliente()
+        if (!cod) return
+        const url = `https://wa.me/${whatsappSalon}?text=${encodeURIComponent(
+            textoWhatsAppCliente(cod)
+        )}`
         const { bloqueado } = abrirWhatsAppSeguro(url)
         if (bloqueado) {
-            toast.info('Si no se abrió WhatsApp, usá "Copiar Texto" y pegalo en el chat.')
+            toast.info('Solicitud registrada. Si no se abrió WhatsApp, usá "Copiar Texto".')
         }
     }
 
@@ -250,6 +355,96 @@ o escribinos a este WhatsApp. ¡Te esperamos para mimarte! 🥂💕`
             setTimeout(() => setCopiado(false), 2500)
         } catch {
             toast.error('No se pudo copiar el texto')
+        }
+    }
+
+    const confirmarCobroYActivar = async (card: GiftCardEmitida) => {
+        const draft = cobroDraft[card.id]
+        const metodo = draft?.metodo || card.metodo_pago || 'transferencia'
+        const montoFinal =
+            draft?.monto !== undefined
+                ? Math.max(0, parseInt(draft.monto.replace(/\D/g, ''), 10) || 0)
+                : card.monto
+
+        try {
+            const res = await fetch('/api/admin/gift-cards', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    id: card.id,
+                    estado: 'activa',
+                    metodo_pago: metodo,
+                    monto: montoFinal
+                })
+            })
+            if (!res.ok) throw new Error()
+            setHistorialCards(prev =>
+                prev.map(c =>
+                    c.id === card.id
+                        ? {
+                              ...c,
+                              estado: 'activa',
+                              metodo_pago: metodo,
+                              monto: montoFinal,
+                              cobrado_en: new Date().toISOString()
+                          }
+                        : c
+                )
+            )
+            onUpdated?.()
+            toast.success(`Cobro confirmado · Gift Card ${card.codigo} activada ✓`)
+        } catch {
+            toast.error('No se pudo confirmar el cobro')
+        }
+    }
+
+    const enviarRegaloDesdeHistorial = async (card: GiftCardEmitida) => {
+        const celInput = (celDestinoDraft[card.id] ?? card.celular_destino ?? '').replace(
+            /\D/g,
+            ''
+        )
+        if (celInput && celInput !== (card.celular_destino || '')) {
+            fetch('/api/admin/gift-cards', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    id: card.id,
+                    estado: card.estado,
+                    celular_destino: celInput
+                })
+            })
+                .then(() => {
+                    setHistorialCards(prev =>
+                        prev.map(c =>
+                            c.id === card.id ? { ...c, celular_destino: celInput } : c
+                        )
+                    )
+                })
+                .catch(() => {})
+        }
+
+        const msgRegalo = construirMensajeRegalo({
+            paraNombre: card.para_nombre,
+            deParteDe: card.de_parte_de,
+            codigo: card.codigo,
+            servicio: card.servicio,
+            validoHasta: card.valido_hasta,
+            nombreNegocio,
+            direccionSalon,
+            urlReserva
+        })
+
+        const celObjetivo = celInput || (card.celular_comprador || '').replace(/\D/g, '')
+        if (!celObjetivo) {
+            toast.error('Ingresá el WhatsApp de la agasajada o copialo con "Copiar Regalo".')
+            return
+        }
+        const celFinal = celObjetivo.startsWith('54') ? celObjetivo : `549${celObjetivo}`
+        const { bloqueado } = abrirWhatsAppSeguro(
+            `https://wa.me/${celFinal}?text=${encodeURIComponent(msgRegalo)}`
+        )
+        if (bloqueado) {
+            toast.info('Usá "Copiar Regalo" si tu navegador bloqueó la ventana de WhatsApp.')
         }
     }
 
@@ -267,6 +462,7 @@ o escribinos a este WhatsApp. ¡Te esperamos para mimarte! 🥂💕`
                     c.id === card.id ? { ...c, estado: nuevoEstado } : c
                 )
             )
+            onUpdated?.()
             toast.success(
                 nuevoEstado === 'canjeada'
                     ? `Voucher ${card.codigo} marcado como canjeado`
@@ -284,6 +480,7 @@ o escribinos a este WhatsApp. ¡Te esperamos para mimarte! 🥂💕`
             })
             if (!res.ok) throw new Error()
             setHistorialCards(prev => prev.filter(c => c.id !== id))
+            onUpdated?.()
             toast.success('Gift Card eliminada del historial')
         } catch {
             toast.error('No se pudo eliminar')
@@ -301,7 +498,7 @@ o escribinos a este WhatsApp. ¡Te esperamos para mimarte! 🥂💕`
                     <Gift className="w-5 h-5" />
                 </div>
             }
-            title={isAdmin ? 'Emitir Gift Card de Regalo' : 'Regalá una Gift Card de Uñas'}
+            title={isAdmin ? 'Gestión de Gift Cards' : 'Regalá una Gift Card de Uñas'}
             subtitle={nombreNegocio}
             footer={
                 tabActiva === 'emitir' ? (
@@ -371,97 +568,252 @@ o escribinos a este WhatsApp. ¡Te esperamos para mimarte! 🥂💕`
                         <button
                             type="button"
                             onClick={() => setTabActiva('historial')}
-                            className={`flex-1 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+                            className={`flex-1 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
                                 tabActiva === 'historial'
                                     ? 'bg-white text-stone-900 shadow-xs'
                                     : 'text-stone-600 hover:text-stone-900'
                             }`}
                         >
-                            📋 Emitidas ({historialCards.length})
+                            <span>📋 Gestionar ({historialCards.length})</span>
+                            {pendientesCount > 0 && (
+                                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-stone-950">
+                                    {pendientesCount} por cobrar
+                                </span>
+                            )}
                         </button>
                     </div>
                 )}
 
                 {tabActiva === 'historial' && isAdmin ? (
-                    <div className="space-y-2.5">
+                    <div className="space-y-3">
                         {cargandoHistorial ? (
                             <p className="text-xs text-stone-500 text-center py-8">
-                                Cargando Gift Cards emitidas...
+                                Cargando Gift Cards...
                             </p>
                         ) : historialCards.length === 0 ? (
                             <div className="text-center py-8 bg-stone-50 rounded-2xl border border-stone-200 text-xs text-stone-500">
-                                Todavía no registraste ninguna Gift Card emitida.
+                                Todavía no hay Gift Cards registradas.
                             </div>
                         ) : (
                             historialCards.map(card => {
                                 const vencida =
                                     card.estado === 'activa' && card.valido_hasta < hoyStr
+                                const draft = cobroDraft[card.id]
+                                const metodoDraft = draft?.metodo || card.metodo_pago || 'transferencia'
+                                const montoDraft =
+                                    draft?.monto !== undefined
+                                        ? draft.monto
+                                        : card.monto > 0
+                                          ? String(card.monto)
+                                          : ''
+                                const celDestVal =
+                                    celDestinoDraft[card.id] ?? card.celular_destino ?? ''
+
                                 return (
                                     <div
                                         key={card.id}
-                                        className="rounded-2xl border border-stone-200 bg-white p-3.5 text-xs space-y-2 shadow-2xs"
+                                        className={`rounded-2xl border p-3.5 text-xs space-y-2.5 shadow-2xs ${
+                                            card.estado === 'pendiente_pago'
+                                                ? 'border-amber-300 bg-amber-50/40'
+                                                : 'border-stone-200 bg-white'
+                                        }`}
                                     >
                                         <div className="flex items-center justify-between gap-2">
-                                            <div className="flex items-center gap-2">
+                                            <div className="flex items-center gap-2 flex-wrap">
                                                 <span className="font-black text-rose-600 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md">
                                                     {card.codigo}
                                                 </span>
                                                 <span className="font-bold text-stone-900">
-                                                    {card.para_nombre}
+                                                    Para: {card.para_nombre}
                                                 </span>
+                                                {card.origen === 'web' && (
+                                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-100 text-sky-800">
+                                                        Web
+                                                    </span>
+                                                )}
                                             </div>
                                             <span
-                                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                                                    card.estado === 'canjeada'
-                                                        ? 'bg-stone-100 text-stone-600 border-stone-200'
-                                                        : vencida
-                                                          ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                                          : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                                                    card.estado === 'pendiente_pago'
+                                                        ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                                        : card.estado === 'canjeada'
+                                                          ? 'bg-stone-100 text-stone-600 border-stone-200'
+                                                          : vencida
+                                                            ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                                 }`}
                                             >
-                                                {card.estado === 'canjeada'
-                                                    ? '✓ Canjeada'
-                                                    : vencida
-                                                      ? 'Vencida'
-                                                      : 'Activa'}
+                                                {card.estado === 'pendiente_pago'
+                                                    ? '⏳ Pendiente de pago'
+                                                    : card.estado === 'canjeada'
+                                                      ? '🎁 Canjeada'
+                                                      : vencida
+                                                        ? 'Vencida'
+                                                        : '✅ Activa'}
                                             </span>
                                         </div>
+
                                         <div className="text-stone-600 flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
                                             <span>💅 {card.servicio}</span>
                                             {card.monto > 0 && (
-                                                <span className="font-bold text-stone-900">
+                                                <span className="font-black text-stone-900">
                                                     ${card.monto.toLocaleString('es-AR')}
                                                 </span>
                                             )}
-                                            <span>
-                                                💳 {formatMetodoPagoLabel(card.metodo_pago)}
-                                            </span>
+                                            {card.de_parte_de && (
+                                                <span>
+                                                    🎁 De: <strong>{card.de_parte_de}</strong>
+                                                    {card.celular_comprador
+                                                        ? ` (${card.celular_comprador})`
+                                                        : ''}
+                                                </span>
+                                            )}
+                                            {card.estado !== 'pendiente_pago' && (
+                                                <span>
+                                                    💳 {formatMetodoPagoLabel(card.metodo_pago)}
+                                                </span>
+                                            )}
                                             <span>
                                                 📅 Vence:{' '}
                                                 {card.valido_hasta.split('-').reverse().join('/')}
                                             </span>
-                                            {card.de_parte_de && (
-                                                <span>🎁 De: {card.de_parte_de}</span>
-                                            )}
                                         </div>
+
+                                        {card.estado === 'pendiente_pago' && (
+                                            <div className="bg-white rounded-xl border border-amber-200 p-2.5 space-y-2">
+                                                <div className="grid grid-cols-2 gap-2">
+                                                    <div>
+                                                        <label className="block text-[10px] font-bold text-stone-500 uppercase mb-0.5">
+                                                            Monto cobrado ($)
+                                                        </label>
+                                                        <input
+                                                            type="number"
+                                                            min={0}
+                                                            step={500}
+                                                            placeholder="Importe $"
+                                                            value={montoDraft}
+                                                            onChange={e =>
+                                                                setCobroDraft(prev => ({
+                                                                    ...prev,
+                                                                    [card.id]: {
+                                                                        metodo: metodoDraft,
+                                                                        monto: e.target.value
+                                                                    }
+                                                                }))
+                                                            }
+                                                            className="w-full border border-stone-200 rounded-lg px-2 py-1.5 text-xs font-bold text-stone-900"
+                                                        />
+                                                    </div>
+                                                    <div>
+                                                        <label className="block text-[10px] font-bold text-stone-500 uppercase mb-0.5">
+                                                            Medio de pago
+                                                        </label>
+                                                        <select
+                                                            value={metodoDraft}
+                                                            onChange={e =>
+                                                                setCobroDraft(prev => ({
+                                                                    ...prev,
+                                                                    [card.id]: {
+                                                                        metodo: e.target.value as
+                                                                            | 'local'
+                                                                            | 'transferencia'
+                                                                            | 'mp',
+                                                                        monto: montoDraft
+                                                                    }
+                                                                }))
+                                                            }
+                                                            className="w-full border border-stone-200 rounded-lg px-2 py-1.5 text-xs font-bold text-stone-900 bg-white"
+                                                        >
+                                                            <option value="transferencia">
+                                                                Transferencia
+                                                            </option>
+                                                            <option value="local">Efectivo</option>
+                                                            <option value="mp">Mercado Pago</option>
+                                                        </select>
+                                                    </div>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => confirmarCobroYActivar(card)}
+                                                    className="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                                                >
+                                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                                    Confirmar Cobro y Activar Gift Card
+                                                </button>
+                                            </div>
+                                        )}
+
+                                        {card.estado === 'activa' && (
+                                            <div className="bg-stone-50 rounded-xl border border-stone-200 p-2 flex flex-wrap items-center gap-2">
+                                                <input
+                                                    type="tel"
+                                                    placeholder="WhatsApp agasajada (opcional)"
+                                                    value={celDestVal}
+                                                    onChange={e =>
+                                                        setCelDestinoDraft(prev => ({
+                                                            ...prev,
+                                                            [card.id]: e.target.value.replace(
+                                                                /\D/g,
+                                                                ''
+                                                            )
+                                                        }))
+                                                    }
+                                                    className="flex-1 min-w-[140px] bg-white border border-stone-200 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-stone-900"
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => enviarRegaloDesdeHistorial(card)}
+                                                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                                                >
+                                                    <Send className="w-3 h-3" />
+                                                    Enviar Regalo
+                                                </button>
+                                            </div>
+                                        )}
+
                                         <div className="flex items-center justify-end gap-2 pt-1 border-t border-stone-100">
-                                            <button
-                                                type="button"
-                                                onClick={() => toggleEstadoCard(card)}
-                                                className="px-2.5 py-1 rounded-lg border border-stone-200 bg-stone-50 hover:bg-stone-100 text-[11px] font-bold text-stone-700 flex items-center gap-1 cursor-pointer"
-                                            >
-                                                {card.estado === 'activa' ? (
-                                                    <>
-                                                        <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                                        Marcar Canjeada
-                                                    </>
-                                                ) : (
-                                                    <>
-                                                        <RefreshCw className="w-3 h-3 text-indigo-600" />
-                                                        Reactivar
-                                                    </>
-                                                )}
-                                            </button>
+                                            {card.estado === 'activa' && (
+                                                <button
+                                                    type="button"
+                                                    onClick={async () => {
+                                                        const msg = construirMensajeRegalo({
+                                                            paraNombre: card.para_nombre,
+                                                            deParteDe: card.de_parte_de,
+                                                            codigo: card.codigo,
+                                                            servicio: card.servicio,
+                                                            validoHasta: card.valido_hasta,
+                                                            nombreNegocio,
+                                                            direccionSalon,
+                                                            urlReserva
+                                                        })
+                                                        await navigator.clipboard.writeText(msg)
+                                                        toast.success('Regalo copiado sin importe ✓')
+                                                    }}
+                                                    className="px-2.5 py-1 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-[11px] font-bold text-stone-700 flex items-center gap-1 cursor-pointer"
+                                                >
+                                                    <Copy className="w-3 h-3" />
+                                                    Copiar Regalo
+                                                </button>
+                                            )}
+                                            {card.estado !== 'pendiente_pago' && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => toggleEstadoCard(card)}
+                                                    className="px-2.5 py-1 rounded-lg border border-stone-200 bg-stone-50 hover:bg-stone-100 text-[11px] font-bold text-stone-700 flex items-center gap-1 cursor-pointer"
+                                                >
+                                                    {card.estado === 'activa' ? (
+                                                        <>
+                                                            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                                                            Marcar Canjeada
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <RefreshCw className="w-3 h-3 text-indigo-600" />
+                                                            Reactivar
+                                                        </>
+                                                    )}
+                                                </button>
+                                            )}
                                             <button
                                                 type="button"
                                                 onClick={() => eliminarCard(card.id)}
@@ -478,7 +830,7 @@ o escribinos a este WhatsApp. ¡Te esperamos para mimarte! 🥂💕`
                     </div>
                 ) : (
                     <>
-                        {/* Tarjeta Visual de la Gift Card */}
+                        {/* Tarjeta Visual de la Gift Card (NUNCA muestra importe $) */}
                         <div className="relative rounded-2xl p-4 sm:p-6 bg-gradient-to-br from-[#FFF5F7] via-[#FFEBF0] to-[#FCE7ED] border-2 border-rose-200/80 shadow-md overflow-hidden text-center">
                             <div className="absolute -top-10 -right-10 w-32 h-32 bg-pink-300/20 rounded-full blur-2xl pointer-events-none" />
                             <div className="absolute -bottom-10 -left-10 w-32 h-32 bg-rose-400/20 rounded-full blur-2xl pointer-events-none" />
@@ -488,9 +840,9 @@ o escribinos a este WhatsApp. ¡Te esperamos para mimarte! 🥂💕`
                                     <span className="text-[10px] font-black tracking-[0.25em] uppercase text-rose-500">
                                         EXPERIENCIA EXCLUSIVA
                                     </span>
-                                    {isAdmin && (
+                                    {(isAdmin || guardadoCodigo) && (
                                         <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-white/90 text-rose-700 border border-rose-200">
-                                            {codigoVoucher}
+                                            {guardadoCodigo || codigoVoucher}
                                         </span>
                                     )}
                                 </div>
@@ -502,20 +854,13 @@ o escribinos a este WhatsApp. ¡Te esperamos para mimarte! 🥂💕`
                                 </p>
 
                                 <div className="space-y-2 text-left bg-white/95 rounded-xl p-3.5 border border-rose-200/70 text-xs">
-                                    <div className="flex items-start justify-between gap-2">
-                                        <div>
-                                            <span className="text-[10px] font-bold uppercase tracking-wider text-rose-600 block">
-                                                Vale por:
-                                            </span>
-                                            <p className="font-bold text-stone-900 text-sm">
-                                                {servicio || 'Servicio a elección'}
-                                            </p>
-                                        </div>
-                                        {montoNumerico > 0 && (
-                                            <span className="text-sm font-black text-rose-600 shrink-0">
-                                                ${montoNumerico.toLocaleString('es-AR')}
-                                            </span>
-                                        )}
+                                    <div>
+                                        <span className="text-[10px] font-bold uppercase tracking-wider text-rose-600 block">
+                                            Vale por:
+                                        </span>
+                                        <p className="font-bold text-stone-900 text-sm">
+                                            {servicio || 'Servicio a elección'}
+                                        </p>
                                     </div>
                                     <div className="grid grid-cols-2 gap-2 pt-2 border-t border-rose-100">
                                         <div>
@@ -570,7 +915,7 @@ o escribinos a este WhatsApp. ¡Te esperamos para mimarte! 🥂💕`
                                 </div>
                                 <div>
                                     <label className="block font-bold text-stone-700 mb-1">
-                                        De parte de (Opcional)
+                                        De parte de {isAdmin ? '(Opcional)' : '*'}
                                     </label>
                                     <input
                                         type="text"
@@ -582,10 +927,27 @@ o escribinos a este WhatsApp. ¡Te esperamos para mimarte! 🥂💕`
                                 </div>
                             </div>
 
+                            {!isAdmin && (
+                                <div>
+                                    <label className="block font-bold text-stone-700 mb-1">
+                                        Tu WhatsApp * (para coordinar el pago)
+                                    </label>
+                                    <input
+                                        type="tel"
+                                        placeholder="Ej: 3814556677 (sin 0 ni 15)"
+                                        value={celularComprador}
+                                        onChange={e =>
+                                            setCelularComprador(e.target.value.replace(/\D/g, ''))
+                                        }
+                                        className="w-full bg-white border border-stone-200 rounded-xl px-3 py-2.5 text-stone-900 focus:outline-none focus:ring-2 focus:ring-rose-400 font-medium"
+                                    />
+                                </div>
+                            )}
+
                             {isAdmin && (
                                 <div>
                                     <label className="block font-bold text-stone-700 mb-1">
-                                        WhatsApp para enviar (Sin 0 ni 15)
+                                        WhatsApp de la agasajada (para enviar el regalo)
                                     </label>
                                     <input
                                         type="tel"
@@ -626,68 +988,87 @@ o escribinos a este WhatsApp. ¡Te esperamos para mimarte! 🥂💕`
                                 </select>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <div>
-                                    <label className="block font-bold text-stone-700 mb-1">
-                                        Valor / Monto ($)
-                                    </label>
-                                    <input
-                                        type="number"
-                                        min={0}
-                                        step={500}
-                                        placeholder="Ej: 24000"
-                                        value={monto}
-                                        onChange={e => setMonto(e.target.value)}
-                                        className="w-full bg-white border border-stone-200 rounded-xl px-3 py-2.5 text-stone-900 focus:outline-none focus:ring-2 focus:ring-rose-400 font-bold"
-                                    />
+                            {!isAdmin && (
+                                <div className="rounded-xl bg-white border border-rose-200/80 px-3 py-2.5 text-[11px] text-stone-700 flex items-center justify-between gap-2">
+                                    <span>
+                                        {montoNumerico > 0
+                                            ? 'Valor del servicio a abonar:'
+                                            : 'Servicio a elección:'}
+                                    </span>
+                                    <span className="font-black text-rose-600">
+                                        {montoNumerico > 0
+                                            ? `$${montoNumerico.toLocaleString('es-AR')}`
+                                            : 'A coordinar con el salón'}
+                                    </span>
                                 </div>
-                                <div>
-                                    <label className="block font-bold text-stone-700 mb-1">
-                                        Válido hasta:
-                                    </label>
-                                    <input
-                                        type="date"
-                                        min={hoyStr}
-                                        value={validoHasta}
-                                        onChange={e => setValidoHasta(e.target.value)}
-                                        className="w-full bg-white border border-stone-200 rounded-xl px-3 py-2.5 text-stone-900 focus:outline-none focus:ring-2 focus:ring-rose-400 font-medium"
-                                    />
-                                </div>
-                            </div>
+                            )}
 
                             {isAdmin && (
-                                <div>
-                                    <label className="block font-bold text-stone-700 mb-1">
-                                        Medio de Pago Cobrado
-                                    </label>
-                                    <select
-                                        value={metodoPago}
-                                        onChange={e =>
-                                            setMetodoPago(
-                                                e.target.value as
-                                                    | 'local'
-                                                    | 'transferencia'
-                                                    | 'mp'
-                                            )
-                                        }
-                                        className="w-full bg-white border border-stone-200 rounded-xl px-3 py-2.5 text-stone-900 font-bold focus:outline-none focus:ring-2 focus:ring-rose-400"
-                                    >
-                                        <option value="local">💵 Efectivo / En el Salón</option>
-                                        <option value="transferencia">
-                                            🏦 Transferencia / Alias
-                                        </option>
-                                        <option value="mp">💳 Mercado Pago</option>
-                                    </select>
-                                </div>
+                                <>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div>
+                                            <label className="block font-bold text-stone-700 mb-1">
+                                                Valor / Monto ($) — uso interno
+                                            </label>
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                step={500}
+                                                placeholder="Ej: 24000"
+                                                value={monto}
+                                                onChange={e => setMonto(e.target.value)}
+                                                className="w-full bg-white border border-stone-200 rounded-xl px-3 py-2.5 text-stone-900 focus:outline-none focus:ring-2 focus:ring-rose-400 font-bold"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block font-bold text-stone-700 mb-1">
+                                                Válido hasta:
+                                            </label>
+                                            <input
+                                                type="date"
+                                                min={hoyStr}
+                                                value={validoHasta}
+                                                onChange={e => setValidoHasta(e.target.value)}
+                                                className="w-full bg-white border border-stone-200 rounded-xl px-3 py-2.5 text-stone-900 focus:outline-none focus:ring-2 focus:ring-rose-400 font-medium"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label className="block font-bold text-stone-700 mb-1">
+                                            Medio de Pago Cobrado (uso interno)
+                                        </label>
+                                        <select
+                                            value={metodoPago}
+                                            onChange={e =>
+                                                setMetodoPago(
+                                                    e.target.value as
+                                                        | 'local'
+                                                        | 'transferencia'
+                                                        | 'mp'
+                                                )
+                                            }
+                                            className="w-full bg-white border border-stone-200 rounded-xl px-3 py-2.5 text-stone-900 font-bold focus:outline-none focus:ring-2 focus:ring-rose-400"
+                                        >
+                                            <option value="local">
+                                                💵 Efectivo / En el Salón
+                                            </option>
+                                            <option value="transferencia">
+                                                🏦 Transferencia / Alias
+                                            </option>
+                                            <option value="mp">💳 Mercado Pago</option>
+                                        </select>
+                                    </div>
+                                </>
                             )}
                         </div>
 
                         <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2">
-                            <span>💵</span>
+                            <Clock className="w-4 h-4 shrink-0 text-emerald-600" />
                             <span>
-                                <strong>Medios de pago aceptados:</strong> Efectivo,
-                                Transferencia bancaria
-                                {config?.pagos_habilitados ? ' y Mercado Pago' : ''}.
+                                {isAdmin
+                                    ? 'El importe y medio de pago se guardan solo en tu registro interno; no aparecen en la tarjeta ni en el mensaje para la agasajada.'
+                                    : `Medios de pago aceptados: Efectivo y Transferencia bancaria${config?.pagos_habilitados ? ' y Mercado Pago' : ''}. El importe no se muestra en la tarjeta de regalo.`}
                             </span>
                         </div>
                     </>

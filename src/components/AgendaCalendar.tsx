@@ -14,11 +14,13 @@ import {
     Clock,
     SlidersHorizontal,
     Sun,
-    Moon
+    Moon,
+    Gift
 } from 'lucide-react'
 import WeekNavigator from './admin/WeekNavigator'
 import EventGrid from './admin/EventGrid'
 import TurnoModal from './admin/TurnoModal'
+import GiftCardModal from './GiftCardModal'
 import RecordatoriosMananaPanel from './admin/RecordatoriosMananaPanel'
 import {
     PREGUNTAS_PLANILLA_SALUD,
@@ -147,6 +149,8 @@ export default function AgendaCalendar({
 
     const [mounted, setMounted] = useState(false)
     const [modalData, setModalData] = useState<ModalData | null>(null)
+    const [giftCardModalOpen, setGiftCardModalOpen] = useState(false)
+    const [giftCardsPendientes, setGiftCardsPendientes] = useState(0)
     const [vistaActiva, setVistaActiva] = useState<
         'calendario' | 'recordatorios_manana' | 'panorama_turnos' | 'detalle_turno'
     >('calendario')
@@ -248,8 +252,27 @@ export default function AgendaCalendar({
             } catch {}
         }
 
+        const refrescarGiftCardsPendientes = async () => {
+            try {
+                const res = await fetch('/api/admin/gift-cards', { cache: 'no-store' })
+                if (res.ok && isMounted) {
+                    const data = await res.json()
+                    if (Array.isArray(data.giftCards)) {
+                        setGiftCardsPendientes(
+                            data.giftCards.filter(
+                                (c: any) => c.estado === 'pendiente_pago'
+                            ).length
+                        )
+                    }
+                }
+            } catch {}
+        }
+
+        refrescarGiftCardsPendientes()
+
         const handleSyncEvent = () => {
             refrescarTurnos()
+            refrescarGiftCardsPendientes()
         }
 
         window.addEventListener('nail_art_sync_event', handleSyncEvent)
@@ -929,6 +952,20 @@ export default function AgendaCalendar({
                     >
                         <span className="shrink-0 leading-none">📊</span>
                         <span className="text-left">Panorama (Semana / Quincena / Mes)</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={() => setGiftCardModalOpen(true)}
+                        className="px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-black transition flex items-center justify-start gap-2 text-left bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 cursor-pointer"
+                    >
+                        <Gift className="w-4 h-4 text-rose-600 shrink-0" />
+                        <span className="text-left">Gift Cards</span>
+                        {giftCardsPendientes > 0 && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full font-black bg-amber-400 text-stone-950 shadow-2xs shrink-0">
+                                {giftCardsPendientes} por cobrar
+                            </span>
+                        )}
                     </button>
 
                     {modalData && (
@@ -2353,6 +2390,29 @@ export default function AgendaCalendar({
                 </>
             )}
             </div>
+
+            <GiftCardModal
+                isOpen={giftCardModalOpen}
+                onClose={() => setGiftCardModalOpen(false)}
+                isAdmin={true}
+                defaultServicio="Servicio de Manicuría a Elección"
+                config={config}
+                serviciosCatalogo={serviciosLista}
+                onUpdated={() => {
+                    fetch('/api/admin/gift-cards', { cache: 'no-store' })
+                        .then(r => (r.ok ? r.json() : null))
+                        .then(data => {
+                            if (Array.isArray(data?.giftCards)) {
+                                setGiftCardsPendientes(
+                                    data.giftCards.filter(
+                                        (c: any) => c.estado === 'pendiente_pago'
+                                    ).length
+                                )
+                            }
+                        })
+                        .catch(() => {})
+                }}
+            />
         </div>
     )
 }

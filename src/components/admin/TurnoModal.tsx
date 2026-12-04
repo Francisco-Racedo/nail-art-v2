@@ -150,6 +150,7 @@ export default function TurnoModal({
     )
     const [guardandoServicio, setGuardandoServicio] = useState(false)
     const [giftCardModalOpen, setGiftCardModalOpen] = useState(false)
+    const [confirmSalirSinGuardar, setConfirmSalirSinGuardar] = useState(false)
 
     // 2. Estado de Fecha y Horario (Zona Horaria Argentina)
     const [nuevaFecha, setNuevaFecha] = useState(modalData.fecha)
@@ -576,6 +577,9 @@ export default function TurnoModal({
             ...payload,
             ...(data.estado_pago !== undefined ? { estado_pago: data.estado_pago } : {}),
             ...(data.monto_sena !== undefined ? { monto_sena: data.monto_sena } : {}),
+            ...(data.notificacion_enviada !== undefined
+                ? { notificacion_enviada: data.notificacion_enviada }
+                : {}),
             ...(data.mp_preference_id ? { mp_preference_id: data.mp_preference_id } : {})
         })
         router.refresh()
@@ -678,6 +682,7 @@ export default function TurnoModal({
                           fecha: nuevaFecha,
                           hora: horaElegida,
                           reprogramado: true,
+                          notificacion_enviada: false,
                           estado:
                               prev.estado === 'reprogramar'
                                   ? 'confirmado'
@@ -855,6 +860,39 @@ export default function TurnoModal({
         return Array.from(set).sort()
     }, [horariosDelDia, config, nuevaFecha, modalData.fecha, modalData.hora])
 
+    const handleCopiarLinkCliente = async () => {
+        try {
+            if (navigator.clipboard && window.isSecureContext) {
+                await navigator.clipboard.writeText(linkSeguimiento)
+                toast.success('Enlace de seguimiento copiado al portapapeles')
+                return
+            }
+            const inputTemp = document.createElement('textarea')
+            inputTemp.value = linkSeguimiento
+            inputTemp.style.position = 'fixed'
+            inputTemp.style.opacity = '0'
+            document.body.appendChild(inputTemp)
+            inputTemp.select()
+            const ok = document.execCommand('copy')
+            document.body.removeChild(inputTemp)
+            if (ok) {
+                toast.success('Enlace de seguimiento copiado al portapapeles')
+            } else {
+                toast.error('No se pudo copiar automáticamente. Copialo desde "Ver página del turno".')
+            }
+        } catch {
+            toast.error('No se pudo copiar automáticamente al portapapeles.')
+        }
+    }
+
+    const handleVolverGrilla = () => {
+        if (hayCambiosCobroSinGuardar || hayCambiosDatosSinGuardar) {
+            setConfirmSalirSinGuardar(true)
+            return
+        }
+        setModalData(null)
+    }
+
     return (
         <div className="w-full animate-in fade-in duration-300">
             {/* Barra superior de navegación de la Pestaña del Turno */}
@@ -862,7 +900,7 @@ export default function TurnoModal({
                 <div className="flex items-center gap-3">
                     <button
                         type="button"
-                        onClick={() => setModalData(null)}
+                        onClick={handleVolverGrilla}
                         className="inline-flex items-center gap-2 bg-stone-900 hover:bg-stone-800 text-white text-xs sm:text-sm font-bold px-4 py-2.5 rounded-xl shadow-sm transition cursor-pointer"
                     >
                         <ArrowLeft className="w-4 h-4" />
@@ -890,10 +928,7 @@ export default function TurnoModal({
                     </button>
                     <button
                         type="button"
-                        onClick={() => {
-                            navigator.clipboard?.writeText(linkSeguimiento)
-                            toast.success('Enlace de seguimiento copiado al portapapeles')
-                        }}
+                        onClick={handleCopiarLinkCliente}
                         className="inline-flex items-center gap-1.5 bg-white hover:bg-stone-50 text-stone-700 border border-stone-200 text-xs font-bold px-3 py-2 rounded-xl transition cursor-pointer"
                     >
                         <Copy className="w-3.5 h-3.5 text-rose-500" />
@@ -2199,6 +2234,21 @@ export default function TurnoModal({
                 }
                 cancelLabel="Volver"
                 variant={estadoPorConfirmar === 'cancelado' ? 'danger' : 'warning'}
+            />
+
+            {/* Modal Slide-Up de aviso por cambios sin guardar al volver */}
+            <ConfirmBottomSheetModal
+                isOpen={confirmSalirSinGuardar}
+                onClose={() => setConfirmSalirSinGuardar(false)}
+                onConfirm={() => {
+                    setConfirmSalirSinGuardar(false)
+                    setModalData(null)
+                }}
+                title="Tenés cambios sin guardar"
+                description="Modificaste datos del servicio, cobro o ficha de la clienta y todavía no presionaste Guardar. Si volvés ahora, esos cambios se perderán."
+                confirmLabel="Salir sin guardar"
+                cancelLabel="Seguir editando"
+                variant="warning"
             />
 
             {/* Modal Slide-Up de confirmación para eliminar turno */}

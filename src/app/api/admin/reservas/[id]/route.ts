@@ -198,6 +198,7 @@ export async function PATCH(
                 updatePayload.fecha = targetFecha
                 updatePayload.horario = targetHora
                 updatePayload.reprogramado = true
+                updatePayload.notificacion_enviada = false
                 if (meta.subEstado === 'reprogramar') {
                     meta.subEstado = undefined
                 }
@@ -440,6 +441,10 @@ export async function PATCH(
                 updatePayload.monto_sena !== undefined
                     ? updatePayload.monto_sena
                     : actual.monto_sena,
+            notificacion_enviada:
+                updatePayload.notificacion_enviada !== undefined
+                    ? updatePayload.notificacion_enviada
+                    : actual.notificacion_enviada,
             codigo: meta.codigo,
             mp_preference_id: updatePayload.mp_preference_id
         })

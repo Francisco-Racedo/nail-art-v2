@@ -232,20 +232,40 @@ export async function reprogramarMasivoImprevisto(input: {
                 return { error: 'Debés elegir una fecha de destino distinta.' }
             }
 
-            const { data: existentesDestino } = await supabaseAdmin
-                .from('reservas')
-                .select('id, horario, estado, mp_preference_id')
-                .eq('fecha', destino)
+            const [{ data: existentesDestino }, cfgDestino] = await Promise.all([
+                supabaseAdmin
+                    .from('reservas')
+                    .select('id, horario, estado, mp_preference_id')
+                    .eq('fecha', destino),
+                getConfigCompleta()
+            ])
 
-            const horasOcupadasDestino = new Set(
-                (existentesDestino || [])
-                    .filter(r => esTurnoActivoEnGrilla(r))
-                    .map(r => (r.horario || '').substring(0, 5))
-            )
+            const horariosDestino = getHorariosDelDia(destino, cfgDestino).horarios
+            const horasOcupadasDestino = new Set<string>()
+            for (const r of existentesDestino || []) {
+                if (!esTurnoActivoEnGrilla(r)) continue
+                const h = (r.horario || '').replace(/^~/, '').split('#')[0].substring(0, 5)
+                if (h) horasOcupadasDestino.add(h)
+                const rMeta = parseReservaMeta(r.mp_preference_id, r.id)
+                if (rMeta.ocupaBloqueSiguiente) {
+                    const idx = horariosDestino.indexOf(h)
+                    if (idx >= 0 && idx + 1 < horariosDestino.length) {
+                        horasOcupadasDestino.add(horariosDestino[idx + 1])
+                    }
+                }
+            }
 
-            const conflictos = afectados.filter(a =>
-                horasOcupadasDestino.has((a.horario || '').substring(0, 5))
-            )
+            const conflictos = afectados.filter(a => {
+                const h = (a.horario || '').replace(/^~/, '').split('#')[0].substring(0, 5)
+                if (horasOcupadasDestino.has(h)) return true
+                const aMeta = parseReservaMeta(a.mp_preference_id, a.id)
+                if (aMeta.ocupaBloqueSiguiente) {
+                    const idx = horariosDestino.indexOf(h)
+                    if (idx < 0 || idx + 1 >= horariosDestino.length) return true
+                    if (horasOcupadasDestino.has(horariosDestino[idx + 1])) return true
+                }
+                return false
+            })
             if (conflictos.length > 0) {
                 return {
                     error: `La fecha destino (${destino.split('-').reverse().join('/')}) ya tiene ocupados los horarios: ${conflictos.map(c => (c.horario || '').substring(0, 5)).join(', ')}. Usá el modo "El cliente elige desde su link" o elegí otra fecha.`
@@ -277,6 +297,7 @@ export async function reprogramarMasivoImprevisto(input: {
                     .update({
                         fecha: destino,
                         reprogramado: true,
+                        notificacion_enviada: false,
                         mp_preference_id: serializeReservaMeta(nuevoMeta)
                     })
                     .eq('id', r.id)

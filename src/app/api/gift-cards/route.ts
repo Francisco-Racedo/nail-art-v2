@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { createServiceClient } from '@/lib/supabase/service'
+import { extractClientIp } from '@/lib/auth-admin'
+import { checkMemoryRateLimit } from '@/lib/rate-limit'
 import {
     GiftCardEmitida,
     obtenerGiftCardsEmitidas,
@@ -18,6 +20,14 @@ const SolicitarGiftCardSchema = z.object({
 
 export async function POST(request: Request) {
     try {
+        const ip = extractClientIp(request)
+        if (!checkMemoryRateLimit('gift-cards-post', ip, 8, 10 * 60_000)) {
+            return NextResponse.json(
+                { error: 'Demasiadas solicitudes. Esperá unos minutos antes de enviar otra Gift Card.' },
+                { status: 429 }
+            )
+        }
+
         const body = await request.json()
         const parsed = SolicitarGiftCardSchema.safeParse(body)
         if (!parsed.success) {

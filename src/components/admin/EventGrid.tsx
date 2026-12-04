@@ -35,6 +35,7 @@ interface EventGridProps {
     handleEventClick: (r: Reserva) => void
     onSelectFreeSlot?: (horario: string) => void
     onConfirmarRapido?: (r: Reserva) => void
+    confirmandoId?: number | null
 }
 
 const parsePrecioGrilla = (str: string) => {
@@ -51,7 +52,8 @@ export default function EventGrid({
     config,
     handleEventClick,
     onSelectFreeSlot,
-    onConfirmarRapido
+    onConfirmarRapido,
+    confirmandoId
 }: EventGridProps) {
     const intervalo = Number(config?.intervalo_minutos || 90)
 
@@ -299,15 +301,20 @@ export default function EventGrid({
                                                     onConfirmarRapido && (
                                                         <button
                                                             type="button"
+                                                            disabled={confirmandoId === reserva.id}
                                                             onClick={e => {
                                                                 e.stopPropagation()
                                                                 onConfirmarRapido(reserva)
                                                             }}
-                                                            className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-2 rounded-xl shadow-sm transition flex items-center gap-1 cursor-pointer"
+                                                            className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-2 rounded-xl shadow-sm transition flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-wait"
                                                             title="Confirmar turno en 1 clic"
                                                         >
                                                             <Check className="w-3.5 h-3.5" />
-                                                            <span>Confirmar</span>
+                                                            <span>
+                                                                {confirmandoId === reserva.id
+                                                                    ? 'Confirmando...'
+                                                                    : 'Confirmar'}
+                                                            </span>
                                                         </button>
                                                     )}
                                                 <div className="flex items-center gap-1.5 text-xs font-bold text-rose-600 bg-rose-50 group-hover:bg-rose-500 group-hover:text-white border border-rose-200 group-hover:border-rose-500 px-3 py-2 rounded-xl transition-all">

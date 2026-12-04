@@ -151,6 +151,9 @@ export default function AgendaCalendar({
     const [modalData, setModalData] = useState<ModalData | null>(null)
     const [giftCardModalOpen, setGiftCardModalOpen] = useState(false)
     const [giftCardsPendientes, setGiftCardsPendientes] = useState(0)
+    const [confirmandoId, setConfirmandoId] = useState<number | null>(null)
+    const [giftCardsActivas, setGiftCardsActivas] = useState<any[]>([])
+    const [giftCardIdSel, setGiftCardIdSel] = useState('')
     const [vistaActiva, setVistaActiva] = useState<
         'calendario' | 'recordatorios_manana' | 'panorama_turnos' | 'detalle_turno'
     >('calendario')
@@ -524,6 +527,8 @@ export default function AgendaCalendar({
     }
 
     const confirmarRapido = async (r: Reserva) => {
+        if (confirmandoId === r.id) return
+        setConfirmandoId(r.id)
         const toastId = toast.loading(`Confirmando turno de ${r.nombre}...`)
         try {
             const res = await fetch(`/api/admin/reservas/${r.id}`, {
@@ -542,6 +547,8 @@ export default function AgendaCalendar({
             notificarCambioEnTiempoReal('reservas')
         } catch {
             toast.error('No se pudo confirmar el turno', { id: toastId })
+        } finally {
+            setConfirmandoId(null)
         }
     }
 
@@ -725,6 +732,18 @@ export default function AgendaCalendar({
                         [res.planillaSalud!.key]: res.planillaSalud!
                     }))
                 }
+                if (giftCardIdSel) {
+                    fetch('/api/admin/gift-cards', {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            id: giftCardIdSel,
+                            estado: 'canjeada',
+                            servicio: nuevoServicio.split('(')[0].trim()
+                        })
+                    }).catch(() => {})
+                }
+                setGiftCardIdSel('')
                 setSlotLibreElegido(null)
                 resetFormularioManual()
                 router.refresh()
@@ -2088,11 +2107,31 @@ export default function AgendaCalendar({
                                 </label>
                                 <select
                                     value={nuevoMetodoPago}
-                                    onChange={e =>
-                                        setNuevoMetodoPago(
-                                            e.target.value as 'local' | 'transferencia' | 'voucher' | 'mp'
-                                        )
-                                    }
+                                    onChange={e => {
+                                        const val = e.target.value as
+                                            | 'local'
+                                            | 'transferencia'
+                                            | 'voucher'
+                                            | 'mp'
+                                        setNuevoMetodoPago(val)
+                                        if (val === 'voucher' && giftCardsActivas.length === 0) {
+                                            fetch('/api/admin/gift-cards', { cache: 'no-store' })
+                                                .then(r => (r.ok ? r.json() : null))
+                                                .then(d => {
+                                                    if (Array.isArray(d?.giftCards)) {
+                                                        setGiftCardsActivas(
+                                                            d.giftCards.filter(
+                                                                (g: any) => g.estado === 'activa'
+                                                            )
+                                                        )
+                                                    }
+                                                })
+                                                .catch(() => {})
+                                        }
+                                        if (val !== 'voucher') {
+                                            setGiftCardIdSel('')
+                                        }
+                                    }}
                                     className="w-full bg-white border border-stone-200 rounded-xl px-3 py-2.5 text-xs font-bold text-stone-800"
                                 >
                                     <option value="local">💵 Efectivo / En el Salón</option>
@@ -2123,6 +2162,46 @@ export default function AgendaCalendar({
                                 </select>
                             </div>
                         </div>
+
+                        {(nuevoMetodoPago === 'voucher' || nuevoDescuento === 100) &&
+                            giftCardsActivas.length > 0 && (
+                                <div className="rounded-xl bg-rose-50/70 border border-rose-200 p-3">
+                                    <label className="block text-[11px] font-bold text-rose-800 uppercase mb-1">
+                                        🎁 Vincular Gift Card Activa (se marcará Canjeada al guardar)
+                                    </label>
+                                    <select
+                                        value={giftCardIdSel}
+                                        onChange={e => {
+                                            const idSel = e.target.value
+                                            setGiftCardIdSel(idSel)
+                                            const gc = giftCardsActivas.find(
+                                                (g: any) => g.id === idSel
+                                            )
+                                            if (gc) {
+                                                if (!nuevoNombre.trim() && gc.para_nombre) {
+                                                    setNuevoNombre(gc.para_nombre)
+                                                }
+                                                if (!nuevoCelular.trim() && gc.celular_destino) {
+                                                    setNuevoCelular(gc.celular_destino)
+                                                }
+                                                setNuevoDescuento(100)
+                                                setNuevoDescuentoMotivo('Voucher / Gift Card 🎁')
+                                                setNuevoEstadoPago('pagado_total')
+                                            }
+                                        }}
+                                        className="w-full bg-white border border-rose-200 rounded-xl px-3 py-2 text-xs font-bold text-stone-900"
+                                    >
+                                        <option value="">
+                                            Sin vincular código (voucher genérico)...
+                                        </option>
+                                        {giftCardsActivas.map((g: any) => (
+                                            <option key={g.id} value={g.id}>
+                                                {g.codigo} — Para: {g.para_nombre} ({g.servicio})
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            )}
 
                         {nuevoServicio && (
                             <div className="rounded-xl bg-stone-900 text-white px-4 py-3 space-y-1.5 text-xs">
@@ -2386,6 +2465,7 @@ export default function AgendaCalendar({
                 handleEventClick={handleEventClick}
                 onSelectFreeSlot={h => setSlotLibreElegido(h)}
                 onConfirmarRapido={confirmarRapido}
+                confirmandoId={confirmandoId}
             />
                 </>
             )}

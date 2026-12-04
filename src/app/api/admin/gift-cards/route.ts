@@ -29,7 +29,9 @@ const UpdateGiftCardSchema = z.object({
     monto: z.number().min(0).max(5000000).optional(),
     celular_destino: z.string().max(30).optional(),
     pagado: z.boolean().optional(),
-    cobro_pendiente_eleccion: z.boolean().optional()
+    cobro_pendiente_eleccion: z.boolean().optional(),
+    regalo_enviado: z.boolean().optional(),
+    info_comprador_enviada: z.boolean().optional()
 })
 
 export async function GET() {
@@ -121,7 +123,9 @@ export async function PATCH(request: Request) {
             monto,
             celular_destino,
             pagado,
-            cobro_pendiente_eleccion
+            cobro_pendiente_eleccion,
+            regalo_enviado,
+            info_comprador_enviada
         } = parsed.data
         const actuales = await obtenerGiftCardsEmitidas()
         const existente = actuales.find(c => c.id === id)
@@ -151,6 +155,22 @@ export async function PATCH(request: Request) {
                       ...(pagado !== undefined ? { pagado } : {}),
                       ...(cobro_pendiente_eleccion !== undefined
                           ? { cobro_pendiente_eleccion }
+                          : {}),
+                      ...(regalo_enviado !== undefined
+                          ? {
+                                regalo_enviado,
+                                regalo_enviado_en: regalo_enviado
+                                    ? c.regalo_enviado_en || nowIso
+                                    : undefined
+                            }
+                          : {}),
+                      ...(info_comprador_enviada !== undefined
+                          ? {
+                                info_comprador_enviada,
+                                info_comprador_enviada_en: info_comprador_enviada
+                                    ? c.info_comprador_enviada_en || nowIso
+                                    : undefined
+                            }
                           : {}),
                       cobrado_en:
                           pagado === true

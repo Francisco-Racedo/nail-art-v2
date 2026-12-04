@@ -527,6 +527,10 @@ export interface GiftCardEmitida {
     cobrado_en?: string
     pagado?: boolean
     cobro_pendiente_eleccion?: boolean
+    regalo_enviado?: boolean
+    regalo_enviado_en?: string
+    info_comprador_enviada?: boolean
+    info_comprador_enviada_en?: string
     estado: 'pendiente_pago' | 'activa' | 'canjeada'
     canjeada_en?: string
     origen?: 'web' | 'admin'

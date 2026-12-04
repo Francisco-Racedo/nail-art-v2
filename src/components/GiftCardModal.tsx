@@ -445,13 +445,55 @@ export default function GiftCardModal({
             return
         }
         const celFinal = celComp.startsWith('54') ? celComp : `549${celComp}`
-        const msg = `¡Hola ${card.de_parte_de || ''}! 👋✨\nTe escribimos de *${nombreNegocio}* por la Gift Card *${card.codigo}* para *${card.para_nombre}*.\n\n💅 *Servicio elegido:* ${servicioActual}\n💰 *Importe a abonar:* $${montoActual.toLocaleString('es-AR')}\n\nPodés abonarlo por Transferencia o en el Salón. ¡Muchas gracias! 💖`
+        const ahoraStr = new Date().toLocaleString('es-AR', {
+            timeZone: 'America/Argentina/Buenos_Aires',
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+        })
+        const estadoPagoTxt =
+            card.pagado === false
+                ? `💰 *Importe a abonar:* $${montoActual.toLocaleString('es-AR')}\n\nPodés abonarlo por Transferencia o en el Salón. ¡Muchas gracias! 💖`
+                : `💰 *Importe confirmado:* $${montoActual.toLocaleString('es-AR')} (${formatMetodoPagoLabel(card.metodo_pago)})\n\n¡Ya quedó todo registrado y habilitado! 💖`
+        const msg = `¡Hola ${card.de_parte_de || ''}! 👋✨\nTe escribimos de *${nombreNegocio}* por la Gift Card *${card.codigo}* para *${card.para_nombre}*.\n\n💅 *Servicio seleccionado:* ${servicioActual}\n🕒 *Registrado:* ${ahoraStr} hs\n${estadoPagoTxt}`
+
         const { bloqueado } = abrirWhatsAppSeguro(
             `https://wa.me/${celFinal}?text=${encodeURIComponent(msg)}`
         )
         if (bloqueado) {
             navigator.clipboard?.writeText(msg).catch(() => {})
             toast.info('Mensaje copiado al portapapeles para enviarlo por WhatsApp.')
+        }
+
+        if (!card.info_comprador_enviada) {
+            fetch('/api/admin/gift-cards', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    id: card.id,
+                    estado: card.estado,
+                    info_comprador_enviada: true
+                })
+            })
+                .then(res => {
+                    if (res.ok) {
+                        setHistorialCards(prev =>
+                            prev.map(c =>
+                                c.id === card.id
+                                    ? {
+                                          ...c,
+                                          info_comprador_enviada: true,
+                                          info_comprador_enviada_en:
+                                              new Date().toISOString()
+                                      }
+                                    : c
+                            )
+                        )
+                    }
+                })
+                .catch(() => {})
         }
     }
 
@@ -550,54 +592,69 @@ export default function GiftCardModal({
         }
     }
 
-    const enviarRegaloDesdeHistorial = async (card: GiftCardEmitida) => {
+    const enviarRegaloDesdeHistorial = (
+        card: GiftCardEmitida,
+        servicioActual?: string
+    ) => {
         const celInput = (celDestinoDraft[card.id] ?? card.celular_destino ?? '').replace(
             /\D/g,
             ''
         )
-        if (celInput && celInput !== (card.celular_destino || '')) {
-            fetch('/api/admin/gift-cards', {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    id: card.id,
-                    estado: card.estado,
-                    celular_destino: celInput
-                })
-            })
-                .then(() => {
-                    setHistorialCards(prev =>
-                        prev.map(c =>
-                            c.id === card.id ? { ...c, celular_destino: celInput } : c
-                        )
-                    )
-                })
-                .catch(() => {})
+        const celObjetivo = celInput || (card.celular_comprador || '').replace(/\D/g, '')
+        if (!celObjetivo) {
+            toast.error('Ingresá el WhatsApp de la agasajada o copialo con "Copiar Regalo".')
+            return
         }
 
         const msgRegalo = construirMensajeRegalo({
             paraNombre: card.para_nombre,
             deParteDe: card.de_parte_de,
             codigo: card.codigo,
-            servicio: card.servicio,
+            servicio: servicioActual || card.servicio,
             validoHasta: card.valido_hasta,
             nombreNegocio,
             direccionSalon,
             urlReserva
         })
 
-        const celObjetivo = celInput || (card.celular_comprador || '').replace(/\D/g, '')
-        if (!celObjetivo) {
-            toast.error('Ingresá el WhatsApp de la agasajada o copialo con "Copiar Regalo".')
-            return
-        }
         const celFinal = celObjetivo.startsWith('54') ? celObjetivo : `549${celObjetivo}`
         const { bloqueado } = abrirWhatsAppSeguro(
             `https://wa.me/${celFinal}?text=${encodeURIComponent(msgRegalo)}`
         )
         if (bloqueado) {
-            toast.info('Usá "Copiar Regalo" si tu navegador bloqueó la ventana de WhatsApp.')
+            navigator.clipboard?.writeText(msgRegalo).catch(() => {})
+            toast.info('Texto del regalo copiado al portapapeles por si tu navegador bloqueó WhatsApp.')
         }
+
+        fetch('/api/admin/gift-cards', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                id: card.id,
+                estado: card.estado,
+                regalo_enviado: true,
+                ...(celInput && celInput !== (card.celular_destino || '')
+                    ? { celular_destino: celInput }
+                    : {})
+            })
+        })
+            .then(res => {
+                if (res.ok) {
+                    setHistorialCards(prev =>
+                        prev.map(c =>
+                            c.id === card.id
+                                ? {
+                                      ...c,
+                                      regalo_enviado: true,
+                                      regalo_enviado_en: new Date().toISOString(),
+                                      ...(celInput ? { celular_destino: celInput } : {})
+                                  }
+                                : c
+                        )
+                    )
+                }
+            })
+            .catch(() => {})
     }
 
     const eliminarCard = async (id: string) => {
@@ -917,7 +974,7 @@ export default function GiftCardModal({
                                                 <div className="grid grid-cols-2 gap-2">
                                                     <div>
                                                         <label className="block text-[10px] font-bold text-stone-500 uppercase mb-0.5">
-                                                            Monto cobrado ($)
+                                                            Importe a cobrar ($)
                                                         </label>
                                                         <input
                                                             type="number"
@@ -1103,37 +1160,66 @@ export default function GiftCardModal({
                                                         }
                                                         className="flex-1 min-w-[140px] bg-white border border-stone-200 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-stone-900"
                                                     />
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => enviarRegaloDesdeHistorial(card)}
-                                                        className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                                                    >
-                                                        <Send className="w-3 h-3" />
-                                                        Enviar Regalo
-                                                    </button>
-                                                </div>
-                                                {card.pagado === false && card.celular_comprador && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            avisarCobroCompradorWpp(
-                                                                card,
-                                                                servicioDraft,
-                                                                Math.max(
-                                                                    0,
-                                                                    parseInt(
-                                                                        montoDraft.replace(/\D/g, ''),
-                                                                        10
-                                                                    ) || 0
+                                                    {card.regalo_enviado ? (
+                                                        <button
+                                                            type="button"
+                                                            disabled
+                                                            className="px-2.5 py-1.5 rounded-lg bg-emerald-100 text-emerald-800 border border-emerald-300 text-[11px] font-bold flex items-center gap-1 cursor-not-allowed select-none"
+                                                        >
+                                                            <CheckCircle2 className="w-3 h-3" />
+                                                            Regalo enviado ✓
+                                                        </button>
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                enviarRegaloDesdeHistorial(
+                                                                    card,
+                                                                    servicioDraft
                                                                 )
-                                                            )
-                                                        }
-                                                        className="w-full py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
-                                                    >
-                                                        <Send className="w-3 h-3" />
-                                                        Avisar importe a {card.de_parte_de || 'compradora'} por WhatsApp
-                                                    </button>
-                                                )}
+                                                            }
+                                                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                                                        >
+                                                            <Send className="w-3 h-3" />
+                                                            Enviar Regalo
+                                                        </button>
+                                                    )}
+                                                </div>
+                                                {card.celular_comprador &&
+                                                    (card.info_comprador_enviada ? (
+                                                        <button
+                                                            type="button"
+                                                            disabled
+                                                            className="w-full py-1.5 rounded-lg bg-sky-100/80 text-sky-800 border border-sky-200 font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-not-allowed select-none"
+                                                        >
+                                                            <CheckCircle2 className="w-3 h-3" />
+                                                            Info enviada a {card.de_parte_de || 'compradora'} ✓
+                                                        </button>
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                avisarCobroCompradorWpp(
+                                                                    card,
+                                                                    servicioDraft,
+                                                                    Math.max(
+                                                                        0,
+                                                                        parseInt(
+                                                                            montoDraft.replace(
+                                                                                /\D/g,
+                                                                                ''
+                                                                            ),
+                                                                            10
+                                                                        ) || 0
+                                                                    )
+                                                                )
+                                                            }
+                                                            className="w-full py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                                                        >
+                                                            <Send className="w-3 h-3" />
+                                                            Enviar info al comprador ({card.de_parte_de || 'WhatsApp'})
+                                                        </button>
+                                                    ))}
                                             </div>
                                         )}
 
@@ -1245,8 +1331,8 @@ export default function GiftCardModal({
                                                     >
                                                         <CheckCircle2 className="w-3 h-3 text-emerald-600" />
                                                         {card.pagado === false
-                                                            ? 'Confirmar Cobro y Canjear'
-                                                            : 'Marcar Canjeada'}
+                                                            ? 'Confirmar Servicio y Canjear'
+                                                            : 'Marcar Canjeada (Usada en salón)'}
                                                     </button>
                                                 </>
                                             )}

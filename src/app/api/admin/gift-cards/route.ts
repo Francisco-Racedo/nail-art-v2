@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { requireAdminUser } from '@/lib/auth-admin'
 import {
@@ -26,7 +27,9 @@ const UpdateGiftCardSchema = z.object({
     servicio: z.string().min(2).max(200).optional(),
     metodo_pago: z.enum(['local', 'transferencia', 'mp']).optional(),
     monto: z.number().min(0).max(5000000).optional(),
-    celular_destino: z.string().max(30).optional()
+    celular_destino: z.string().max(30).optional(),
+    pagado: z.boolean().optional(),
+    cobro_pendiente_eleccion: z.boolean().optional()
 })
 
 export async function GET() {
@@ -79,11 +82,13 @@ export async function POST(request: Request) {
             valido_hasta: d.valido_hasta,
             creado_en: nowIso,
             cobrado_en: nowIso,
+            pagado: true,
             estado: 'activa',
             origen: 'admin'
         }
 
         await guardarGiftCardsEmitidas([nueva, ...actuales].slice(0, 300))
+        revalidatePath('/admin/dashboard/rendimiento')
         notificarCambioServidor('gift_card_actualizada', { id: nueva.id }).catch(() => {})
         return NextResponse.json({ giftCard: nueva }, { status: 201 })
     } catch (e) {
@@ -108,8 +113,29 @@ export async function PATCH(request: Request) {
             return NextResponse.json({ error: 'Datos inválidos' }, { status: 400 })
         }
 
-        const { id, estado, servicio, metodo_pago, monto, celular_destino } = parsed.data
+        const {
+            id,
+            estado,
+            servicio,
+            metodo_pago,
+            monto,
+            celular_destino,
+            pagado,
+            cobro_pendiente_eleccion
+        } = parsed.data
         const actuales = await obtenerGiftCardsEmitidas()
+        const existente = actuales.find(c => c.id === id)
+        if (!existente) {
+            return NextResponse.json({ error: 'Gift Card no encontrada' }, { status: 404 })
+        }
+
+        if (existente.estado === 'canjeada' && estado !== 'canjeada') {
+            return NextResponse.json(
+                { error: 'Una Gift Card canjeada no puede volver a activarse.' },
+                { status: 400 }
+            )
+        }
+
         const nowIso = new Date().toISOString()
         const updated = actuales.map(c =>
             c.id === id
@@ -122,13 +148,25 @@ export async function PATCH(request: Request) {
                       ...(celular_destino !== undefined
                           ? { celular_destino: celular_destino.replace(/\D/g, '') || undefined }
                           : {}),
+                      ...(pagado !== undefined ? { pagado } : {}),
+                      ...(cobro_pendiente_eleccion !== undefined
+                          ? { cobro_pendiente_eleccion }
+                          : {}),
                       cobrado_en:
-                          estado === 'activa' ? c.cobrado_en || nowIso : c.cobrado_en,
-                      canjeada_en: estado === 'canjeada' ? nowIso : undefined
+                          pagado === true
+                              ? c.cobrado_en || nowIso
+                              : estado === 'activa' && !cobro_pendiente_eleccion
+                                ? c.cobrado_en || nowIso
+                                : c.cobrado_en,
+                      canjeada_en:
+                          estado === 'canjeada'
+                              ? c.canjeada_en || nowIso
+                              : undefined
                   }
                 : c
         )
         await guardarGiftCardsEmitidas(updated)
+        revalidatePath('/admin/dashboard/rendimiento')
         notificarCambioServidor('gift_card_actualizada', { id, estado }).catch(() => {})
         return NextResponse.json({ success: true })
     } catch {

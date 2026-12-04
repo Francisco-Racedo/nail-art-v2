@@ -60,6 +60,7 @@ export async function POST(request: Request) {
             metodo_pago: 'transferencia',
             valido_hasta: validoHasta,
             creado_en: new Date().toISOString(),
+            pagado: false,
             estado: 'pendiente_pago',
             origen: 'web'
         }

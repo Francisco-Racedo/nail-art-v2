@@ -40,9 +40,11 @@ import {
     formatMetodoPagoLabel
 } from '@/lib/utils'
 import { suscribirCambiosRealtime } from '@/lib/realtime'
+import type { GiftCardEmitida } from '@/lib/reservas-server'
 
 interface RendimientoClientProps {
     reservas: any[]
+    giftCards?: GiftCardEmitida[]
 }
 
 export type TipoFiltroPeriodo =
@@ -93,7 +95,10 @@ function formatearDiaMes(d: Date): string {
     return `${day}/${m}`
 }
 
-export default function RendimientoClient({ reservas }: RendimientoClientProps) {
+export default function RendimientoClient({
+    reservas,
+    giftCards = []
+}: RendimientoClientProps) {
     const router = useRouter()
     const [filtro, setFiltro] = useState<TipoFiltroPeriodo>('semana_actual')
     const [busqueda, setBusqueda] = useState('')
@@ -477,6 +482,33 @@ export default function RendimientoClient({ reservas }: RendimientoClientProps) 
                 ? Math.round(ingresosCobrados / turnosCompletadosCount)
                 : 0
 
+        // Integrar Gift Cards cobradas en el período (activas o canjeadas con pago confirmado)
+        let giftCardsCobradasTotal = 0
+        let giftCardsCobradasCount = 0
+        for (const g of giftCards) {
+            if (g.pagado === false) continue
+            if (g.estado !== 'activa' && g.estado !== 'canjeada') continue
+            const montoGc = Number(g.monto) || 0
+            if (montoGc <= 0) continue
+            const fechaIso = g.cobrado_en || g.creado_en
+            if (!fechaIso) continue
+            const fechaArg = new Date(
+                new Date(fechaIso).getTime() - 3 * 3600 * 1000
+            )
+                .toISOString()
+                .split('T')[0]
+            if (fechaArg < startISO || fechaArg > endISO) continue
+
+            giftCardsCobradasCount++
+            giftCardsCobradasTotal += montoGc
+            ingresosCobrados += montoGc
+            if (g.metodo_pago === 'transferencia' || g.metodo_pago === 'mp') {
+                cobradoTransferencia += montoGc
+            } else {
+                cobradoEfectivo += montoGc
+            }
+        }
+
         const potencialTotal = ingresosCobrados + ingresosProyectados
 
         const rankingServicios = Array.from(serviciosCobradosMap.entries())
@@ -496,6 +528,8 @@ export default function RendimientoClient({ reservas }: RendimientoClientProps) 
             cobradoEfectivo,
             cobradoTransferencia,
             cobradoVoucher,
+            giftCardsCobradasTotal,
+            giftCardsCobradasCount,
             totalBaseCobrado,
             totalAdicionalesCobrado,
             totalDescuentosCobrado,
@@ -522,7 +556,7 @@ export default function RendimientoClient({ reservas }: RendimientoClientProps) 
             esSemanaActual: filtro === 'semana_actual',
             esHoy: filtro === 'hoy'
         }
-    }, [reservas, filtro])
+    }, [reservas, giftCards, filtro])
 
     // Filtrar la lista de turnos según el buscador y el selector de estado
     const turnosFiltrados = useMemo(() => {
@@ -699,6 +733,12 @@ export default function RendimientoClient({ reservas }: RendimientoClientProps) 
                             <div className="flex justify-between items-center text-[10px] text-violet-700 font-bold pt-0.5">
                                 <span>✨ Señas adelantadas (agenda):</span>
                                 <span>+${stats.senasCobradasAgenda.toLocaleString('es-AR')}</span>
+                            </div>
+                        )}
+                        {stats.giftCardsCobradasTotal > 0 && (
+                            <div className="flex justify-between items-center text-[10px] text-rose-700 font-bold pt-0.5">
+                                <span>🎁 Gift Cards cobradas ({stats.giftCardsCobradasCount}):</span>
+                                <span>+${stats.giftCardsCobradasTotal.toLocaleString('es-AR')}</span>
                             </div>
                         )}
                     </div>

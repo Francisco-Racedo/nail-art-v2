@@ -2,7 +2,11 @@ import { redirect } from 'next/navigation'
 import { createServiceClient } from '@/lib/supabase/service'
 import { requireAdminUser } from '@/lib/auth-admin'
 import RendimientoClient from '@/components/RendimientoClient'
-import { getConfigCompleta, autoConfirmarPendientesVencidos } from '@/lib/reservas-server'
+import {
+    getConfigCompleta,
+    autoConfirmarPendientesVencidos,
+    obtenerGiftCardsEmitidas
+} from '@/lib/reservas-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,11 +21,14 @@ export default async function AdminRendimientoPage() {
 
     await autoConfirmarPendientesVencidos(configData.minutos_autoconfirmacion)
 
-    const reservasRes = await supabase
-        .from('reservas')
-        .select('*')
-        .order('fecha', { ascending: true })
-        .order('horario', { ascending: true })
+    const [reservasRes, giftCards] = await Promise.all([
+        supabase
+            .from('reservas')
+            .select('*')
+            .order('fecha', { ascending: true })
+            .order('horario', { ascending: true }),
+        obtenerGiftCardsEmitidas()
+    ])
 
     if (reservasRes.error) {
         console.error('Error fetching reservas en Rendimiento:', reservasRes.error)
@@ -29,7 +36,10 @@ export default async function AdminRendimientoPage() {
 
     return (
         <div className="w-full">
-            <RendimientoClient reservas={reservasRes.data || []} />
+            <RendimientoClient
+                reservas={reservasRes.data || []}
+                giftCards={giftCards}
+            />
         </div>
     )
 }

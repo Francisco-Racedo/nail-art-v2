@@ -525,6 +525,8 @@ export interface GiftCardEmitida {
     valido_hasta: string
     creado_en: string
     cobrado_en?: string
+    pagado?: boolean
+    cobro_pendiente_eleccion?: boolean
     estado: 'pendiente_pago' | 'activa' | 'canjeada'
     canjeada_en?: string
     origen?: 'web' | 'admin'

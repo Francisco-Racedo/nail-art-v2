@@ -9,7 +9,6 @@ import {
     Save,
     CheckCircle2,
     Trash2,
-    RefreshCw,
     Clock
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -103,6 +102,7 @@ export default function GiftCardModal({
     const [copiado, setCopiado] = useState(false)
     const [guardando, setGuardando] = useState(false)
     const [guardadoCodigo, setGuardadoCodigo] = useState<string | null>(null)
+    const [solicitudEnviada, setSolicitudEnviada] = useState(false)
     const [serviciosLista, setServiciosLista] = useState<ServicioGiftCard[]>(
         serviciosCatalogo || []
     )
@@ -155,6 +155,7 @@ export default function GiftCardModal({
         setServicio(defaultServicio || 'Servicio de Manicuría a Elección')
         setCodigoVoucher(generarCodigoVoucher())
         setGuardadoCodigo(null)
+        setSolicitudEnviada(false)
         setDeParteDe('')
         setTabActiva(defaultTab || 'emitir')
     }, [
@@ -356,12 +357,13 @@ export default function GiftCardModal({
 
         const cod = await registrarSolicitudCliente()
         if (!cod) return
+        setSolicitudEnviada(true)
         const url = `https://wa.me/${whatsappSalon}?text=${encodeURIComponent(
             textoWhatsAppCliente(cod)
         )}`
         const { bloqueado } = abrirWhatsAppSeguro(url)
         if (bloqueado) {
-            toast.info('Solicitud registrada. Si no se abrió WhatsApp, usá "Copiar Texto".')
+            toast.info('Solicitud registrada. Si no se abrió WhatsApp, usá "Reabrir WhatsApp".')
         }
     }
 
@@ -376,14 +378,17 @@ export default function GiftCardModal({
         }
     }
 
-    const confirmarCobroYActivar = async (card: GiftCardEmitida) => {
+    const confirmarCobroYActivar = async (
+        card: GiftCardEmitida,
+        cobroPendienteEleccion = false
+    ) => {
         const draft = cobroDraft[card.id]
         const metodo = draft?.metodo || card.metodo_pago || 'transferencia'
         const servicioFinal = draft?.servicio || card.servicio
         const montoFinal =
             draft?.monto !== undefined
                 ? Math.max(0, parseInt(draft.monto.replace(/\D/g, ''), 10) || 0)
-                : card.monto
+                : Number(card.monto) || 0
 
         try {
             const res = await fetch('/api/admin/gift-cards', {
@@ -394,7 +399,9 @@ export default function GiftCardModal({
                     estado: 'activa',
                     servicio: servicioFinal,
                     metodo_pago: metodo,
-                    monto: montoFinal
+                    monto: cobroPendienteEleccion ? montoFinal : montoFinal,
+                    pagado: !cobroPendienteEleccion,
+                    cobro_pendiente_eleccion: cobroPendienteEleccion
                 })
             })
             if (!res.ok) throw new Error()
@@ -407,35 +414,118 @@ export default function GiftCardModal({
                               servicio: servicioFinal,
                               metodo_pago: metodo,
                               monto: montoFinal,
-                              cobrado_en: new Date().toISOString()
+                              pagado: !cobroPendienteEleccion,
+                              cobro_pendiente_eleccion: cobroPendienteEleccion,
+                              cobrado_en: !cobroPendienteEleccion
+                                  ? new Date().toISOString()
+                                  : c.cobrado_en
                           }
                         : c
                 )
             )
             onUpdated?.()
-            toast.success(`Cobro confirmado · Gift Card ${card.codigo} activada ✓`)
+            toast.success(
+                cobroPendienteEleccion
+                    ? `Gift Card ${card.codigo} habilitada (cobro al definir servicio) ✓`
+                    : `Cobro confirmado · Gift Card ${card.codigo} activada ✓`
+            )
         } catch {
-            toast.error('No se pudo confirmar el cobro')
+            toast.error('No se pudo actualizar la Gift Card')
         }
     }
 
-    const actualizarServicioCardActiva = async (
+    const avisarCobroCompradorWpp = (
         card: GiftCardEmitida,
-        nuevoServicio: string
+        servicioActual: string,
+        montoActual: number
     ) => {
-        const srvObj = serviciosPrincipales.find(
-            s => s.nombre.toLowerCase() === nuevoServicio.trim().toLowerCase()
+        const celComp = (card.celular_comprador || '').replace(/\D/g, '')
+        if (!celComp) {
+            toast.error('No hay WhatsApp registrado de quien solicitó la Gift Card.')
+            return
+        }
+        const celFinal = celComp.startsWith('54') ? celComp : `549${celComp}`
+        const msg = `¡Hola ${card.de_parte_de || ''}! 👋✨\nTe escribimos de *${nombreNegocio}* por la Gift Card *${card.codigo}* para *${card.para_nombre}*.\n\n💅 *Servicio elegido:* ${servicioActual}\n💰 *Importe a abonar:* $${montoActual.toLocaleString('es-AR')}\n\nPodés abonarlo por Transferencia o en el Salón. ¡Muchas gracias! 💖`
+        const { bloqueado } = abrirWhatsAppSeguro(
+            `https://wa.me/${celFinal}?text=${encodeURIComponent(msg)}`
         )
-        const nuevoMonto = srvObj ? srvObj.precio : card.monto
+        if (bloqueado) {
+            navigator.clipboard?.writeText(msg).catch(() => {})
+            toast.info('Mensaje copiado al portapapeles para enviarlo por WhatsApp.')
+        }
+    }
+
+    const marcarCanjeada = async (
+        card: GiftCardEmitida,
+        confirmarPagoAhora = false
+    ) => {
+        const draft = cobroDraft[card.id]
+        const metodo = draft?.metodo || card.metodo_pago || 'transferencia'
+        const servicioFinal = draft?.servicio || card.servicio
+        const montoFinal =
+            draft?.monto !== undefined
+                ? Math.max(0, parseInt(draft.monto.replace(/\D/g, ''), 10) || 0)
+                : Number(card.monto) || 0
+        const pagadoFinal = confirmarPagoAhora ? true : card.pagado !== false
+
         try {
             const res = await fetch('/api/admin/gift-cards', {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     id: card.id,
-                    estado: card.estado,
-                    servicio: nuevoServicio,
-                    ...(srvObj && card.monto === 0 ? { monto: nuevoMonto } : {})
+                    estado: 'canjeada',
+                    servicio: servicioFinal,
+                    metodo_pago: metodo,
+                    monto: montoFinal,
+                    pagado: pagadoFinal,
+                    cobro_pendiente_eleccion: !pagadoFinal
+                })
+            })
+            if (!res.ok) throw new Error()
+            const nowIso = new Date().toISOString()
+            setHistorialCards(prev =>
+                prev.map(c =>
+                    c.id === card.id
+                        ? {
+                              ...c,
+                              estado: 'canjeada',
+                              servicio: servicioFinal,
+                              metodo_pago: metodo,
+                              monto: montoFinal,
+                              pagado: pagadoFinal,
+                              cobro_pendiente_eleccion: !pagadoFinal,
+                              cobrado_en: pagadoFinal ? c.cobrado_en || nowIso : c.cobrado_en,
+                              canjeada_en: c.canjeada_en || nowIso
+                          }
+                        : c
+                )
+            )
+            onUpdated?.()
+            toast.success(`Voucher ${card.codigo} marcado como canjeado ✓`)
+        } catch {
+            toast.error('No se pudo marcar como canjeada')
+        }
+    }
+
+    const confirmarCobroPostCanje = async (card: GiftCardEmitida) => {
+        const draft = cobroDraft[card.id]
+        const metodo = draft?.metodo || card.metodo_pago || 'transferencia'
+        const montoFinal =
+            draft?.monto !== undefined
+                ? Math.max(0, parseInt(draft.monto.replace(/\D/g, ''), 10) || 0)
+                : Number(card.monto) || 0
+        try {
+            const res = await fetch('/api/admin/gift-cards', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    id: card.id,
+                    estado: 'canjeada',
+                    metodo_pago: metodo,
+                    monto: montoFinal,
+                    pagado: true,
+                    cobro_pendiente_eleccion: false
                 })
             })
             if (!res.ok) throw new Error()
@@ -444,15 +534,19 @@ export default function GiftCardModal({
                     c.id === card.id
                         ? {
                               ...c,
-                              servicio: nuevoServicio,
-                              ...(srvObj && card.monto === 0 ? { monto: nuevoMonto } : {})
+                              metodo_pago: metodo,
+                              monto: montoFinal,
+                              pagado: true,
+                              cobro_pendiente_eleccion: false,
+                              cobrado_en: new Date().toISOString()
                           }
                         : c
                 )
             )
-            toast.success('Servicio del voucher actualizado ✓')
+            onUpdated?.()
+            toast.success(`Cobro de ${card.codigo} registrado ✓`)
         } catch {
-            toast.error('No se pudo actualizar el servicio')
+            toast.error('No se pudo registrar el cobro')
         }
     }
 
@@ -506,31 +600,6 @@ export default function GiftCardModal({
         }
     }
 
-    const toggleEstadoCard = async (card: GiftCardEmitida) => {
-        const nuevoEstado = card.estado === 'activa' ? 'canjeada' : 'activa'
-        try {
-            const res = await fetch('/api/admin/gift-cards', {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id: card.id, estado: nuevoEstado })
-            })
-            if (!res.ok) throw new Error()
-            setHistorialCards(prev =>
-                prev.map(c =>
-                    c.id === card.id ? { ...c, estado: nuevoEstado } : c
-                )
-            )
-            onUpdated?.()
-            toast.success(
-                nuevoEstado === 'canjeada'
-                    ? `Voucher ${card.codigo} marcado como canjeado`
-                    : `Voucher ${card.codigo} reactivado`
-            )
-        } catch {
-            toast.error('No se pudo actualizar el voucher')
-        }
-    }
-
     const eliminarCard = async (id: string) => {
         try {
             const res = await fetch(`/api/admin/gift-cards?id=${encodeURIComponent(id)}`, {
@@ -559,7 +628,30 @@ export default function GiftCardModal({
             title={isAdmin ? 'Gestión de Gift Cards' : 'Regalá una Gift Card de Uñas'}
             subtitle={nombreNegocio}
             footer={
-                tabActiva === 'emitir' ? (
+                !isAdmin && solicitudEnviada ? (
+                    <div className="flex flex-col sm:flex-row items-center gap-2 w-full">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                const url = `https://wa.me/${whatsappSalon}?text=${encodeURIComponent(
+                                    textoWhatsAppCliente(guardadoCodigo || codigoVoucher)
+                                )}`
+                                abrirWhatsAppSeguro(url)
+                            }}
+                            className="w-full sm:w-auto px-4 py-3 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                        >
+                            <Send className="w-4 h-4" />
+                            Reabrir WhatsApp
+                        </button>
+                        <button
+                            type="button"
+                            onClick={onClose}
+                            className="w-full flex-1 px-4 py-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs sm:text-sm transition cursor-pointer"
+                        >
+                            Volver a la página
+                        </button>
+                    </div>
+                ) : tabActiva === 'emitir' ? (
                     <div className="flex flex-col sm:flex-row items-center gap-2 w-full">
                         <button
                             type="button"
@@ -610,7 +702,53 @@ export default function GiftCardModal({
             }
         >
             <div className="space-y-4">
-                {isAdmin && (
+                {!isAdmin && solicitudEnviada ? (
+                    <div className="rounded-3xl border border-emerald-200 bg-gradient-to-b from-emerald-50/90 to-white p-6 text-center space-y-4 shadow-sm">
+                        <div className="w-14 h-14 mx-auto rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center border border-emerald-200">
+                            <CheckCircle2 className="w-8 h-8" />
+                        </div>
+                        <div>
+                            <span className="inline-block px-3 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-xs font-black mb-2">
+                                Código de solicitud: {guardadoCodigo || codigoVoucher}
+                            </span>
+                            <h3 className="text-lg font-black text-stone-900">
+                                ¡Solicitud enviada correctamente!
+                            </h3>
+                            <p className="text-xs text-stone-600 mt-1">
+                                Registramos tu pedido y se abrió WhatsApp para coordinar el pago con el salón. Una vez acreditado, activaremos la Gift Card.
+                            </p>
+                        </div>
+
+                        <div className="bg-white rounded-2xl border border-stone-200 p-4 text-left text-xs space-y-1.5">
+                            <div className="flex justify-between gap-2">
+                                <span className="text-stone-500">Para:</span>
+                                <span className="font-bold text-stone-900">{paraNombre}</span>
+                            </div>
+                            <div className="flex justify-between gap-2">
+                                <span className="text-stone-500">De parte de:</span>
+                                <span className="font-bold text-stone-900">{deParteDe}</span>
+                            </div>
+                            <div className="flex justify-between gap-2">
+                                <span className="text-stone-500">Vale por:</span>
+                                <span className="font-bold text-stone-900">{servicio}</span>
+                            </div>
+                            <div className="flex justify-between gap-2">
+                                <span className="text-stone-500">Válido hasta:</span>
+                                <span className="font-bold text-stone-900">{fechaLatam}</span>
+                            </div>
+                            <div className="flex justify-between gap-2 pt-1.5 border-t border-stone-100">
+                                <span className="text-stone-500">Importe:</span>
+                                <span className="font-black text-rose-600">
+                                    {montoNumerico > 0
+                                        ? `$${montoNumerico.toLocaleString('es-AR')}`
+                                        : 'A coordinar con el salón'}
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                ) : (
+                    <>
+                        {isAdmin && (
                     <div className="flex gap-2 bg-stone-100 p-1 rounded-xl">
                         <button
                             type="button"
@@ -829,31 +967,61 @@ export default function GiftCardModal({
                                                         </select>
                                                     </div>
                                                 </div>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => confirmarCobroYActivar(card)}
-                                                    className="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
-                                                >
-                                                    <CheckCircle2 className="w-3.5 h-3.5" />
-                                                    Confirmar Cobro y Activar Gift Card
-                                                </button>
+                                                <div className="flex flex-col gap-1.5">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => confirmarCobroYActivar(card, false)}
+                                                        className="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                                                    >
+                                                        <CheckCircle2 className="w-3.5 h-3.5" />
+                                                        Confirmar Cobro y Activar Gift Card
+                                                    </button>
+                                                    {servicioDraft === 'Servicio de Manicuría a Elección' && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                confirmarCobroYActivar(card, true)
+                                                            }
+                                                            className="w-full py-2 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                                                        >
+                                                            ✨ Habilitar (Cobro al definir servicio)
+                                                        </button>
+                                                    )}
+                                                </div>
                                             </div>
                                         )}
 
                                         {card.estado === 'activa' && (
-                                            <div className="bg-stone-50 rounded-xl border border-stone-200 p-2 space-y-2">
+                                            <div className="bg-stone-50 rounded-xl border border-stone-200 p-2.5 space-y-2.5">
+                                                {card.pagado === false && (
+                                                    <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                                                        ⏳ Cobro pendiente al definir servicio ({card.de_parte_de || 'Compradora'})
+                                                    </p>
+                                                )}
                                                 <div>
                                                     <label className="block text-[10px] font-bold text-stone-500 uppercase mb-0.5">
-                                                        Servicio elegido para el turno
+                                                        Servicio elegido por la agasajada
                                                     </label>
                                                     <select
-                                                        value={card.servicio}
-                                                        onChange={e =>
-                                                            actualizarServicioCardActiva(
-                                                                card,
-                                                                e.target.value
+                                                        value={servicioDraft}
+                                                        onChange={e => {
+                                                            const nuevoSrv = e.target.value
+                                                            const srvObj = serviciosPrincipales.find(
+                                                                s =>
+                                                                    s.nombre.toLowerCase() ===
+                                                                    nuevoSrv.trim().toLowerCase()
                                                             )
-                                                        }
+                                                            setCobroDraft(prev => ({
+                                                                ...prev,
+                                                                [card.id]: {
+                                                                    metodo: metodoDraft,
+                                                                    servicio: nuevoSrv,
+                                                                    monto: srvObj
+                                                                        ? String(srvObj.precio)
+                                                                        : montoDraft
+                                                                }
+                                                            }))
+                                                        }}
                                                         className="w-full bg-white border border-stone-200 rounded-lg px-2 py-1.5 text-[11px] font-bold text-stone-900"
                                                     >
                                                         <option value="Servicio de Manicuría a Elección">
@@ -865,6 +1033,59 @@ export default function GiftCardModal({
                                                             </option>
                                                         ))}
                                                     </select>
+                                                </div>
+                                                <div className="grid grid-cols-2 gap-2">
+                                                    <div>
+                                                        <label className="block text-[10px] font-bold text-stone-500 uppercase mb-0.5">
+                                                            Importe ($)
+                                                        </label>
+                                                        <input
+                                                            type="number"
+                                                            min={0}
+                                                            step={500}
+                                                            placeholder="Importe $"
+                                                            value={montoDraft}
+                                                            onChange={e =>
+                                                                setCobroDraft(prev => ({
+                                                                    ...prev,
+                                                                    [card.id]: {
+                                                                        metodo: metodoDraft,
+                                                                        servicio: servicioDraft,
+                                                                        monto: e.target.value
+                                                                    }
+                                                                }))
+                                                            }
+                                                            className="w-full bg-white border border-stone-200 rounded-lg px-2 py-1.5 text-xs font-bold text-stone-900"
+                                                        />
+                                                    </div>
+                                                    <div>
+                                                        <label className="block text-[10px] font-bold text-stone-500 uppercase mb-0.5">
+                                                            Medio de pago
+                                                        </label>
+                                                        <select
+                                                            value={metodoDraft}
+                                                            onChange={e =>
+                                                                setCobroDraft(prev => ({
+                                                                    ...prev,
+                                                                    [card.id]: {
+                                                                        metodo: e.target.value as
+                                                                            | 'local'
+                                                                            | 'transferencia'
+                                                                            | 'mp',
+                                                                        servicio: servicioDraft,
+                                                                        monto: montoDraft
+                                                                    }
+                                                                }))
+                                                            }
+                                                            className="w-full bg-white border border-stone-200 rounded-lg px-2 py-1.5 text-xs font-bold text-stone-900"
+                                                        >
+                                                            <option value="transferencia">
+                                                                Transferencia
+                                                            </option>
+                                                            <option value="local">Efectivo</option>
+                                                            <option value="mp">Mercado Pago</option>
+                                                        </select>
+                                                    </div>
                                                 </div>
                                                 <div className="flex flex-wrap items-center gap-2">
                                                     <input
@@ -891,51 +1112,143 @@ export default function GiftCardModal({
                                                         Enviar Regalo
                                                     </button>
                                                 </div>
+                                                {card.pagado === false && card.celular_comprador && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            avisarCobroCompradorWpp(
+                                                                card,
+                                                                servicioDraft,
+                                                                Math.max(
+                                                                    0,
+                                                                    parseInt(
+                                                                        montoDraft.replace(/\D/g, ''),
+                                                                        10
+                                                                    ) || 0
+                                                                )
+                                                            )
+                                                        }
+                                                        className="w-full py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                                                    >
+                                                        <Send className="w-3 h-3" />
+                                                        Avisar importe a {card.de_parte_de || 'compradora'} por WhatsApp
+                                                    </button>
+                                                )}
+                                            </div>
+                                        )}
+
+                                        {card.estado === 'canjeada' && (
+                                            <div className="bg-stone-50 rounded-xl border border-stone-200 p-2.5 space-y-2 text-[11px]">
+                                                <div className="grid grid-cols-2 gap-2">
+                                                    <div>
+                                                        <span className="text-stone-400 block text-[10px] font-bold uppercase">
+                                                            Servicio realizado
+                                                        </span>
+                                                        <span className="font-bold text-stone-900">
+                                                            {card.servicio}
+                                                        </span>
+                                                    </div>
+                                                    <div>
+                                                        <span className="text-stone-400 block text-[10px] font-bold uppercase">
+                                                            Importe
+                                                        </span>
+                                                        <span className="font-black text-stone-900">
+                                                            {card.monto > 0
+                                                                ? `$${card.monto.toLocaleString('es-AR')}`
+                                                                : 'Sin importe registrado'}
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                                <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-stone-200/70">
+                                                    <span
+                                                        className={`font-bold ${
+                                                            card.pagado === false
+                                                                ? 'text-amber-700'
+                                                                : 'text-emerald-700'
+                                                        }`}
+                                                    >
+                                                        {card.pagado === false
+                                                            ? `⏳ Pendiente de cobro a ${card.de_parte_de || 'compradora'}`
+                                                            : `✅ Cobrada (${formatMetodoPagoLabel(card.metodo_pago)})`}
+                                                    </span>
+                                                    {card.canjeada_en && (
+                                                        <span className="text-stone-500">
+                                                            Canjeada:{' '}
+                                                            {new Date(card.canjeada_en).toLocaleDateString('es-AR')}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                {card.pagado === false && (
+                                                    <div className="flex flex-wrap gap-2 pt-1">
+                                                        {card.celular_comprador && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    avisarCobroCompradorWpp(
+                                                                        card,
+                                                                        card.servicio,
+                                                                        card.monto
+                                                                    )
+                                                                }
+                                                                className="flex-1 py-1.5 px-2 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 font-bold text-[11px] flex items-center justify-center gap-1 cursor-pointer"
+                                                            >
+                                                                <Send className="w-3 h-3" />
+                                                                Cobrar por WhatsApp
+                                                            </button>
+                                                        )}
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => confirmarCobroPostCanje(card)}
+                                                            className="flex-1 py-1.5 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center justify-center gap-1 cursor-pointer"
+                                                        >
+                                                            <CheckCircle2 className="w-3 h-3" />
+                                                            Registrar Cobro
+                                                        </button>
+                                                    </div>
+                                                )}
                                             </div>
                                         )}
 
                                         <div className="flex items-center justify-end gap-2 pt-1 border-t border-stone-100">
                                             {card.estado === 'activa' && (
-                                                <button
-                                                    type="button"
-                                                    onClick={async () => {
-                                                        const msg = construirMensajeRegalo({
-                                                            paraNombre: card.para_nombre,
-                                                            deParteDe: card.de_parte_de,
-                                                            codigo: card.codigo,
-                                                            servicio: card.servicio,
-                                                            validoHasta: card.valido_hasta,
-                                                            nombreNegocio,
-                                                            direccionSalon,
-                                                            urlReserva
-                                                        })
-                                                        await navigator.clipboard.writeText(msg)
-                                                        toast.success('Regalo copiado sin importe ✓')
-                                                    }}
-                                                    className="px-2.5 py-1 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-[11px] font-bold text-stone-700 flex items-center gap-1 cursor-pointer"
-                                                >
-                                                    <Copy className="w-3 h-3" />
-                                                    Copiar Regalo
-                                                </button>
-                                            )}
-                                            {card.estado !== 'pendiente_pago' && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => toggleEstadoCard(card)}
-                                                    className="px-2.5 py-1 rounded-lg border border-stone-200 bg-stone-50 hover:bg-stone-100 text-[11px] font-bold text-stone-700 flex items-center gap-1 cursor-pointer"
-                                                >
-                                                    {card.estado === 'activa' ? (
-                                                        <>
-                                                            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                                            Marcar Canjeada
-                                                        </>
-                                                    ) : (
-                                                        <>
-                                                            <RefreshCw className="w-3 h-3 text-indigo-600" />
-                                                            Reactivar
-                                                        </>
-                                                    )}
-                                                </button>
+                                                <>
+                                                    <button
+                                                        type="button"
+                                                        onClick={async () => {
+                                                            const msg = construirMensajeRegalo({
+                                                                paraNombre: card.para_nombre,
+                                                                deParteDe: card.de_parte_de,
+                                                                codigo: card.codigo,
+                                                                servicio: servicioDraft,
+                                                                validoHasta: card.valido_hasta,
+                                                                nombreNegocio,
+                                                                direccionSalon,
+                                                                urlReserva
+                                                            })
+                                                            await navigator.clipboard.writeText(msg)
+                                                            toast.success('Regalo copiado sin importe ✓')
+                                                        }}
+                                                        className="px-2.5 py-1 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-[11px] font-bold text-stone-700 flex items-center gap-1 cursor-pointer"
+                                                    >
+                                                        <Copy className="w-3 h-3" />
+                                                        Copiar Regalo
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            marcarCanjeada(
+                                                                card,
+                                                                card.pagado === false
+                                                            )
+                                                        }
+                                                        className="px-2.5 py-1 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-[11px] font-bold text-emerald-800 flex items-center gap-1 cursor-pointer"
+                                                    >
+                                                        <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                                                        {card.pagado === false
+                                                            ? 'Confirmar Cobro y Canjear'
+                                                            : 'Marcar Canjeada'}
+                                                    </button>
+                                                </>
                                             )}
                                             <button
                                                 type="button"
@@ -1214,6 +1527,8 @@ export default function GiftCardModal({
                                     : `Medios de pago aceptados: Efectivo y Transferencia bancaria${config?.pagos_habilitados ? ' y Mercado Pago' : ''}. El importe no se muestra en la tarjeta de regalo.`}
                             </span>
                         </div>
+                    </>
+                )}
                     </>
                 )}
             </div>

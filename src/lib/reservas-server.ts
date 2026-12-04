@@ -512,6 +512,45 @@ export async function guardarPlanillasSalud(
     await guardarKvConfig([{ clave: 'clientes_salud', valor: JSON.stringify(planillas) }])
 }
 
+export interface GiftCardEmitida {
+    id: string
+    codigo: string
+    para_nombre: string
+    de_parte_de?: string
+    celular_destino?: string
+    servicio: string
+    monto: number
+    metodo_pago: 'local' | 'transferencia' | 'mp'
+    valido_hasta: string
+    creado_en: string
+    estado: 'activa' | 'canjeada'
+    canjeada_en?: string
+}
+
+export async function obtenerGiftCardsEmitidas(): Promise<GiftCardEmitida[]> {
+    try {
+        const supabase = createServiceClient()
+        const { data } = await supabase
+            .from('configuracion')
+            .select('valor')
+            .eq('clave', 'gift_cards_emitidas')
+            .single()
+        if (data?.valor) {
+            const parsed = JSON.parse(data.valor)
+            if (Array.isArray(parsed)) return parsed
+        }
+    } catch {}
+    return []
+}
+
+export async function guardarGiftCardsEmitidas(
+    cards: GiftCardEmitida[]
+): Promise<void> {
+    await guardarKvConfig([
+        { clave: 'gift_cards_emitidas', valor: JSON.stringify(cards) }
+    ])
+}
+
 export function construirFichasClientes(
     reservas: any[],
     fichasCRM: Record<string, FichaCRMManual> = {},

@@ -2289,6 +2289,8 @@ export default function ClientesPanel({
                     nombre: giftCardClient?.nombre,
                     celular: giftCardClient?.celularDisplay
                 }}
+                config={{ nombre_negocio: nombreNegocio }}
+                serviciosCatalogo={servicios}
             />
         </div>
     )

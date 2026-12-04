@@ -2273,6 +2273,8 @@ export default function TurnoModal({
                     nombre: nombreCliente || modalData.cliente,
                     celular: celularCliente || modalData.celular
                 }}
+                config={config}
+                serviciosCatalogo={serviciosCatalogo}
             />
 
             {/* Modal de Planilla Pre-Turno y Salud */}

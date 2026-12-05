@@ -9,14 +9,20 @@ import {
     guardarGiftCardsEmitidas
 } from '@/lib/reservas-server'
 import { notificarCambioServidor } from '@/lib/realtime-server'
-import { generarCodigoGiftCard } from '@/lib/utils'
+import {
+    ADICIONALES_CATALOGO,
+    calcularTotalAdicionales,
+    generarCodigoGiftCard,
+    obtenerLabelsAdicionales
+} from '@/lib/utils'
 
 const SolicitarGiftCardSchema = z.object({
     para_nombre: z.string().min(2).max(80),
     de_parte_de: z.string().min(2).max(80),
     celular_comprador: z.string().min(6).max(30),
     celular_destino: z.string().max(30).optional(),
-    servicio: z.string().min(2).max(200)
+    servicio: z.string().min(2).max(200),
+    adicionales: z.array(z.string()).max(15).optional()
 })
 
 export async function POST(request: Request) {
@@ -47,7 +53,15 @@ export async function POST(request: Request) {
         const servicioMatch = (servicios || []).find(
             s => s.nombre?.trim().toLowerCase() === d.servicio.trim().toLowerCase()
         )
-        const montoReal = servicioMatch ? Number(servicioMatch.precio) || 0 : 0
+        const adicionalesValidos = Array.isArray(d.adicionales)
+            ? Array.from(new Set(d.adicionales)).filter(id =>
+                  ADICIONALES_CATALOGO.some(a => a.id === id)
+              )
+            : []
+        const adicionalesLabels = obtenerLabelsAdicionales(adicionalesValidos)
+        const montoAdicionales = calcularTotalAdicionales(adicionalesValidos)
+        const montoBase = servicioMatch ? Number(servicioMatch.precio) || 0 : 0
+        const montoReal = montoBase > 0 ? montoBase + montoAdicionales : montoAdicionales
 
         const ahoraArg = new Date(Date.now() - 3 * 3600 * 1000)
         ahoraArg.setDate(ahoraArg.getDate() + 45)
@@ -69,6 +83,9 @@ export async function POST(request: Request) {
             celular_comprador: d.celular_comprador.replace(/\D/g, ''),
             celular_destino: d.celular_destino?.replace(/\D/g, '') || undefined,
             servicio: d.servicio.trim(),
+            ...(adicionalesValidos.length > 0
+                ? { adicionales: adicionalesValidos, adicionales_labels: adicionalesLabels }
+                : {}),
             monto: Math.round(montoReal),
             metodo_pago: 'transferencia',
             valido_hasta: validoHasta,

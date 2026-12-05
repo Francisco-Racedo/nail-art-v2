@@ -9,12 +9,19 @@ import {
     Save,
     CheckCircle2,
     Trash2,
-    Clock
+    Clock,
+    Sparkles
 } from 'lucide-react'
 import { toast } from 'sonner'
 import BottomSheetModal from './ui/BottomSheetModal'
 import { abrirWhatsAppSeguro } from './ui/WhatsAppActionPrompt'
-import { esServicioPrincipal, formatMetodoPagoLabel } from '@/lib/utils'
+import {
+    ADICIONALES_CATALOGO,
+    calcularTotalAdicionales,
+    esServicioPrincipal,
+    formatMetodoPagoLabel,
+    obtenerLabelsAdicionales
+} from '@/lib/utils'
 import type { GiftCardEmitida } from '@/lib/reservas-server'
 
 export interface ServicioGiftCard {
@@ -44,14 +51,25 @@ export interface GiftCardModalProps {
     onUpdated?: () => void
 }
 
-const generarCodigoVoucher = () =>
-    `GC-${Math.floor(1000 + Math.random() * 9000)}`
+const generarCodigoVoucher = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+    let out = ''
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+        const bytes = new Uint8Array(6)
+        crypto.getRandomValues(bytes)
+        for (let i = 0; i < 6; i++) out += chars[bytes[i] % chars.length]
+    } else {
+        for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)]
+    }
+    return `GC-${out}`
+}
 
 const construirMensajeRegalo = (params: {
     paraNombre: string
     deParteDe?: string
     codigo: string
     servicio: string
+    adicionalesLabels?: string[]
     validoHasta: string
     nombreNegocio: string
     direccionSalon: string
@@ -61,6 +79,10 @@ const construirMensajeRegalo = (params: {
     const firma = params.nombreNegocio.toLowerCase().includes('mili')
         ? params.nombreNegocio
         : `${params.nombreNegocio} by Mili Tripolone`
+    const lineaAdicionales =
+        params.adicionalesLabels && params.adicionalesLabels.length > 0
+            ? `• *Adicionales incluidos:* ${params.adicionalesLabels.join(', ')}\n`
+            : ''
 
     return `✨ *GIFT CARD DE REGALO* ✨
 
@@ -72,7 +94,7 @@ _“Nada mejora tu actitud como unas uñas preciosas.”_
 *Detalle de tu Voucher:*
 • *Código:* ${params.codigo}
 • *Vale por:* ${params.servicio}
-• *Válido hasta:* ${fechaLatam}
+${lineaAdicionales}• *Válido hasta:* ${fechaLatam}
 ${params.deParteDe ? `• *Obsequio de:* ${params.deParteDe}\n` : ''}
 📍 *Salón:* ${params.direccionSalon}
 📲 *Reservá tu turno online:* ${params.urlReserva}
@@ -103,6 +125,7 @@ export default function GiftCardModal({
     const [celularComprador, setCelularComprador] = useState('')
     const [celularEnvio, setCelularEnvio] = useState(clienteDestino?.celular || '')
     const [servicio, setServicio] = useState(defaultServicio)
+    const [adicionalesSel, setAdicionalesSel] = useState<string[]>([])
     const [monto, setMonto] = useState<string>('')
     const [metodoPago, setMetodoPago] = useState<'local' | 'transferencia' | 'mp'>('local')
     const [codigoVoucher, setCodigoVoucher] = useState(generarCodigoVoucher)
@@ -165,6 +188,7 @@ export default function GiftCardModal({
         setCelularEnvio((clienteDestino?.celular || '').replace(/\D/g, ''))
         setCelularComprador('')
         setServicio(defaultServicio || 'Servicio de Manicuría a Elección')
+        setAdicionalesSel([])
         setCodigoVoucher(generarCodigoVoucher())
         setGuardadoCodigo(null)
         setSolicitudEnviada(false)
@@ -216,18 +240,27 @@ export default function GiftCardModal({
         }
     }, [isOpen, isAdmin, serviciosCatalogo, clienteDestino?.nombre])
 
-    // Sincronizar monto automático cuando cambia el servicio seleccionado
+    const adicionalesLabelsSel = useMemo(
+        () => obtenerLabelsAdicionales(adicionalesSel),
+        [adicionalesSel]
+    )
+    const montoAdicionalesSel = useMemo(
+        () => calcularTotalAdicionales(adicionalesSel),
+        [adicionalesSel]
+    )
+
+    // Sincronizar monto automático cuando cambia el servicio o los adicionales seleccionados
     useEffect(() => {
         if (!isOpen) return
         const match = serviciosPrincipales.find(
             s => s.nombre.toLowerCase() === servicio.trim().toLowerCase()
         )
         if (match) {
-            setMonto(String(match.precio))
+            setMonto(String(match.precio + montoAdicionalesSel))
         } else if (servicio === 'Servicio de Manicuría a Elección') {
-            setMonto('')
+            setMonto(montoAdicionalesSel > 0 ? String(montoAdicionalesSel) : '')
         }
-    }, [servicio, serviciosPrincipales, isOpen])
+    }, [servicio, montoAdicionalesSel, serviciosPrincipales, isOpen])
 
     const fechaLatam = validoHasta.split('-').reverse().join('/')
     const montoNumerico = Math.max(0, parseInt(monto.replace(/\D/g, ''), 10) || 0)
@@ -241,7 +274,7 @@ export default function GiftCardModal({
 • *Código de solicitud:* ${codigoSolicitado}
 • *Para:* ${paraNombre || 'Una persona especial'}
 • *De parte de:* ${deParteDe || 'Yo'}
-• *Vale por:* ${servicio}${montoNumerico > 0 ? ` (Valor: $${montoNumerico.toLocaleString('es-AR')})` : ''}
+• *Vale por:* ${servicio}${adicionalesLabelsSel.length > 0 ? `\n• *Adicionales:* ${adicionalesLabelsSel.join(', ')}` : ''}${montoNumerico > 0 ? `\n• *Valor estimado:* $${montoNumerico.toLocaleString('es-AR')}` : ''}
 • *Válido hasta:* ${fechaLatam}
 ¿Me pasás los datos para abonarla y activar el regalo? ¡Muchas gracias! 💕`
 
@@ -250,6 +283,7 @@ export default function GiftCardModal({
         deParteDe,
         codigo: codigoVoucher,
         servicio,
+        adicionalesLabels: adicionalesLabelsSel,
         validoHasta,
         nombreNegocio,
         direccionSalon,
@@ -285,7 +319,8 @@ export default function GiftCardModal({
                     de_parte_de: deParteDe.trim(),
                     celular_comprador: celularComprador.replace(/\D/g, ''),
                     celular_destino: celularEnvio.replace(/\D/g, '') || undefined,
-                    servicio
+                    servicio,
+                    ...(adicionalesSel.length > 0 ? { adicionales: adicionalesSel } : {})
                 })
             })
             const data = await res.json()
@@ -321,8 +356,10 @@ export default function GiftCardModal({
                     codigo: codigoVoucher,
                     para_nombre: paraNombre.trim(),
                     de_parte_de: deParteDe.trim() || undefined,
+                    celular_comprador: celularComprador.replace(/\D/g, '') || undefined,
                     celular_destino: celularEnvio.trim() || undefined,
                     servicio,
+                    ...(adicionalesSel.length > 0 ? { adicionales: adicionalesSel } : {}),
                     monto: montoNumerico,
                     metodo_pago: metodoPago,
                     valido_hasta: validoHasta
@@ -487,7 +524,11 @@ export default function GiftCardModal({
                 ? `💰 *Importe a abonar:* $${montoActual.toLocaleString('es-AR')}\n\nRecordá que podés realizar el pago en *Efectivo* o por *Transferencia bancaria*.\nSi podés responder a este mensaje para coordinar la modalidad de pago, te lo agradeceríamos mucho.`
                 : `💰 *Importe confirmado:* $${montoActual.toLocaleString('es-AR')} (${formatMetodoPagoLabel(metodoFinal)})\n\n¡Ya quedó todo registrado y habilitado! Si necesitás coordinar algún detalle del pago en *Efectivo* o *Transferencia*, podés respondernos a este mismo mensaje.`
 
-        const msg = `¡Hola ${card.de_parte_de || ''}! 👋✨\nTe escribimos de *${nombreNegocio}* por la Gift Card *${card.codigo}* que solicitaste como regalo para *${card.para_nombre}*.\n\n💅 *Servicio seleccionado:* ${servicioActual}\n🕒 *Registrado:* ${ahoraStr} hs\n${bloquePago}\n\nAtentamente,\n*${firma}*`
+        const lineaAdicComprador =
+            card.adicionales_labels && card.adicionales_labels.length > 0
+                ? `\n✨ *Adicionales incluidos:* ${card.adicionales_labels.join(', ')}`
+                : ''
+        const msg = `¡Hola ${card.de_parte_de || ''}! 👋✨\nTe escribimos de *${nombreNegocio}* por la Gift Card *${card.codigo}* que solicitaste como regalo para *${card.para_nombre}*.\n\n💅 *Servicio seleccionado:* ${servicioActual}${lineaAdicComprador}\n🕒 *Registrado:* ${ahoraStr} hs\n${bloquePago}\n\nAtentamente,\n*${firma}*`
 
         const { bloqueado } = abrirWhatsAppSeguro(
             `https://wa.me/${celFinal}?text=${encodeURIComponent(msg)}`
@@ -654,6 +695,7 @@ export default function GiftCardModal({
             deParteDe: card.de_parte_de,
             codigo: card.codigo,
             servicio: servicioActual || card.servicio,
+            adicionalesLabels: card.adicionales_labels,
             validoHasta: card.valido_hasta,
             nombreNegocio,
             direccionSalon,
@@ -959,6 +1001,12 @@ export default function GiftCardModal({
 
                                         <div className="text-stone-600 flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
                                             <span>💅 {card.servicio}</span>
+                                            {card.adicionales_labels &&
+                                                card.adicionales_labels.length > 0 && (
+                                                    <span className="text-rose-700 font-bold">
+                                                        ✨ +{card.adicionales_labels.join(' · +')}
+                                                    </span>
+                                                )}
                                             {card.monto > 0 && (
                                                 <span className="font-black text-stone-900">
                                                     ${card.monto.toLocaleString('es-AR')}
@@ -1384,6 +1432,8 @@ export default function GiftCardModal({
                                                                 deParteDe: card.de_parte_de,
                                                                 codigo: card.codigo,
                                                                 servicio: servicioDraft,
+                                                                adicionalesLabels:
+                                                                    card.adicionales_labels,
                                                                 validoHasta: card.valido_hasta,
                                                                 nombreNegocio,
                                                                 direccionSalon,
@@ -1461,6 +1511,11 @@ export default function GiftCardModal({
                                         <p className="font-bold text-stone-900 text-sm">
                                             {servicio || 'Servicio a elección'}
                                         </p>
+                                        {adicionalesLabelsSel.length > 0 && (
+                                            <p className="text-[11px] font-semibold text-rose-700 mt-0.5">
+                                                ✨ Incluye: +{adicionalesLabelsSel.join(' · +')}
+                                            </p>
+                                        )}
                                     </div>
                                     <div className="grid grid-cols-2 gap-2 pt-2 border-t border-rose-100">
                                         <div>
@@ -1565,19 +1620,37 @@ export default function GiftCardModal({
                             )}
 
                             {isAdmin && (
-                                <div>
-                                    <label className="block font-bold text-stone-700 mb-1">
-                                        WhatsApp de la agasajada (para enviar el regalo)
-                                    </label>
-                                    <input
-                                        type="tel"
-                                        placeholder="Ej: 3814556677"
-                                        value={celularEnvio}
-                                        onChange={e =>
-                                            setCelularEnvio(e.target.value.replace(/\D/g, ''))
-                                        }
-                                        className="w-full bg-white border border-stone-200 rounded-xl px-3 py-2.5 text-stone-900 focus:outline-none focus:ring-2 focus:ring-rose-400 font-medium"
-                                    />
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div>
+                                        <label className="block font-bold text-stone-700 mb-1">
+                                            WhatsApp de la agasajada (para enviar regalo)
+                                        </label>
+                                        <input
+                                            type="tel"
+                                            placeholder="Ej: 3814556677"
+                                            value={celularEnvio}
+                                            onChange={e =>
+                                                setCelularEnvio(e.target.value.replace(/\D/g, ''))
+                                            }
+                                            className="w-full bg-white border border-stone-200 rounded-xl px-3 py-2.5 text-stone-900 focus:outline-none focus:ring-2 focus:ring-rose-400 font-medium"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block font-bold text-stone-700 mb-1">
+                                            WhatsApp del comprador (Opcional)
+                                        </label>
+                                        <input
+                                            type="tel"
+                                            placeholder="Ej: 3814556677"
+                                            value={celularComprador}
+                                            onChange={e =>
+                                                setCelularComprador(
+                                                    e.target.value.replace(/\D/g, '')
+                                                )
+                                            }
+                                            className="w-full bg-white border border-stone-200 rounded-xl px-3 py-2.5 text-stone-900 focus:outline-none focus:ring-2 focus:ring-rose-400 font-medium"
+                                        />
+                                    </div>
                                 </div>
                             )}
 
@@ -1606,6 +1679,76 @@ export default function GiftCardModal({
                                                 servicio.trim().toLowerCase()
                                         ) && <option value={servicio}>{servicio}</option>}
                                 </select>
+                            </div>
+
+                            {/* Adicionales & Nail Art (Selector desplegable compacto + chips removibles) */}
+                            <div>
+                                <div className="flex items-center justify-between mb-1">
+                                    <label className="font-bold text-stone-700 flex items-center gap-1">
+                                        <Sparkles className="w-3.5 h-3.5 text-rose-500" />
+                                        Adicionales &amp; Nail Art (Opcional)
+                                    </label>
+                                    {adicionalesSel.length > 0 && (
+                                        <span className="text-[11px] font-bold text-rose-600">
+                                            +${montoAdicionalesSel.toLocaleString('es-AR')}
+                                        </span>
+                                    )}
+                                </div>
+                                <select
+                                    value=""
+                                    onChange={e => {
+                                        const val = e.target.value
+                                        if (val && !adicionalesSel.includes(val)) {
+                                            setAdicionalesSel(prev => [...prev, val])
+                                        }
+                                    }}
+                                    className="w-full bg-white border border-stone-200 rounded-xl px-3 py-2.5 text-stone-700 font-medium focus:outline-none focus:ring-2 focus:ring-rose-400 cursor-pointer"
+                                >
+                                    <option value="">
+                                        {adicionalesSel.length === 0
+                                            ? '— Agregar servicio adicional o decoración (opcional) —'
+                                            : '+ Agregar otro adicional...'}
+                                    </option>
+                                    {ADICIONALES_CATALOGO.filter(
+                                        a => !adicionalesSel.includes(a.id)
+                                    ).map(adic => (
+                                        <option key={adic.id} value={adic.id}>
+                                            {adic.label} (+${adic.precio.toLocaleString('es-AR')})
+                                        </option>
+                                    ))}
+                                </select>
+
+                                {adicionalesSel.length > 0 && (
+                                    <div className="flex flex-wrap gap-1.5 mt-2">
+                                        {adicionalesSel.map(id => {
+                                            const adic = ADICIONALES_CATALOGO.find(a => a.id === id)
+                                            if (!adic) return null
+                                            return (
+                                                <span
+                                                    key={id}
+                                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold"
+                                                >
+                                                    <span>
+                                                        {adic.label} (+$
+                                                        {adic.precio.toLocaleString('es-AR')})
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setAdicionalesSel(prev =>
+                                                                prev.filter(x => x !== id)
+                                                            )
+                                                        }
+                                                        aria-label={`Quitar ${adic.label}`}
+                                                        className="text-rose-500 hover:text-rose-800 font-black cursor-pointer leading-none"
+                                                    >
+                                                        ×
+                                                    </button>
+                                                </span>
+                                            )
+                                        })}
+                                    </div>
+                                )}
                             </div>
 
                             {!isAdmin && (

@@ -39,6 +39,7 @@ import {
 } from 'lucide-react'
 import {
     calcularDesgloseReserva,
+    calcularTotalAdicionales,
     getPartesAhoraArgentina,
     getEstadoEfectivo,
     obtenerLabelsAdicionales,
@@ -653,8 +654,11 @@ export default function RendimientoClient({
                 celular: g.celular_comprador || g.celular_destino || '',
                 codigoGc: g.codigo,
                 servicio: g.servicio || 'Gift Card',
-                adicionales: [],
-                montoAdicionales: 0,
+                adicionales:
+                    g.adicionales_labels && g.adicionales_labels.length > 0
+                        ? g.adicionales_labels
+                        : obtenerLabelsAdicionales(g.adicionales),
+                montoAdicionales: calcularTotalAdicionales(g.adicionales),
                 montoDescuento: 0,
                 totalOperacion: montoGc,
                 cobradoReal: estaCobrada ? montoGc : 0,

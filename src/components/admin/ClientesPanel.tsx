@@ -186,7 +186,13 @@ export default function ClientesPanel({
     nombreNegocio: string
     horariosBase: string[]
     servicios: { id: number; nombre: string; precio: number; categoria: string }[]
-    config?: ConfigHorariosBase & { intervalo_minutos?: number }
+    config?: ConfigHorariosBase & {
+        intervalo_minutos?: number
+        nombre_negocio?: string
+        whatsapp?: string
+        direccion?: string
+        pagos_habilitados?: boolean
+    }
 }) {
     const router = useRouter()
     const [listaClientes, setListaClientes] = useState<ResumenCliente[]>(clientes)
@@ -1932,8 +1938,14 @@ export default function ClientesPanel({
                     nombre: giftCardClient?.nombre,
                     celular: giftCardClient?.celularDisplay
                 }}
-                config={{ nombre_negocio: nombreNegocio }}
+                config={{
+                    nombre_negocio: config?.nombre_negocio || nombreNegocio,
+                    whatsapp: config?.whatsapp,
+                    direccion: config?.direccion,
+                    pagos_habilitados: config?.pagos_habilitados
+                }}
                 serviciosCatalogo={servicios}
+                onUpdated={() => router.refresh()}
             />
         </div>
     )

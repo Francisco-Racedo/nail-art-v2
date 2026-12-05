@@ -8,7 +8,11 @@ import {
     guardarGiftCardsEmitidas
 } from '@/lib/reservas-server'
 import { notificarCambioServidor } from '@/lib/realtime-server'
-import { generarCodigoGiftCard } from '@/lib/utils'
+import {
+    ADICIONALES_CATALOGO,
+    generarCodigoGiftCard,
+    obtenerLabelsAdicionales
+} from '@/lib/utils'
 
 const CreateGiftCardSchema = z.object({
     codigo: z.string().min(3).max(20).optional(),
@@ -17,6 +21,7 @@ const CreateGiftCardSchema = z.object({
     celular_comprador: z.string().max(30).optional(),
     celular_destino: z.string().max(30).optional(),
     servicio: z.string().min(2).max(200),
+    adicionales: z.array(z.string()).max(15).optional(),
     monto: z.number().min(0).max(5000000),
     metodo_pago: z.enum(['local', 'transferencia', 'mp']).default('local'),
     valido_hasta: z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -26,6 +31,7 @@ const UpdateGiftCardSchema = z.object({
     id: z.string().min(1),
     estado: z.enum(['pendiente_pago', 'activa', 'canjeada']),
     servicio: z.string().min(2).max(200).optional(),
+    adicionales: z.array(z.string()).max(15).optional(),
     metodo_pago: z.enum(['local', 'transferencia', 'mp']).optional(),
     monto: z.number().min(0).max(5000000).optional(),
     celular_destino: z.string().max(30).optional(),
@@ -70,6 +76,12 @@ export async function POST(request: Request) {
         }
 
         const nowIso = new Date().toISOString()
+        const adicionalesValidos = Array.isArray(d.adicionales)
+            ? Array.from(new Set(d.adicionales)).filter(id =>
+                  ADICIONALES_CATALOGO.some(a => a.id === id)
+              )
+            : []
+        const adicionalesLabels = obtenerLabelsAdicionales(adicionalesValidos)
         const nueva: GiftCardEmitida = {
             id: `${Date.now()}-${generarCodigoGiftCard().slice(3)}`,
             codigo,
@@ -78,6 +90,9 @@ export async function POST(request: Request) {
             celular_comprador: d.celular_comprador?.replace(/\D/g, '') || undefined,
             celular_destino: d.celular_destino?.replace(/\D/g, '') || undefined,
             servicio: d.servicio.trim(),
+            ...(adicionalesValidos.length > 0
+                ? { adicionales: adicionalesValidos, adicionales_labels: adicionalesLabels }
+                : {}),
             monto: Math.round(d.monto),
             metodo_pago: d.metodo_pago,
             valido_hasta: d.valido_hasta,
@@ -90,6 +105,8 @@ export async function POST(request: Request) {
 
         await guardarGiftCardsEmitidas([nueva, ...actuales])
         revalidatePath('/admin/dashboard/rendimiento')
+        revalidatePath('/admin/dashboard/clientes')
+        revalidatePath('/admin/dashboard')
         await notificarCambioServidor('gift_card_actualizada')
         return NextResponse.json({ giftCard: nueva }, { status: 201 })
     } catch (e) {
@@ -118,6 +135,7 @@ export async function PATCH(request: Request) {
             id,
             estado,
             servicio,
+            adicionales,
             metodo_pago,
             monto,
             celular_destino,
@@ -139,6 +157,13 @@ export async function PATCH(request: Request) {
             )
         }
 
+        const adicionalesValidos =
+            adicionales !== undefined
+                ? Array.from(new Set(adicionales)).filter(aId =>
+                      ADICIONALES_CATALOGO.some(a => a.id === aId)
+                  )
+                : undefined
+
         // Si ya se envió la información de servicio e importe al comprador, bloquear modificaciones posteriores
         if (existente.info_comprador_enviada === true) {
             const cambiaServicio =
@@ -146,10 +171,14 @@ export async function PATCH(request: Request) {
                 servicio.trim().toLowerCase() !== (existente.servicio || '').trim().toLowerCase()
             const cambiaMonto =
                 monto !== undefined && Math.round(monto) !== Number(existente.monto || 0)
-            if (cambiaServicio || cambiaMonto) {
+            const cambiaAdicionales =
+                adicionalesValidos !== undefined &&
+                [...adicionalesValidos].sort().join(',') !==
+                    [...(existente.adicionales || [])].sort().join(',')
+            if (cambiaServicio || cambiaMonto || cambiaAdicionales) {
                 return NextResponse.json(
                     {
-                        error: 'El servicio y el importe ya fueron informados al comprador y no pueden modificarse.'
+                        error: 'El servicio, los adicionales y el importe ya fueron informados al comprador y no pueden modificarse.'
                     },
                     { status: 400 }
                 )
@@ -163,6 +192,15 @@ export async function PATCH(request: Request) {
                       ...c,
                       estado,
                       ...(servicio ? { servicio: servicio.trim() } : {}),
+                      ...(adicionalesValidos !== undefined
+                          ? {
+                                adicionales: adicionalesValidos.length > 0 ? adicionalesValidos : undefined,
+                                adicionales_labels:
+                                    adicionalesValidos.length > 0
+                                        ? obtenerLabelsAdicionales(adicionalesValidos)
+                                        : undefined
+                            }
+                          : {}),
                       ...(metodo_pago ? { metodo_pago } : {}),
                       ...(monto !== undefined ? { monto: Math.round(monto) } : {}),
                       ...(celular_destino !== undefined
@@ -203,6 +241,8 @@ export async function PATCH(request: Request) {
         )
         await guardarGiftCardsEmitidas(updated)
         revalidatePath('/admin/dashboard/rendimiento')
+        revalidatePath('/admin/dashboard/clientes')
+        revalidatePath('/admin/dashboard')
         await notificarCambioServidor('gift_card_actualizada')
         return NextResponse.json({ success: true })
     } catch {
@@ -241,6 +281,8 @@ export async function DELETE(request: Request) {
 
     await guardarGiftCardsEmitidas(actuales.filter(c => c.id !== id))
     revalidatePath('/admin/dashboard/rendimiento')
+    revalidatePath('/admin/dashboard/clientes')
+    revalidatePath('/admin/dashboard')
     await notificarCambioServidor('gift_card_actualizada')
     return NextResponse.json({ success: true })
 }

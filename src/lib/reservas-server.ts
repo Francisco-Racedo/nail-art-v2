@@ -437,6 +437,7 @@ export interface GiftCardClienteResumen {
     codigo: string
     rol: 'compradora' | 'agasajada'
     servicio: string
+    adicionales_labels?: string[]
     monto: number
     estado: 'pendiente_pago' | 'activa' | 'canjeada'
     metodo_pago: string
@@ -609,6 +610,8 @@ export interface GiftCardEmitida {
     celular_comprador?: string
     celular_destino?: string
     servicio: string
+    adicionales?: string[]
+    adicionales_labels?: string[]
     monto: number
     metodo_pago: 'local' | 'transferencia' | 'mp'
     valido_hasta: string
@@ -898,6 +901,7 @@ export function construirFichasClientes(
                         codigo: gc.codigo,
                         rol: 'agasajada',
                         servicio: gc.servicio,
+                        adicionales_labels: gc.adicionales_labels,
                         monto: Number(gc.monto) || 0,
                         estado: gc.estado,
                         metodo_pago: gc.metodo_pago,
@@ -912,6 +916,7 @@ export function construirFichasClientes(
                         codigo: gc.codigo,
                         rol: 'compradora',
                         servicio: gc.servicio,
+                        adicionales_labels: gc.adicionales_labels,
                         monto: Number(gc.monto) || 0,
                         estado: gc.estado,
                         metodo_pago: gc.metodo_pago,

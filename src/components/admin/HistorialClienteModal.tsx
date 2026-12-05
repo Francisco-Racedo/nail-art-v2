@@ -191,6 +191,18 @@ export function HistorialTurnosContent({ cliente }: { cliente: ResumenCliente })
                                 </span>
                             </div>
                             <p className="text-xs font-bold text-stone-800">{gc.servicio}</p>
+                            {gc.adicionales_labels && gc.adicionales_labels.length > 0 && (
+                                <div className="flex flex-wrap gap-1">
+                                    {gc.adicionales_labels.map((lbl, i) => (
+                                        <span
+                                            key={i}
+                                            className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg bg-white text-rose-700 border border-rose-200"
+                                        >
+                                            <Sparkles className="w-2.5 h-2.5" />+{lbl}
+                                        </span>
+                                    ))}
+                                </div>
+                            )}
                             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500">
                                 <span>
                                     {gc.rol === 'agasajada'

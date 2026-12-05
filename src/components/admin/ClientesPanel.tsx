@@ -7,8 +7,6 @@ import {
     Cake,
     Search,
     Send,
-    Star,
-    AlertTriangle,
     UserPlus,
     Edit3,
     ClipboardList,
@@ -18,28 +16,29 @@ import {
     Crown,
     Trash2,
     X,
-    FileText,
     Gift,
     Award,
     Filter,
     ChevronLeft,
     ChevronRight,
+    ChevronsLeft,
+    ChevronsRight,
     ArrowUpDown,
-    Check,
     PhoneOff,
-    CalendarCheck
+    CalendarCheck,
+    Download,
+    Mail,
+    AlertTriangle,
+    Sparkles
 } from 'lucide-react'
 import GiftCardModal from '../GiftCardModal'
 import BottomSheetModal, { ConfirmBottomSheetModal } from '../ui/BottomSheetModal'
 import WhatsAppActionPrompt, { abrirWhatsAppSeguro } from '../ui/WhatsAppActionPrompt'
 import { FichaSaludContent } from './FichaSaludModal'
+import DarTurnoClienteModal from './DarTurnoClienteModal'
+import { suscribirCambiosRealtime } from '@/lib/realtime'
 import {
     celularParaWhatsapp,
-    getHoyArgentina,
-    getHorariosDelDia,
-    esServicioPrincipal,
-    formatearOpcionServicio,
-    formatearDuracionLegible,
     formatearFechaHoraArg,
     ConfigHorariosBase
 } from '@/lib/utils'
@@ -49,7 +48,6 @@ import {
     cambiarEtiquetaClienteAction,
     eliminarFichaClienteAction
 } from '@/app/admin/dashboard/clientes/actions'
-import { crearTurnoManualAdmin } from '@/app/admin/actions'
 
 type FiltroClientes =
     | 'todas'
@@ -87,8 +85,7 @@ function getAvatarGradient(nombre: string): string {
     for (let i = 0; i < str.length; i++) {
         hash = str.charCodeAt(i) + ((hash << 5) - hash)
     }
-    const idx = Math.abs(hash) % AVATAR_GRADIENTS.length
-    return AVATAR_GRADIENTS[idx]
+    return AVATAR_GRADIENTS[Math.abs(hash) % AVATAR_GRADIENTS.length]
 }
 
 function obtenerIniciales(nombre: string): string {
@@ -98,15 +95,26 @@ function obtenerIniciales(nombre: string): string {
     return (partes[0][0] + partes[partes.length - 1][0]).toUpperCase()
 }
 
+function escaparCeldaCsv(val: string | number): string {
+    let str = String(val ?? '')
+    if (/^[=+\-@\t\r]/.test(str)) {
+        str = `'${str}`
+    }
+    if (str.includes('"') || str.includes(';') || str.includes('\n')) {
+        str = `"${str.replace(/"/g, '""')}"`
+    }
+    return str
+}
+
 const ETIQUETAS_FILTRO: Record<FiltroClientes, string> = {
     todas: 'Todas',
-    nuevas: 'Nuevas (1 servicio)',
+    nuevas: 'Nuevas (≤1 servicio)',
     frecuentes: 'Frecuentes / VIP',
     solo_vip: '👑 Solo VIP',
     solo_frecuentes: '💖 Solo Frecuentes',
     con_turno_futuro: 'Con Turno Futuro',
     sin_turno_futuro: 'Sin Próximo Turno',
-    service: 'Para Service (+18 d)',
+    service: 'Para Service',
     inactivas: 'Inactivas (+45 d)',
     cumple_hoy: '¡Cumple Hoy!',
     cumple_mes: 'Cumple este Mes',
@@ -118,6 +126,22 @@ const ETIQUETAS_FILTRO: Record<FiltroClientes, string> = {
     novedad_salud: '🔔 Con Novedad de Salud'
 }
 
+const FILTROS_AVANZADOS: FiltroClientes[] = [
+    'solo_vip',
+    'solo_frecuentes',
+    'nuevas',
+    'con_turno_futuro',
+    'sin_turno_futuro',
+    'inactivas',
+    'cumple_hoy',
+    'fidelidad_12',
+    'con_ausencias',
+    'sin_celular',
+    'novedad_salud',
+    'alertas_salud',
+    'sin_salud'
+]
+
 function calcularEtiquetaAutoLocal(completados: number, ausencias: number): EtiquetaCliente {
     if (ausencias >= 2) return 'atencion'
     if (completados >= 5) return 'vip'
@@ -125,10 +149,7 @@ function calcularEtiquetaAutoLocal(completados: number, ausencias: number): Etiq
     return 'nueva'
 }
 
-const ETIQUETA_BADGE: Record<
-    EtiquetaCliente,
-    { label: string; cls: string }
-> = {
+const ETIQUETA_BADGE: Record<EtiquetaCliente, { label: string; cls: string }> = {
     vip: {
         label: '👑 Clienta VIP',
         cls: 'bg-amber-100 text-amber-800 border-amber-300'
@@ -148,15 +169,9 @@ const ETIQUETA_BADGE: Record<
 }
 
 function generarRangoPaginas(actual: number, total: number): (number | '...')[] {
-    if (total <= 7) {
-        return Array.from({ length: total }, (_, i) => i + 1)
-    }
-    if (actual <= 4) {
-        return [1, 2, 3, 4, 5, '...', total]
-    }
-    if (actual >= total - 3) {
-        return [1, '...', total - 4, total - 3, total - 2, total - 1, total]
-    }
+    if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
+    if (actual <= 4) return [1, 2, 3, 4, 5, '...', total]
+    if (actual >= total - 3) return [1, '...', total - 4, total - 3, total - 2, total - 1, total]
     return [1, '...', actual - 1, actual, actual + 1, '...', total]
 }
 
@@ -179,6 +194,24 @@ export default function ClientesPanel({
         setListaClientes(clientes)
     }, [clientes])
 
+    // Sincronización en tiempo real ante reservas, cobros o planillas de salud
+    useEffect(() => {
+        const unsub = suscribirCambiosRealtime(evento => {
+            if (
+                [
+                    'reservas',
+                    'reserva_nueva',
+                    'reserva_actualizada',
+                    'reserva_eliminada',
+                    'all'
+                ].includes(evento.tipo)
+            ) {
+                router.refresh()
+            }
+        })
+        return () => unsub()
+    }, [router])
+
     const [busqueda, setBusqueda] = useState('')
     const [filtro, setFiltro] = useState<FiltroClientes>('todas')
     const [orden, setOrden] = useState<OrdenClientes>('recientes')
@@ -194,15 +227,14 @@ export default function ClientesPanel({
         bloqueado: boolean
     } | null>(null)
 
-    // Resetear a página 1 cuando cambia filtro, búsqueda, orden o cantidad por página
     useEffect(() => {
         setPaginaActual(1)
     }, [busqueda, filtro, orden, elementosPorPagina])
 
-    // Modal de Historial de Turnos
-    const [clienteHistorial, setClienteHistorial] = useState<ResumenCliente | null>(
-        null
-    )
+    // Modales
+    const [clienteHistorial, setClienteHistorial] = useState<ResumenCliente | null>(null)
+    const [clienteAgendar, setClienteAgendar] = useState<ResumenCliente | null>(null)
+    const [giftCardClient, setGiftCardClient] = useState<ResumenCliente | null>(null)
 
     // Modal de Edición / Creación de Ficha Técnica
     const [modalFichaOpen, setModalFichaOpen] = useState(false)
@@ -214,47 +246,10 @@ export default function ClientesPanel({
     const [formEmail, setFormEmail] = useState('')
     const [formNotas, setFormNotas] = useState('')
     const [formEtiqueta, setFormEtiqueta] = useState<EtiquetaCliente | 'auto'>('auto')
+    const [formDiasService, setFormDiasService] = useState<number>(18)
     const [guardandoFicha, setGuardandoFicha] = useState(false)
     const [confirmOcultarOpen, setConfirmOcultarOpen] = useState(false)
     const [confirmEliminarDefOpen, setConfirmEliminarDefOpen] = useState(false)
-
-    // Modal de Agendar Nuevo Turno directo para una clienta
-    const [clienteAgendar, setClienteAgendar] = useState<ResumenCliente | null>(
-        null
-    )
-    const [turnoFecha, setTurnoFecha] = useState(() => getHoyArgentina())
-    const [turnoHorario, setTurnoHorario] = useState(horariosBase[0] || '10:00')
-    const [turnoServicio, setTurnoServicio] = useState('')
-    const [guardandoTurno, setGuardandoTurno] = useState(false)
-    const [ocupadosFechaDirecto, setOcupadosFechaDirecto] = useState<string[]>([])
-    const [cargandoOcupadosDirecto, setCargandoOcupadosDirecto] = useState(false)
-
-    useEffect(() => {
-        if (!clienteAgendar || !turnoFecha) {
-            setOcupadosFechaDirecto([])
-            return
-        }
-        let active = true
-        setCargandoOcupadosDirecto(true)
-        fetch(`/api/reservas?date=${encodeURIComponent(turnoFecha)}`, {
-            cache: 'no-store'
-        })
-            .then(r => (r.ok ? r.json() : null))
-            .then(data => {
-                if (active && data && Array.isArray(data.ocupados)) {
-                    setOcupadosFechaDirecto(data.ocupados)
-                }
-            })
-            .catch(() => {})
-            .finally(() => {
-                if (active) setCargandoOcupadosDirecto(false)
-            })
-        return () => {
-            active = false
-        }
-    }, [clienteAgendar, turnoFecha])
-    const [giftCardClient, setGiftCardClient] = useState<ResumenCliente | null>(null)
-    const [tabPorCard, setTabPorCard] = useState<Record<string, 'resumen' | 'salud'>>({})
     const [tabModalFicha, setTabModalFicha] = useState<'datos' | 'salud' | 'historial'>('datos')
 
     const clienteEditando = useMemo(
@@ -262,7 +257,7 @@ export default function ClientesPanel({
         [listaClientes, editandoKey]
     )
 
-    // Métricas superiores de cartera ampliadas
+    // Métricas superiores de cartera
     const kpis = useMemo(() => {
         return {
             total: listaClientes.length,
@@ -282,24 +277,24 @@ export default function ClientesPanel({
             cumpleSemana: listaClientes.filter(c => c.esCumpleSemana).length,
             cumpleMes: listaClientes.filter(c => c.esCumpleMes).length,
             fidelidad12: listaClientes.filter(c => c.completados >= 11).length,
-            conAusencias: listaClientes.filter(c => c.ausencias > 0 || c.etiqueta === 'atencion').length,
+            conAusencias: listaClientes.filter(
+                c => c.ausencias > 0 || c.etiqueta === 'atencion'
+            ).length,
             sinCelular: listaClientes.filter(c => !c.celularDisplay).length,
             sinSalud: listaClientes.filter(c => !c.resumenSalud?.completada).length,
             alertasSalud: listaClientes.filter(c => (c.resumenSalud?.alertas.length || 0) > 0).length,
-            novedadSalud: listaClientes.filter(c => (c.resumenSalud?.novedadesNoLeidas || 0) > 0).length
+            novedadSalud: listaClientes.filter(
+                c => (c.resumenSalud?.novedadesNoLeidas || 0) > 0
+            ).length
         }
     }, [listaClientes])
 
-    // Filtrado y Ordenamiento
+    // Filtrado y ordenamiento
     const filtradosYOrdenados = useMemo(() => {
         const q = busqueda.toLowerCase().trim()
         const filtradas = listaClientes.filter(c => {
-            if (filtro === 'nuevas' && c.etiqueta !== 'nueva' && c.completados !== 1) return false
-            if (
-                filtro === 'frecuentes' &&
-                c.etiqueta !== 'vip' &&
-                c.etiqueta !== 'frecuente'
-            ) {
+            if (filtro === 'nuevas' && c.etiqueta !== 'nueva' && c.completados > 1) return false
+            if (filtro === 'frecuentes' && c.etiqueta !== 'vip' && c.etiqueta !== 'frecuente') {
                 return false
             }
             if (filtro === 'solo_vip' && c.etiqueta !== 'vip') return false
@@ -316,11 +311,17 @@ export default function ClientesPanel({
             if (filtro === 'cumple_hoy' && !c.esCumpleHoy) return false
             if (filtro === 'cumple_mes' && !c.esCumpleMes) return false
             if (filtro === 'fidelidad_12' && c.completados < 11) return false
-            if (filtro === 'con_ausencias' && c.ausencias <= 0 && c.etiqueta !== 'atencion') return false
+            if (filtro === 'con_ausencias' && c.ausencias <= 0 && c.etiqueta !== 'atencion') {
+                return false
+            }
             if (filtro === 'sin_celular' && !!c.celularDisplay) return false
             if (filtro === 'sin_salud' && !!c.resumenSalud?.completada) return false
-            if (filtro === 'alertas_salud' && (c.resumenSalud?.alertas.length || 0) === 0) return false
-            if (filtro === 'novedad_salud' && (c.resumenSalud?.novedadesNoLeidas || 0) === 0) return false
+            if (filtro === 'alertas_salud' && (c.resumenSalud?.alertas.length || 0) === 0) {
+                return false
+            }
+            if (filtro === 'novedad_salud' && (c.resumenSalud?.novedadesNoLeidas || 0) === 0) {
+                return false
+            }
 
             if (!q) return true
             return (
@@ -332,16 +333,9 @@ export default function ClientesPanel({
         })
 
         return filtradas.sort((a, b) => {
-            if (orden === 'inversion') {
-                return b.totalInvertido - a.totalInvertido
-            }
-            if (orden === 'servicios') {
-                return b.completados - a.completados
-            }
-            if (orden === 'nombre') {
-                return a.nombre.localeCompare(b.nombre)
-            }
-            // 'recientes': los más recientes primero (días desde último turno menor)
+            if (orden === 'inversion') return b.totalInvertido - a.totalInvertido
+            if (orden === 'servicios') return b.completados - a.completados
+            if (orden === 'nombre') return a.nombre.localeCompare(b.nombre)
             const diasA = a.diasDesdeUltimoTurno ?? 9999
             const diasB = b.diasDesdeUltimoTurno ?? 9999
             if (diasA !== diasB) return diasA - diasB
@@ -363,9 +357,53 @@ export default function ClientesPanel({
     const cambiarPagina = (nuevaPagina: number) => {
         setPaginaActual(nuevaPagina)
         const el = document.getElementById('seccion-clientas-grilla')
-        if (el) {
-            el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+
+    const exportarCsv = () => {
+        if (filtradosYOrdenados.length === 0) {
+            toast.error('No hay clientas para exportar con el filtro actual.')
+            return
         }
+        const headers = [
+            'Nombre',
+            'WhatsApp',
+            'Email',
+            'Cumpleaños',
+            'Categoría',
+            'Visitas Completadas',
+            'Total Pagado ($)',
+            'Último Turno',
+            'Próximo Turno',
+            'Planilla Salud',
+            'Alertas Salud',
+            'Notas Técnicas'
+        ]
+        const rows = filtradosYOrdenados.map(c => [
+            escaparCeldaCsv(c.nombre),
+            escaparCeldaCsv(c.celularDisplay || ''),
+            escaparCeldaCsv(c.email || ''),
+            escaparCeldaCsv(c.fecha_nacimiento || ''),
+            escaparCeldaCsv(c.etiqueta || 'nueva'),
+            escaparCeldaCsv(c.completados),
+            escaparCeldaCsv(c.totalInvertido),
+            escaparCeldaCsv(c.ultimoTurno || ''),
+            escaparCeldaCsv(
+                c.proximoTurno ? `${c.proximoTurno.fecha} ${c.proximoTurno.horario}` : ''
+            ),
+            escaparCeldaCsv(c.resumenSalud?.completada ? 'Completa' : 'Pendiente'),
+            escaparCeldaCsv(c.resumenSalud?.alertas.map(a => a.etiqueta).join(' | ') || ''),
+            escaparCeldaCsv(c.notas_tecnicas || '')
+        ])
+        const csv = '\uFEFF' + [headers.join(';'), ...rows.map(r => r.join(';'))].join('\n')
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = `cartera-clientas-${filtro}.csv`
+        a.click()
+        URL.revokeObjectURL(url)
+        toast.success(`Exportadas ${filtradosYOrdenados.length} clientas a CSV ✓`)
     }
 
     const abrirNuevaClienta = () => {
@@ -377,6 +415,7 @@ export default function ClientesPanel({
         setFormEmail('')
         setFormNotas('')
         setFormEtiqueta('auto')
+        setFormDiasService(18)
         setTabModalFicha('datos')
         setModalFichaOpen(true)
     }
@@ -393,6 +432,7 @@ export default function ClientesPanel({
         setFormEmail(c.email || '')
         setFormNotas(c.notas_tecnicas || '')
         setFormEtiqueta(c.etiquetaManual && c.etiqueta ? c.etiqueta : 'auto')
+        setFormDiasService(c.dias_recordatorio_service || 18)
         setTabModalFicha(tabInicial)
         setModalFichaOpen(true)
     }
@@ -454,6 +494,7 @@ export default function ClientesPanel({
                 fecha_nacimiento: formFechaNac,
                 notas_tecnicas: formNotas,
                 etiqueta: formEtiqueta,
+                dias_recordatorio_service: Math.max(5, Math.min(90, Number(formDiasService) || 18)),
                 reservaIds: editandoReservaIds
             })
             if (res.error) {
@@ -469,10 +510,7 @@ export default function ClientesPanel({
         setGuardandoFicha(false)
     }
 
-    const handleEliminarFicha = async (
-        c: ResumenCliente,
-        borrarReservas: boolean
-    ) => {
+    const handleEliminarFicha = async (c: ResumenCliente, borrarReservas: boolean) => {
         const toastId = toast.loading('Eliminando ficha...')
         try {
             const res = await eliminarFichaClienteAction({
@@ -492,99 +530,78 @@ export default function ClientesPanel({
         }
     }
 
-    const handleAgendarDirecto = async (e: React.FormEvent) => {
-        e.preventDefault()
-        if (!clienteAgendar || !turnoFecha || !turnoHorario || !turnoServicio) {
-            toast.error('Seleccioná fecha, horario y servicio.')
-            return
-        }
-        if (ocupadosFechaDirecto.includes(turnoHorario)) {
-            toast.error('Ese horario ya está ocupado en la fecha elegida.')
-            return
-        }
-        setGuardandoTurno(true)
-        const toastId = toast.loading(
-            `Asignando turno para ${clienteAgendar.nombre}...`
-        )
-        try {
-            const res = await crearTurnoManualAdmin({
-                nombre: clienteAgendar.nombre,
-                celular: clienteAgendar.celularDisplay,
-                fecha_nacimiento: clienteAgendar.fecha_nacimiento || undefined,
-                servicio: turnoServicio,
-                fecha: turnoFecha,
-                horario: turnoHorario,
-                estado: 'confirmado'
-            })
-            if (res.error) {
-                toast.error(res.error, { id: toastId })
-            } else {
-                toast.success(
-                    `¡Turno agendado para ${clienteAgendar.nombre} el ${turnoFecha.split('-').reverse().join('/')} a las ${turnoHorario} hs!`,
-                    { id: toastId }
-                )
-                setClienteAgendar(null)
-                router.refresh()
-                import('@/app/providers')
-                    .then(m => m.notificarCambioEnTiempoReal('reservas'))
-                    .catch(() => {})
-            }
-        } catch {
-            toast.error('Error al asignar el turno', { id: toastId })
-        }
-        setGuardandoTurno(false)
+    const enviarLinkPlanillaSalud = (c: ResumenCliente) => {
+        if (!c.celularDisplay) return
+        const origin = typeof window !== 'undefined' ? window.location.origin : ''
+        const params = new URLSearchParams({
+            tel: c.celularDisplay,
+            nombre: c.nombre
+        })
+        const link = `${origin}/ficha-salud?${params.toString()}`
+        const texto = `¡Hola ${c.nombre}! 💅\nTe compartimos el enlace de tu Planilla Pre-Turno obligatoria de *${nombreNegocio}* para cuidar la salud de tus uñas antes de tu cita:\n${link}`
+        const url = `https://wa.me/${celularParaWhatsapp(c.celularDisplay)}?text=${encodeURIComponent(texto)}`
+        const { bloqueado } = abrirWhatsAppSeguro(url)
+        setWppPendienteCard({
+            key: c.key,
+            titulo: 'Enviar Planilla Pre-Turno',
+            destinatario: c.nombre,
+            url,
+            texto,
+            bloqueado
+        })
     }
 
     const payloadSaludoCumple = (c: ResumenCliente) => {
         const num = celularParaWhatsapp(c.celularDisplay)
         const msg = `¡Hola *${c.nombre}*! 🎂✨\nDesde *${nombreNegocio}* queremos desearte un muy feliz cumpleaños y regalarte un beneficio especial en tu próximo turno con nosotras. ¡Escribinos cuando quieras coordinar tu día! 💅🎉`
-        return {
-            url: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`,
-            texto: msg
-        }
+        return { url: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`, texto: msg }
     }
 
     const payloadRecordatorioService = (c: ResumenCliente) => {
         const num = celularParaWhatsapp(c.celularDisplay)
-        const msg = `¡Hola *${c.nombre}*! 👋✨\nTe escribimos de *${nombreNegocio}*. Ya pasaron unos ${c.diasDesdeUltimoTurno || 20} días desde tu último servicio y queríamos consultarte si te gustaría agendar tu próximo turno de mantenimiento/service para mantener tus uñas impecables. 💅💖`
-        return {
-            url: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`,
-            texto: msg
-        }
+        const msg = `¡Hola *${c.nombre}*! 👋✨\nTe escribimos de *${nombreNegocio}*. Ya pasaron unos ${c.diasDesdeUltimoTurno || c.dias_recordatorio_service || 18} días desde tu último servicio y queríamos consultarte si te gustaría agendar tu próximo turno de mantenimiento/service para mantener tus uñas impecables. 💅💖`
+        return { url: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`, texto: msg }
     }
 
     const payloadWhatsappDirecto = (c: ResumenCliente) => {
         const num = celularParaWhatsapp(c.celularDisplay)
         const msg = `¡Hola *${c.nombre}*! 👋 Te escribimos de *${nombreNegocio}*. 💅`
-        return {
-            url: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`,
-            texto: msg
-        }
+        return { url: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`, texto: msg }
     }
 
-    const serviciosPrincipales = useMemo(
-        () => servicios.filter(s => esServicioPrincipal(s)),
-        [servicios]
-    )
-
-    const disponibilidadTurnoDirecto = useMemo(() => {
-        if (!turnoFecha) return { cerrado: false, horarios: horariosBase }
-        if (config) {
-            const res = getHorariosDelDia(turnoFecha, config)
-            return { cerrado: res.cerrado, horarios: res.horarios, motivo: res.motivo }
-        }
-        return { cerrado: false, horarios: horariosBase }
-    }, [turnoFecha, config, horariosBase])
-
     return (
-        <div className="w-full space-y-6">
-            {/* 1. Tarjetas Superiores de Resumen de Cartera (KPIs con diseño editorial táctil) */}
+        <div className="w-full space-y-5">
+            {/* Alerta destacada si existen novedades de salud sin leer */}
+            {kpis.novedadSalud > 0 && filtro !== 'novedad_salud' && (
+                <div className="bg-amber-50 border border-amber-300 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+                    <div className="flex items-center gap-2.5 text-amber-950 text-xs sm:text-sm font-semibold">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                        <span>
+                            Hay{' '}
+                            <strong className="font-black">
+                                {kpis.novedadSalud}{' '}
+                                {kpis.novedadSalud === 1 ? 'clienta' : 'clientas'}
+                            </strong>{' '}
+                            con novedades nuevas en su Planilla Pre-Turno de Salud sin revisar.
+                        </span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setFiltro('novedad_salud')}
+                        className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition cursor-pointer"
+                    >
+                        Revisar ahora →
+                    </button>
+                </div>
+            )}
+
+            {/* 1. Tarjetas Superiores de Resumen de Cartera */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
                 {/* Total Cartera */}
                 <button
                     type="button"
                     onClick={() => setFiltro('todas')}
-                    className={`rounded-3xl p-5 border text-left transition-all relative overflow-hidden group shadow-2xs hover:shadow-md ${
+                    className={`rounded-3xl p-5 border text-left transition-all relative overflow-hidden shadow-2xs hover:shadow-md cursor-pointer ${
                         filtro === 'todas'
                             ? 'bg-white border-rose-400 ring-2 ring-rose-400/30'
                             : 'bg-white/95 border-stone-200/80 hover:border-rose-300'
@@ -611,7 +628,7 @@ export default function ClientesPanel({
                 <button
                     type="button"
                     onClick={() => setFiltro('frecuentes')}
-                    className={`rounded-3xl p-5 border text-left transition-all relative overflow-hidden group shadow-2xs hover:shadow-md ${
+                    className={`rounded-3xl p-5 border text-left transition-all relative overflow-hidden shadow-2xs hover:shadow-md cursor-pointer ${
                         filtro === 'frecuentes'
                             ? 'bg-white border-amber-400 ring-2 ring-amber-400/30'
                             : 'bg-white/95 border-stone-200/80 hover:border-amber-300'
@@ -638,7 +655,7 @@ export default function ClientesPanel({
                 <button
                     type="button"
                     onClick={() => setFiltro('service')}
-                    className={`rounded-3xl p-5 border text-left transition-all relative overflow-hidden group shadow-2xs hover:shadow-md ${
+                    className={`rounded-3xl p-5 border text-left transition-all relative overflow-hidden shadow-2xs hover:shadow-md cursor-pointer ${
                         filtro === 'service'
                             ? 'bg-white border-indigo-400 ring-2 ring-indigo-400/30'
                             : 'bg-white/95 border-stone-200/80 hover:border-indigo-300'
@@ -647,7 +664,7 @@ export default function ClientesPanel({
                     <div className="flex items-center justify-between mb-3">
                         <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500 flex items-center gap-1.5">
                             <BellRing className="w-4 h-4 text-indigo-500" />
-                            Para Service (+18 d)
+                            Para Service
                         </span>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200">
                             Retoque
@@ -657,17 +674,15 @@ export default function ClientesPanel({
                         {kpis.paraService}
                     </p>
                     <p className="text-[11px] text-stone-500 font-medium mt-1">
-                        Listas para retoque y mantenimiento
+                        Listas para mantenimiento (+18d)
                     </p>
                 </button>
 
                 {/* Cumpleaños */}
                 <button
                     type="button"
-                    onClick={() =>
-                        setFiltro(kpis.cumpleHoy > 0 ? 'cumple_hoy' : 'cumple_mes')
-                    }
-                    className={`rounded-3xl p-5 border text-left transition-all relative overflow-hidden group shadow-2xs hover:shadow-md ${
+                    onClick={() => setFiltro(kpis.cumpleHoy > 0 ? 'cumple_hoy' : 'cumple_mes')}
+                    className={`rounded-3xl p-5 border text-left transition-all relative overflow-hidden shadow-2xs hover:shadow-md cursor-pointer ${
                         filtro === 'cumple_hoy' || filtro === 'cumple_mes'
                             ? 'bg-white border-pink-400 ring-2 ring-pink-400/30'
                             : 'bg-white/95 border-stone-200/80 hover:border-pink-300'
@@ -680,7 +695,7 @@ export default function ClientesPanel({
                         </span>
                         {kpis.cumpleHoy > 0 ? (
                             <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-2xs animate-pulse">
-                                ¡1 Hoy!
+                                ¡{kpis.cumpleHoy} Hoy!
                             </span>
                         ) : (
                             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-pink-50 text-pink-700 border border-pink-200">
@@ -700,16 +715,15 @@ export default function ClientesPanel({
                 </button>
             </div>
 
-            {/* 2. Barra de Filtros y Control Unificada (Diseño Ultra Limpio, Sin Sobrecarga) */}
+            {/* 2. Barra de Filtros y Control Unificada */}
             <div className="bg-white/95 rounded-3xl p-4 sm:p-5 border border-stone-200/90 shadow-2xs space-y-3.5">
-                {/* Fila 1: Pestañas Principales + Dropdown de Filtros Avanzados */}
+                {/* Fila 1: Pestañas Principales + Más Filtros (incluyendo Salud) */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    {/* 4 Pestañas Principales en Segmented Control */}
                     <div className="bg-stone-100/90 p-1 rounded-2xl border border-stone-200/80 flex flex-wrap items-center gap-1">
                         <button
                             type="button"
                             onClick={() => setFiltro('todas')}
-                            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+                            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
                                 filtro === 'todas'
                                     ? 'bg-white text-stone-900 shadow-xs'
                                     : 'text-stone-600 hover:text-stone-900'
@@ -730,7 +744,7 @@ export default function ClientesPanel({
                         <button
                             type="button"
                             onClick={() => setFiltro('frecuentes')}
-                            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+                            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
                                 filtro === 'frecuentes'
                                     ? 'bg-amber-500 text-white shadow-xs'
                                     : 'text-stone-600 hover:text-stone-900'
@@ -751,7 +765,7 @@ export default function ClientesPanel({
                         <button
                             type="button"
                             onClick={() => setFiltro('service')}
-                            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+                            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
                                 filtro === 'service'
                                     ? 'bg-indigo-600 text-white shadow-xs'
                                     : 'text-stone-600 hover:text-stone-900'
@@ -772,7 +786,7 @@ export default function ClientesPanel({
                         <button
                             type="button"
                             onClick={() => setFiltro('cumple_mes')}
-                            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+                            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
                                 filtro === 'cumple_mes' || filtro === 'cumple_hoy'
                                     ? 'bg-pink-500 text-white shadow-xs'
                                     : 'text-stone-600 hover:text-stone-900'
@@ -791,24 +805,10 @@ export default function ClientesPanel({
                         </button>
                     </div>
 
-                    {/* Selector Desplegable de Filtros Avanzados (Reemplaza los 12 botones apiñados) */}
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                         <div className="relative">
                             <select
-                                value={
-                                    [
-                                        'nuevas',
-                                        'con_turno_futuro',
-                                        'sin_turno_futuro',
-                                        'inactivas',
-                                        'cumple_hoy',
-                                        'fidelidad_12',
-                                        'con_ausencias',
-                                        'sin_celular'
-                                    ].includes(filtro)
-                                        ? filtro
-                                        : ''
-                                }
+                                value={FILTROS_AVANZADOS.includes(filtro) ? filtro : ''}
                                 onChange={e => {
                                     const val = e.target.value as FiltroClientes
                                     if (val) setFiltro(val)
@@ -816,32 +816,45 @@ export default function ClientesPanel({
                                 className="bg-stone-50 hover:bg-stone-100 border border-stone-200 text-stone-700 text-xs font-bold px-3.5 py-2 rounded-2xl focus:outline-none focus:border-rose-400 cursor-pointer transition appearance-none pr-8 shadow-2xs"
                             >
                                 <option value="">⚡ Más Filtros...</option>
-                                <option value="solo_vip">👑 Solo VIP ({kpis.soloVip})</option>
-                                <option value="solo_frecuentes">
-                                    💖 Solo Frecuentes ({kpis.soloFrecuentes})
-                                </option>
-                                <option value="nuevas">🆕 Nuevas ({kpis.nuevas})</option>
-                                <option value="con_turno_futuro">
-                                    📅 Con Turno Agendado ({kpis.conTurnoFuturo})
-                                </option>
-                                <option value="sin_turno_futuro">
-                                    ⏳ Sin Próximo Turno ({kpis.sinTurnoFuturo})
-                                </option>
-                                <option value="inactivas">
-                                    💤 Inactivas (+45 días) ({kpis.inactivas})
-                                </option>
-                                <option value="cumple_hoy">
-                                    🎂 ¡Cumpleaños de Hoy! ({kpis.cumpleHoy})
-                                </option>
-                                <option value="fidelidad_12">
-                                    🏆 12° Servicio / 10% OFF ({kpis.fidelidad12})
-                                </option>
-                                <option value="con_ausencias">
-                                    ⚠️ Con Ausencias ({kpis.conAusencias})
-                                </option>
-                                <option value="sin_celular">
-                                    📱 Fichas Sin Celular ({kpis.sinCelular})
-                                </option>
+                                <optgroup label="Salud Pre-Turno">
+                                    <option value="novedad_salud">
+                                        🔔 Con Novedad de Salud ({kpis.novedadSalud})
+                                    </option>
+                                    <option value="alertas_salud">
+                                        ⚠️ Con Alertas Médicas ({kpis.alertasSalud})
+                                    </option>
+                                    <option value="sin_salud">
+                                        🩺 Sin Planilla Pre-Turno ({kpis.sinSalud})
+                                    </option>
+                                </optgroup>
+                                <optgroup label="Agenda y Fidelización">
+                                    <option value="solo_vip">👑 Solo VIP ({kpis.soloVip})</option>
+                                    <option value="solo_frecuentes">
+                                        💖 Solo Frecuentes ({kpis.soloFrecuentes})
+                                    </option>
+                                    <option value="nuevas">🆕 Nuevas ({kpis.nuevas})</option>
+                                    <option value="con_turno_futuro">
+                                        📅 Con Turno Agendado ({kpis.conTurnoFuturo})
+                                    </option>
+                                    <option value="sin_turno_futuro">
+                                        ⏳ Sin Próximo Turno ({kpis.sinTurnoFuturo})
+                                    </option>
+                                    <option value="inactivas">
+                                        💤 Inactivas (+45 días) ({kpis.inactivas})
+                                    </option>
+                                    <option value="cumple_hoy">
+                                        🎂 ¡Cumpleaños de Hoy! ({kpis.cumpleHoy})
+                                    </option>
+                                    <option value="fidelidad_12">
+                                        🏆 12° Servicio / 10% OFF ({kpis.fidelidad12})
+                                    </option>
+                                    <option value="con_ausencias">
+                                        ⚠️ Con Ausencias ({kpis.conAusencias})
+                                    </option>
+                                    <option value="sin_celular">
+                                        📱 Fichas Sin Celular ({kpis.sinCelular})
+                                    </option>
+                                </optgroup>
                             </select>
                             <Filter className="w-3.5 h-3.5 text-stone-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         </div>
@@ -850,8 +863,7 @@ export default function ClientesPanel({
                             <button
                                 type="button"
                                 onClick={() => setFiltro('todas')}
-                                className="text-xs font-bold text-rose-600 hover:text-rose-700 flex items-center gap-1 bg-rose-50 border border-rose-200 px-3 py-2 rounded-2xl transition shadow-2xs"
-                                title="Ver todas las clientas"
+                                className="text-xs font-bold text-rose-600 hover:text-rose-700 flex items-center gap-1 bg-rose-50 border border-rose-200 px-3 py-2 rounded-2xl transition shadow-2xs cursor-pointer"
                             >
                                 <X className="w-3.5 h-3.5" />
                                 <span>Limpiar</span>
@@ -860,13 +872,8 @@ export default function ClientesPanel({
                     </div>
                 </div>
 
-                {/* Si hay un filtro específico activo que no sea de las pestañas principales, mostrar badge informativo */}
-                {![
-                    'todas',
-                    'frecuentes',
-                    'service',
-                    'cumple_mes'
-                ].includes(filtro) && (
+                {/* Badge del filtro avanzado activo */}
+                {!['todas', 'frecuentes', 'service', 'cumple_mes'].includes(filtro) && (
                     <div className="flex items-center gap-2 pt-1 text-xs">
                         <span className="text-stone-400 font-medium">Filtro aplicado:</span>
                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-bold bg-rose-50 text-rose-700 border border-rose-200">
@@ -874,7 +881,7 @@ export default function ClientesPanel({
                             <button
                                 type="button"
                                 onClick={() => setFiltro('todas')}
-                                className="hover:text-rose-900 ml-1"
+                                className="hover:text-rose-900 ml-1 cursor-pointer"
                             >
                                 <X className="w-3.5 h-3.5" />
                             </button>
@@ -882,23 +889,22 @@ export default function ClientesPanel({
                     </div>
                 )}
 
-                {/* Fila 2: Buscador + Orden + Selector de Cantidad por Página + Botón Registrar */}
+                {/* Fila 2: Buscador + Orden + Ver + Exportar CSV + Registrar Clienta */}
                 <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 pt-3 border-t border-stone-100">
-                    {/* Input de Búsqueda */}
                     <div className="relative flex-1">
                         <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                         <input
                             type="text"
                             value={busqueda}
                             onChange={e => setBusqueda(e.target.value)}
-                            placeholder="Buscar por nombre, WhatsApp o notas técnicas..."
+                            placeholder="Buscar por nombre, WhatsApp, email o notas técnicas..."
                             className="w-full pl-10 pr-9 py-2.5 bg-stone-50 border border-stone-200 rounded-2xl text-sm text-stone-800 focus:outline-none focus:border-rose-400 transition"
                         />
                         {busqueda && (
                             <button
                                 type="button"
                                 onClick={() => setBusqueda('')}
-                                className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600"
+                                className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 cursor-pointer"
                             >
                                 <X className="w-4 h-4" />
                             </button>
@@ -906,7 +912,6 @@ export default function ClientesPanel({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                        {/* Selector de Orden */}
                         <div className="flex items-center gap-1.5 bg-stone-50 border border-stone-200 rounded-2xl px-3 py-2 text-xs text-stone-700">
                             <ArrowUpDown className="w-3.5 h-3.5 text-stone-400 shrink-0" />
                             <span className="text-[11px] font-bold text-stone-400 uppercase">
@@ -924,7 +929,6 @@ export default function ClientesPanel({
                             </select>
                         </div>
 
-                        {/* Selector de Cantidad de Tarjetas Visibles */}
                         <div className="flex items-center gap-1.5 bg-stone-50 border border-stone-200 rounded-2xl px-3 py-2 text-xs text-stone-700">
                             <span className="text-[11px] font-bold text-stone-400 uppercase">
                                 Ver:
@@ -939,18 +943,26 @@ export default function ClientesPanel({
                             >
                                 <option value={5}>5 por pág.</option>
                                 <option value={10}>10 por pág.</option>
-                                <option value={15}>15 por pág.</option>
                                 <option value={20}>20 por pág.</option>
                                 <option value={30}>30 por pág.</option>
                                 <option value={50}>50 por pág.</option>
                             </select>
                         </div>
 
-                        {/* Botón Registrar Clienta */}
+                        <button
+                            type="button"
+                            onClick={exportarCsv}
+                            className="bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-200 px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                            title="Exportar clientas visibles en formato CSV"
+                        >
+                            <Download className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">CSV</span>
+                        </button>
+
                         <button
                             type="button"
                             onClick={abrirNuevaClienta}
-                            className="bg-gradient-to-r from-rose-500 to-amber-500 hover:from-rose-600 hover:to-amber-600 text-white px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 shadow-xs shrink-0 transition"
+                            className="bg-gradient-to-r from-rose-500 to-amber-500 hover:from-rose-600 hover:to-amber-600 text-white px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 shadow-xs shrink-0 transition cursor-pointer"
                         >
                             <UserPlus className="w-4 h-4" />
                             <span>Registrar Clienta</span>
@@ -959,23 +971,15 @@ export default function ClientesPanel({
                 </div>
             </div>
 
-            {/* 3. Grilla de Tarjetas de Clientas con Diseño Editorial de Alto Impacto */}
+            {/* 3. Grilla de Tarjetas Rediseñadas (Limpias, Sin Duplicaciones, Ultra Escaneables) */}
             <div id="seccion-clientas-grilla" className="scroll-mt-4 space-y-4">
                 {totalElementos > 0 && (
                     <div className="flex items-center justify-between text-xs text-stone-500 font-medium px-1">
                         <p>
                             Mostrando clientas{' '}
-                            <span className="font-bold text-stone-800">
-                                {indiceInicio + 1}
-                            </span>{' '}
-                            a{' '}
-                            <span className="font-bold text-stone-800">
-                                {indiceFin}
-                            </span>{' '}
-                            de{' '}
-                            <span className="font-bold text-stone-800">
-                                {totalElementos}
-                            </span>
+                            <span className="font-bold text-stone-800">{indiceInicio + 1}</span> a{' '}
+                            <span className="font-bold text-stone-800">{indiceFin}</span> de{' '}
+                            <span className="font-bold text-stone-800">{totalElementos}</span>
                         </p>
                         <p className="text-[11px] text-stone-400">
                             Página {paginaSegura} de {totalPaginas}
@@ -995,7 +999,7 @@ export default function ClientesPanel({
                             <button
                                 type="button"
                                 onClick={() => setFiltro('todas')}
-                                className="bg-rose-50 text-rose-700 border border-rose-200 font-bold text-xs px-4 py-2 rounded-2xl hover:bg-rose-100 transition shadow-2xs"
+                                className="bg-rose-50 text-rose-700 border border-rose-200 font-bold text-xs px-4 py-2 rounded-2xl hover:bg-rose-100 transition shadow-2xs cursor-pointer"
                             >
                                 Ver todas las clientas
                             </button>
@@ -1010,22 +1014,30 @@ export default function ClientesPanel({
                                 c.completados > 0 && c.completados % 12 === 0
                                     ? 12
                                     : c.completados % 12
+                            const ultimoServicioNombre = c.turnos[0]?.servicio
+                                ?.split('(')[0]
+                                ?.trim()
+
+                            const saludDotCls =
+                                (c.resumenSalud?.novedadesNoLeidas || 0) > 0
+                                    ? 'bg-amber-500'
+                                    : c.resumenSalud?.completada
+                                      ? (c.resumenSalud.alertas.length || 0) > 0
+                                          ? 'bg-rose-500'
+                                          : 'bg-emerald-500'
+                                      : 'bg-stone-300'
 
                             return (
                                 <div
                                     key={`${c.key}-${idx}`}
-                                    className="bg-white/95 rounded-3xl p-5 sm:p-6 border border-stone-200/90 shadow-2xs hover:shadow-md transition-all flex flex-col justify-between gap-4 relative overflow-hidden group"
+                                    className="bg-white rounded-3xl p-5 border border-stone-200/90 shadow-2xs hover:shadow-md hover:border-rose-200/80 transition-all flex flex-col justify-between gap-3.5 relative overflow-hidden"
                                 >
-                                    {/* Fondo decorativo sutil en hover */}
-                                    <div className="absolute top-0 right-0 w-32 h-32 bg-gradient-to-bl from-rose-50/50 to-transparent rounded-bl-full pointer-events-none -z-0" />
-
-                                    <div className="space-y-4 relative z-10">
-                                        {/* Encabezado: Avatar + Nombre + Badges */}
-                                        <div className="flex items-start gap-3.5">
-                                            {/* Avatar con Iniciales y Corona para VIP */}
+                                    <div className="space-y-3.5">
+                                        {/* A. Encabezado limpio */}
+                                        <div className="flex items-start gap-3">
                                             <div className="relative shrink-0">
                                                 <div
-                                                    className={`w-12 h-12 rounded-2xl bg-gradient-to-tr ${getAvatarGradient(
+                                                    className={`w-11 h-11 rounded-2xl bg-gradient-to-tr ${getAvatarGradient(
                                                         c.nombre
                                                     )} text-white font-black text-sm flex items-center justify-center shadow-xs`}
                                                 >
@@ -1036,73 +1048,82 @@ export default function ClientesPanel({
                                                         👑
                                                     </span>
                                                 )}
+                                                <span
+                                                    title={
+                                                        c.resumenSalud?.completada
+                                                            ? 'Planilla Pre-Turno registrada'
+                                                            : 'Sin Planilla Pre-Turno'
+                                                    }
+                                                    className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white ${saludDotCls}`}
+                                                />
                                             </div>
 
                                             <div className="flex-1 min-w-0">
-                                                <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
-                                                    <h3 className="font-extrabold text-base text-stone-900 truncate">
+                                                <div className="flex items-start justify-between gap-2">
+                                                    <h3 className="font-extrabold text-[15px] text-stone-900 truncate leading-tight">
                                                         {c.nombre}
                                                     </h3>
-                                                    <div className="flex flex-wrap items-center gap-1.5">
-                                                        <select
-                                                            aria-label={`Cambiar estado de ${c.nombre}`}
-                                                            disabled={actualizandoEtiquetaKey === c.key}
-                                                            value={
-                                                                c.etiquetaManual && c.etiqueta
-                                                                    ? c.etiqueta
-                                                                    : 'auto'
-                                                            }
-                                                            onChange={e =>
-                                                                handleCambiarEtiquetaRapida(
-                                                                    c,
-                                                                    e.target.value as
-                                                                        | EtiquetaCliente
-                                                                        | 'auto'
-                                                                )
-                                                            }
-                                                            title={
-                                                                c.etiquetaManual
-                                                                    ? 'Estado fijado manualmente (tocá para cambiar o volver a Automático)'
-                                                                    : 'Estado automático según servicios (tocá para fijar manualmente)'
-                                                            }
-                                                            className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border cursor-pointer focus:outline-none focus:ring-2 focus:ring-rose-300 transition ${badgeEtiqueta.cls}`}
+                                                    <select
+                                                        aria-label={`Cambiar estado de ${c.nombre}`}
+                                                        disabled={actualizandoEtiquetaKey === c.key}
+                                                        value={
+                                                            c.etiquetaManual && c.etiqueta
+                                                                ? c.etiqueta
+                                                                : 'auto'
+                                                        }
+                                                        onChange={e =>
+                                                            handleCambiarEtiquetaRapida(
+                                                                c,
+                                                                e.target.value as
+                                                                    | EtiquetaCliente
+                                                                    | 'auto'
+                                                            )
+                                                        }
+                                                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full border cursor-pointer focus:outline-none shrink-0 transition ${badgeEtiqueta.cls}`}
+                                                    >
+                                                        <option
+                                                            value="auto"
+                                                            className="bg-white text-stone-800"
                                                         >
-                                                            <option value="auto" className="bg-white text-stone-800">
-                                                                ✨ Auto ({ETIQUETA_BADGE[calcularEtiquetaAutoLocal(c.completados, c.ausencias)].label})
-                                                            </option>
-                                                            <option value="vip" className="bg-white text-amber-800">
-                                                                👑 Clienta VIP (Manual)
-                                                            </option>
-                                                            <option value="frecuente" className="bg-white text-pink-800">
-                                                                💖 Frecuente (Manual)
-                                                            </option>
-                                                            <option value="nueva" className="bg-white text-sky-800">
-                                                                🆕 Nueva (Manual)
-                                                            </option>
-                                                            <option value="atencion" className="bg-white text-red-700">
-                                                                ⚠️ Revisar ausencias (Manual)
-                                                            </option>
-                                                        </select>
-                                                        {c.esCumpleHoy ? (
-                                                            <span className="bg-gradient-to-r from-rose-500 to-amber-500 text-white text-[10px] font-black px-2.5 py-0.5 rounded-full shadow-2xs animate-pulse">
-                                                                🎂 ¡Cumple HOY!
-                                                            </span>
-                                                        ) : c.esCumpleMes ? (
-                                                            <span className="bg-pink-50 text-pink-700 border border-pink-200 text-[10px] font-bold px-2.5 py-0.5 rounded-full">
-                                                                🎂 Cumple{' '}
-                                                                {c.fecha_nacimiento
-                                                                    ? c.fecha_nacimiento
-                                                                          .split('-')
-                                                                          .slice(1)
-                                                                          .reverse()
-                                                                          .join('/')
-                                                                    : 'este mes'}
-                                                            </span>
-                                                        ) : null}
-                                                    </div>
+                                                            ✨ Auto (
+                                                            {
+                                                                ETIQUETA_BADGE[
+                                                                    calcularEtiquetaAutoLocal(
+                                                                        c.completados,
+                                                                        c.ausencias
+                                                                    )
+                                                                ].label
+                                                            }
+                                                            )
+                                                        </option>
+                                                        <option
+                                                            value="vip"
+                                                            className="bg-white text-amber-800"
+                                                        >
+                                                            👑 Clienta VIP
+                                                        </option>
+                                                        <option
+                                                            value="frecuente"
+                                                            className="bg-white text-pink-800"
+                                                        >
+                                                            💖 Frecuente
+                                                        </option>
+                                                        <option
+                                                            value="nueva"
+                                                            className="bg-white text-sky-800"
+                                                        >
+                                                            🆕 Nueva
+                                                        </option>
+                                                        <option
+                                                            value="atencion"
+                                                            className="bg-white text-red-700"
+                                                        >
+                                                            ⚠️ Revisar ausencias
+                                                        </option>
+                                                    </select>
                                                 </div>
 
-                                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-500">
+                                                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-1 text-xs text-stone-500">
                                                     {c.celularDisplay ? (
                                                         <a
                                                             href={`https://wa.me/${celularParaWhatsapp(
@@ -1110,9 +1131,9 @@ export default function ClientesPanel({
                                                             )}`}
                                                             target="_blank"
                                                             rel="noopener noreferrer"
-                                                            className="font-semibold text-stone-700 hover:text-emerald-600 transition flex items-center gap-1.5"
+                                                            className="font-semibold text-stone-700 hover:text-emerald-600 transition flex items-center gap-1"
                                                         >
-                                                            <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
+                                                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                                                             {c.celularDisplay}
                                                         </a>
                                                     ) : (
@@ -1122,311 +1143,114 @@ export default function ClientesPanel({
                                                         </span>
                                                     )}
 
-                                                    {c.fecha_nacimiento && (
+                                                    {c.email && (
+                                                        <span className="text-stone-400 text-[11px] flex items-center gap-1 truncate max-w-[160px]">
+                                                            <Mail className="w-3 h-3 shrink-0" />
+                                                            <span className="truncate">
+                                                                {c.email}
+                                                            </span>
+                                                        </span>
+                                                    )}
+
+                                                    {c.esCumpleHoy ? (
+                                                        <span className="bg-gradient-to-r from-rose-500 to-amber-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full">
+                                                            🎂 ¡Cumple HOY!
+                                                        </span>
+                                                    ) : c.esCumpleMes ? (
+                                                        <span className="bg-pink-50 text-pink-700 border border-pink-200 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                                                            🎂{' '}
+                                                            {c.fecha_nacimiento
+                                                                ?.split('-')
+                                                                .slice(1)
+                                                                .reverse()
+                                                                .join('/')}
+                                                        </span>
+                                                    ) : c.fecha_nacimiento ? (
                                                         <span className="text-stone-400 text-[11px]">
-                                                            Nac:{' '}
+                                                            🎂{' '}
                                                             {c.fecha_nacimiento
                                                                 .split('-')
                                                                 .reverse()
                                                                 .join('/')}
                                                         </span>
-                                                    )}
+                                                    ) : null}
                                                 </div>
                                             </div>
                                         </div>
 
-                                        {/* Selector de vista por tarjeta: Resumen vs Salud Pre-Turno */}
-                                        <div className="grid grid-cols-2 gap-1.5 bg-stone-100/90 p-1 rounded-2xl border border-stone-200/70">
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    setTabPorCard(prev => ({
-                                                        ...prev,
-                                                        [c.key]: 'resumen'
-                                                    }))
-                                                }
-                                                className={`py-1.5 px-2.5 rounded-xl text-[11px] font-extrabold transition cursor-pointer ${
-                                                    (tabPorCard[c.key] || 'resumen') === 'resumen'
-                                                        ? 'bg-white text-stone-900 shadow-2xs'
-                                                        : 'text-stone-500 hover:text-stone-800'
-                                                }`}
-                                            >
-                                                📊 Resumen
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    setTabPorCard(prev => ({
-                                                        ...prev,
-                                                        [c.key]: 'salud'
-                                                    }))
-                                                }
-                                                className={`py-1.5 px-2.5 rounded-xl text-[11px] font-extrabold transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                                                    tabPorCard[c.key] === 'salud'
-                                                        ? 'bg-white text-stone-900 shadow-2xs'
-                                                        : 'text-stone-500 hover:text-stone-800'
-                                                }`}
-                                            >
-                                                <span>🩺 Salud</span>
-                                                <span
-                                                    className={`px-1.5 py-0.2 rounded-full text-[9px] font-black ${
-                                                        (c.resumenSalud?.novedadesNoLeidas || 0) > 0
-                                                            ? 'bg-amber-500 text-white'
-                                                            : c.resumenSalud?.completada
-                                                              ? (c.resumenSalud.alertas.length ||
-                                                                    0) > 0
-                                                                  ? 'bg-rose-600 text-white'
-                                                                  : 'bg-emerald-600 text-white'
-                                                              : 'bg-stone-300 text-stone-700'
-                                                    }`}
-                                                >
-                                                    {(c.resumenSalud?.novedadesNoLeidas || 0) > 0
-                                                        ? '🔔'
-                                                        : c.resumenSalud?.completada
-                                                          ? (c.resumenSalud.alertas.length || 0) >
-                                                            0
-                                                              ? c.resumenSalud.alertas.length
-                                                              : 'OK'
-                                                          : '—'}
-                                                </span>
-                                            </button>
-                                        </div>
-
-                                        {tabPorCard[c.key] === 'salud' ? (
-                                            <div className="space-y-2.5">
-                                                {c.resumenSalud?.completada ? (
-                                                    <>
-                                                        <div className="flex flex-wrap items-center gap-1.5">
-                                                            <span
-                                                                className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold border ${
-                                                                    c.resumenSalud
-                                                                        .consienteCorteCuticula
-                                                                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                                                        : 'bg-rose-50 text-rose-800 border-rose-300'
-                                                                }`}
-                                                            >
-                                                                ✂️ Corte cutícula:{' '}
-                                                                {c.resumenSalud
-                                                                    .consienteCorteCuticula
-                                                                    ? 'SÍ consiente'
-                                                                    : 'NO consiente'}
-                                                            </span>
-                                                            {c.resumenSalud.ultimaActualizacionEn && (
-                                                                <span className="text-[10px] text-stone-400 font-medium">
-                                                                    Act.:{' '}
-                                                                    {formatearFechaHoraArg(
-                                                                        c.resumenSalud
-                                                                            .ultimaActualizacionEn
-                                                                    )}
-                                                                </span>
-                                                            )}
-                                                        </div>
-
-                                                        {c.resumenSalud.alertas.length > 0 ? (
-                                                            <div className="rounded-2xl bg-rose-50/70 border border-rose-200 p-2.5 space-y-1">
-                                                                <p className="text-[10px] font-black uppercase tracking-wider text-rose-700">
-                                                                    ⚠ Antecedentes / Alertas (
-                                                                    {c.resumenSalud.alertas.length})
-                                                                </p>
-                                                                <ul className="space-y-1 text-[11px] text-rose-950">
-                                                                    {c.resumenSalud.alertas.map(
-                                                                        a => (
-                                                                            <li key={a.id}>
-                                                                                •{' '}
-                                                                                <strong>
-                                                                                    {a.etiqueta}
-                                                                                </strong>
-                                                                                {a.detalle
-                                                                                    ? `: ${a.detalle}`
-                                                                                    : ''}
-                                                                            </li>
-                                                                        )
-                                                                    )}
-                                                                </ul>
-                                                            </div>
-                                                        ) : (
-                                                            <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-2.5 text-[11px] font-semibold text-emerald-900">
-                                                                ✓ Sin alergias, lesiones ni
-                                                                antecedentes declarados.
-                                                            </div>
-                                                        )}
-
-                                                        {c.resumenSalud.ultimaNovedad && (
-                                                            <div
-                                                                className={`rounded-2xl p-2.5 text-[11px] border ${
-                                                                    c.resumenSalud
-                                                                        .novedadesNoLeidas > 0
-                                                                        ? 'bg-amber-50 border-amber-300 text-amber-950 font-semibold'
-                                                                        : 'bg-stone-50 border-stone-200 text-stone-700'
-                                                                }`}
-                                                            >
-                                                                🔔{' '}
-                                                                <strong>Última novedad:</strong>{' '}
-                                                                {
-                                                                    c.resumenSalud.ultimaNovedad
-                                                                        .descripcion
-                                                                }
-                                                            </div>
-                                                        )}
-
-                                                        <button
-                                                            type="button"
-                                                            onClick={() =>
-                                                                abrirEditarClienta(c, 'salud')
-                                                            }
-                                                            className="w-full py-2 px-3 rounded-xl bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 font-bold text-xs transition cursor-pointer"
-                                                        >
-                                                            Ver / Editar las 13 respuestas →
-                                                        </button>
-                                                    </>
-                                                ) : (
-                                                    <div className="rounded-2xl bg-stone-50 border border-stone-200 p-3 space-y-2.5 text-center">
-                                                        <p className="text-xs font-bold text-stone-700">
-                                                            🩺 Aún no completó la Planilla
-                                                            Pre-Turno
-                                                        </p>
-                                                        <div className="flex flex-wrap gap-2 justify-center">
-                                                            {c.celularDisplay && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => {
-                                                                        const origin =
-                                                                            typeof window !==
-                                                                            'undefined'
-                                                                                ? window.location
-                                                                                      .origin
-                                                                                : ''
-                                                                        const params =
-                                                                            new URLSearchParams({
-                                                                                tel: c.celularDisplay,
-                                                                                nombre: c.nombre
-                                                                            })
-                                                                        const link = `${origin}/ficha-salud?${params.toString()}`
-                                                                        const texto = `Hola ${c.nombre}! Te comparto el enlace de tu Planilla Pre-Turno obligatoria de ${nombreNegocio} para cuidar la salud de tus uñas antes de tu cita:\n${link}`
-                                                                        const url = `https://wa.me/${celularParaWhatsapp(c.celularDisplay)}?text=${encodeURIComponent(texto)}`
-                                                                        const { bloqueado } =
-                                                                            abrirWhatsAppSeguro(url)
-                                                                        setWppPendienteCard({
-                                                                            key: c.key,
-                                                                            titulo: 'Enviar Planilla Pre-Turno',
-                                                                            destinatario: c.nombre,
-                                                                            url,
-                                                                            texto,
-                                                                            bloqueado
-                                                                        })
-                                                                    }}
-                                                                    className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] cursor-pointer"
-                                                                >
-                                                                    📲 Enviar link WhatsApp
-                                                                </button>
-                                                            )}
-                                                            <button
-                                                                type="button"
-                                                                onClick={() =>
-                                                                    abrirEditarClienta(c, 'salud')
-                                                                }
-                                                                className="px-3 py-1.5 rounded-xl bg-white hover:bg-stone-100 border border-stone-200 text-stone-800 font-bold text-[11px] cursor-pointer"
-                                                            >
-                                                                Cargar manualmente
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        ) : (
-                                            <>
-                                                {/* Franja de Métricas Rápidas en 3 Columnas Limpias */}
-                                        <div className="grid grid-cols-3 gap-2 bg-stone-50/80 p-2.5 rounded-2xl border border-stone-200/60 text-center">
+                                        {/* B. Franja de 4 Métricas Compactas (incluye Fidelidad integrada) */}
+                                        <div className="grid grid-cols-4 gap-1.5 bg-stone-50/90 p-2.5 rounded-2xl border border-stone-200/60 text-center">
                                             <div>
-                                                <span className="text-[10px] font-bold uppercase text-stone-400 block">
-                                                    Servicios
+                                                <span className="text-[9px] font-bold uppercase text-stone-400 block">
+                                                    Visitas
                                                 </span>
                                                 <span className="text-xs font-black text-stone-800">
-                                                    {c.completados}{' '}
-                                                    {c.completados === 1 ? 'visita' : 'visitas'}
+                                                    {c.completados}
                                                 </span>
                                             </div>
-                                            <div className="border-x border-stone-200/60">
-                                                <span className="text-[10px] font-bold uppercase text-stone-400 block">
-                                                    Total Pagado
+                                            <div className="border-l border-stone-200/70">
+                                                <span className="text-[9px] font-bold uppercase text-stone-400 block">
+                                                    Pagado
                                                 </span>
                                                 <span className="text-xs font-black text-emerald-700">
                                                     ${c.totalInvertido.toLocaleString('es-AR')}
                                                 </span>
                                             </div>
-                                            <div>
-                                                <span className="text-[10px] font-bold uppercase text-stone-400 block">
-                                                    Último Turno
+                                            <div className="border-l border-stone-200/70">
+                                                <span className="text-[9px] font-bold uppercase text-stone-400 block">
+                                                    Última
                                                 </span>
                                                 <span className="text-xs font-black text-stone-800">
                                                     {c.diasDesdeUltimoTurno === null
-                                                        ? 'Sin visitas'
+                                                        ? '—'
                                                         : c.diasDesdeUltimoTurno === 0
-                                                        ? 'Hoy'
-                                                        : `Hace ${c.diasDesdeUltimoTurno}d`}
+                                                          ? 'Hoy'
+                                                          : `${c.diasDesdeUltimoTurno}d`}
                                                 </span>
+                                            </div>
+                                            <div className="border-l border-stone-200/70 px-1 flex flex-col justify-center">
+                                                <span className="text-[9px] font-bold uppercase text-amber-700 flex items-center justify-center gap-0.5">
+                                                    <Award className="w-2.5 h-2.5" />
+                                                    {progresoFidelidad}/12
+                                                </span>
+                                                <div className="w-full bg-stone-200 h-1.5 rounded-full overflow-hidden mt-1">
+                                                    <div
+                                                        className="bg-gradient-to-r from-amber-400 to-rose-500 h-full rounded-full"
+                                                        style={{
+                                                            width: `${Math.min(100, (progresoFidelidad / 12) * 100)}%`
+                                                        }}
+                                                    />
+                                                </div>
                                             </div>
                                         </div>
 
-                                        {/* Barra de Progreso del Programa de Fidelidad */}
-                                        <div className="bg-gradient-to-r from-amber-50/60 to-rose-50/60 rounded-2xl p-3 border border-amber-200/50">
-                                            <div className="flex items-center justify-between text-[11px] mb-1.5 font-bold">
-                                                <span className="text-stone-700 flex items-center gap-1.5">
-                                                    <Award className="w-3.5 h-3.5 text-amber-500" />
-                                                    Programa Fidelidad
-                                                </span>
-                                                <span className="text-amber-900 font-black">
-                                                    {progresoFidelidad}/12 turnos
-                                                </span>
-                                            </div>
-                                            <div className="w-full bg-stone-200/80 h-2 rounded-full overflow-hidden">
-                                                <div
-                                                    className="bg-gradient-to-r from-amber-400 to-rose-500 h-full rounded-full transition-all duration-500"
-                                                    style={{
-                                                        width: `${Math.min(
-                                                            100,
-                                                            (progresoFidelidad / 12) * 100
-                                                        )}%`
-                                                    }}
-                                                />
-                                            </div>
-                                            <div className="text-[10px] text-stone-500 mt-1.5 font-medium flex items-center justify-between">
-                                                <span>
-                                                    {12 - progresoFidelidad === 0
-                                                        ? '🎉 ¡Turno listo para 10% OFF!'
-                                                        : `Faltan ${12 - progresoFidelidad} turnos`}
-                                                </span>
-                                                <span className="text-amber-800 font-bold">
-                                                    10% OFF en turno #12
-                                                </span>
-                                            </div>
-                                        </div>
-
-                                        {/* Alerta Contextual de Agenda o Retoque */}
+                                        {/* C. Estado Contextual (Próximo Turno o Service) */}
                                         {c.proximoTurno ? (
-                                            <div className="bg-emerald-50/80 border border-emerald-200/80 rounded-2xl p-2.5 text-xs text-emerald-950 flex items-center justify-between">
-                                                <span className="flex items-center gap-2 font-medium">
+                                            <div className="bg-emerald-50/80 border border-emerald-200/80 rounded-2xl px-3 py-2 text-xs text-emerald-950 flex items-center justify-between gap-2">
+                                                <div className="flex items-center gap-2 min-w-0">
                                                     <CalendarCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                                                    <span>
-                                                        Próximo:{' '}
+                                                    <p className="truncate">
                                                         <strong>
                                                             {c.proximoTurno.fecha
                                                                 .split('-')
                                                                 .reverse()
                                                                 .join('/')}
                                                         </strong>{' '}
-                                                        a las{' '}
-                                                        <strong>
-                                                            {c.proximoTurno.horario} hs
-                                                        </strong>
-                                                    </span>
-                                                </span>
-                                                <span className="text-[10px] bg-emerald-200 text-emerald-900 font-black px-2 py-0.5 rounded-full uppercase">
+                                                        · <strong>{c.proximoTurno.horario} hs</strong>
+                                                        <span className="text-emerald-700 ml-1">
+                                                            —{' '}
+                                                            {c.proximoTurno.servicio
+                                                                .split('(')[0]
+                                                                .trim()}
+                                                        </span>
+                                                    </p>
+                                                </div>
+                                                <span className="text-[9px] bg-emerald-200 text-emerald-900 font-black px-2 py-0.5 rounded-full uppercase shrink-0">
                                                     Agendado
                                                 </span>
                                             </div>
                                         ) : c.necesitaService ? (
-                                            <div className="bg-indigo-50/80 border border-indigo-200/80 rounded-2xl p-2.5 text-xs text-indigo-950 flex items-center justify-between">
+                                            <div className="bg-indigo-50/80 border border-indigo-200/80 rounded-2xl px-3 py-2 text-xs text-indigo-950 flex items-center justify-between gap-2">
                                                 <span className="flex items-center gap-2 font-medium">
                                                     <BellRing className="w-4 h-4 text-indigo-600 shrink-0" />
                                                     <span>
@@ -1436,22 +1260,22 @@ export default function ClientesPanel({
                                                         </strong>
                                                     </span>
                                                 </span>
-                                                <span className="text-[10px] bg-indigo-200 text-indigo-900 font-black px-2 py-0.5 rounded-full uppercase">
-                                                    +18 días
+                                                <span className="text-[9px] bg-indigo-200 text-indigo-900 font-black px-2 py-0.5 rounded-full uppercase shrink-0">
+                                                    +{c.dias_recordatorio_service || 18}d
                                                 </span>
                                             </div>
                                         ) : null}
 
-                                        {/* Planilla Pre-Turno & Salud */}
+                                        {/* D. Fila Única de Salud Pre-Turno (sin duplicación) */}
                                         <div
-                                            className={`rounded-2xl p-2.5 border text-[11px] space-y-1.5 ${
+                                            className={`rounded-2xl px-3 py-2 border text-[11px] space-y-1 ${
                                                 (c.resumenSalud?.novedadesNoLeidas || 0) > 0
                                                     ? 'bg-amber-50 border-amber-300'
                                                     : c.resumenSalud?.completada
                                                       ? (c.resumenSalud.alertas.length || 0) > 0
                                                           ? 'bg-rose-50/70 border-rose-200'
-                                                          : 'bg-emerald-50/60 border-emerald-200'
-                                                      : 'bg-stone-50 border-stone-200'
+                                                          : 'bg-emerald-50/50 border-emerald-200/80'
+                                                      : 'bg-stone-50 border-stone-200/80'
                                             }`}
                                         >
                                             <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -1460,49 +1284,34 @@ export default function ClientesPanel({
                                                         (c.resumenSalud?.novedadesNoLeidas || 0) > 0
                                                             ? 'text-amber-900'
                                                             : c.resumenSalud?.completada
-                                                              ? (c.resumenSalud.alertas.length || 0) > 0
+                                                              ? (c.resumenSalud.alertas.length ||
+                                                                    0) > 0
                                                                   ? 'text-rose-800'
                                                                   : 'text-emerald-800'
                                                               : 'text-stone-600'
                                                     }`}
                                                 >
-                                                    {c.resumenSalud?.completada
-                                                        ? (c.resumenSalud.alertas.length || 0) > 0
-                                                            ? `⚠ Pre-Turno · ${c.resumenSalud.alertas.length} alerta${c.resumenSalud.alertas.length > 1 ? 's' : ''}`
-                                                            : '✓ Planilla Pre-Turno OK'
-                                                        : '🩺 Sin Planilla Pre-Turno'}
+                                                    {(c.resumenSalud?.novedadesNoLeidas || 0) > 0
+                                                        ? `🔔 Novedad de salud sin leer`
+                                                        : c.resumenSalud?.completada
+                                                          ? (c.resumenSalud.alertas.length || 0) > 0
+                                                              ? `⚠ Salud · ${c.resumenSalud.alertas.length} ${c.resumenSalud.alertas.length === 1 ? 'alerta' : 'alertas'}`
+                                                              : '✓ Planilla Pre-Turno OK'
+                                                          : '🩺 Sin Planilla Pre-Turno'}
                                                 </span>
                                                 <div className="flex items-center gap-1.5">
-                                                    {!c.resumenSalud?.completada && c.celularDisplay && (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => {
-                                                                const origin =
-                                                                    typeof window !== 'undefined'
-                                                                        ? window.location.origin
-                                                                        : ''
-                                                                const params = new URLSearchParams({
-                                                                    tel: c.celularDisplay,
-                                                                    nombre: c.nombre
-                                                                })
-                                                                const link = `${origin}/ficha-salud?${params.toString()}`
-                                                                const texto = `Hola ${c.nombre}! Te comparto el enlace de tu Planilla Pre-Turno obligatoria de ${nombreNegocio} para cuidar la salud de tus uñas antes de tu cita:\n${link}`
-                                                                const url = `https://wa.me/${celularParaWhatsapp(c.celularDisplay)}?text=${encodeURIComponent(texto)}`
-                                                                const { bloqueado } = abrirWhatsAppSeguro(url)
-                                                                setWppPendienteCard({
-                                                                    key: c.key,
-                                                                    titulo: 'Enviar Planilla Pre-Turno',
-                                                                    destinatario: c.nombre,
-                                                                    url,
-                                                                    texto,
-                                                                    bloqueado
-                                                                })
-                                                            }}
-                                                            className="px-2 py-0.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[10px] cursor-pointer"
-                                                        >
-                                                            📲 Enviar link
-                                                        </button>
-                                                    )}
+                                                    {!c.resumenSalud?.completada &&
+                                                        c.celularDisplay && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    enviarLinkPlanillaSalud(c)
+                                                                }
+                                                                className="px-2 py-0.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[10px] cursor-pointer"
+                                                            >
+                                                                📲 Enviar link
+                                                            </button>
+                                                        )}
                                                     <button
                                                         type="button"
                                                         onClick={() =>
@@ -1510,46 +1319,62 @@ export default function ClientesPanel({
                                                         }
                                                         className="px-2 py-0.5 rounded-lg bg-white hover:bg-stone-100 border border-stone-200 text-stone-800 font-bold text-[10px] cursor-pointer"
                                                     >
-                                                        {c.resumenSalud?.completada ? 'Ver ficha' : 'Cargar'}
+                                                        {c.resumenSalud?.completada
+                                                            ? 'Ver ficha'
+                                                            : 'Cargar'}
                                                     </button>
                                                 </div>
                                             </div>
 
                                             {(c.resumenSalud?.novedadesNoLeidas || 0) > 0 &&
                                                 c.resumenSalud?.ultimaNovedad && (
-                                                    <div className="bg-white/90 border border-amber-300 rounded-xl p-2 text-[11px] text-amber-950 font-semibold">
-                                                        🔔 <span className="font-black">Novedad:</span>{' '}
+                                                    <p className="text-[11px] text-amber-950 font-semibold bg-white/80 rounded-lg px-2 py-1 border border-amber-200">
                                                         {c.resumenSalud.ultimaNovedad.descripcion}
-                                                    </div>
+                                                    </p>
                                                 )}
 
-                                            {c.resumenSalud && !c.resumenSalud.consienteCorteCuticula && (
-                                                <p className="text-[10px] font-black text-rose-700">
-                                                    ✂️ NO consiente corte de tejido cuticular
-                                                </p>
-                                            )}
+                                            {c.resumenSalud &&
+                                                !c.resumenSalud.consienteCorteCuticula && (
+                                                    <p className="text-[10px] font-black text-rose-700">
+                                                        ✂️ NO consiente corte de cutícula
+                                                    </p>
+                                                )}
                                         </div>
 
-                                        {/* Notas Técnicas si existen */}
-                                        {c.notas_tecnicas && (
-                                            <div className="text-[11px] text-stone-600 bg-stone-50 p-2.5 rounded-2xl border border-stone-200/60 italic line-clamp-2">
-                                                📝 "{c.notas_tecnicas}"
+                                        {/* E. Último Servicio + Notas Técnicas */}
+                                        {(ultimoServicioNombre || c.notas_tecnicas) && (
+                                            <div className="text-[11px] text-stone-600 space-y-1 px-0.5">
+                                                {ultimoServicioNombre && (
+                                                    <p className="flex items-center gap-1.5 text-stone-500">
+                                                        <Sparkles className="w-3 h-3 text-rose-400 shrink-0" />
+                                                        <span className="truncate">
+                                                            Último:{' '}
+                                                            <strong className="text-stone-700">
+                                                                {ultimoServicioNombre}
+                                                            </strong>
+                                                        </span>
+                                                    </p>
+                                                )}
+                                                {c.notas_tecnicas && (
+                                                    <p className="italic text-stone-500 line-clamp-2 bg-stone-50/80 px-2.5 py-1.5 rounded-xl border border-stone-200/50">
+                                                        📝 &ldquo;{c.notas_tecnicas}&rdquo;
+                                                    </p>
+                                                )}
                                             </div>
-                                        )}
-                                            </>
                                         )}
                                     </div>
 
-                                    {/* Barra de Acciones Inteligente y Compacta */}
-                                    <div className="pt-3 border-t border-stone-100 flex items-center justify-between gap-2 relative z-10">
+                                    {/* F. Barra de Acciones */}
+                                    <div className="pt-3 border-t border-stone-100 flex items-center justify-between gap-2">
                                         <div className="flex items-center gap-2 flex-1">
-                                            {/* Acción Primaria Inteligente */}
                                             {c.esCumpleHoy && c.celularDisplay ? (
                                                 <button
                                                     type="button"
                                                     onClick={() => {
                                                         const p = payloadSaludoCumple(c)
-                                                        const { bloqueado } = abrirWhatsAppSeguro(p.url)
+                                                        const { bloqueado } = abrirWhatsAppSeguro(
+                                                            p.url
+                                                        )
                                                         setWppPendienteCard({
                                                             key: c.key,
                                                             titulo: 'Saludo de Cumpleaños',
@@ -1562,14 +1387,16 @@ export default function ClientesPanel({
                                                     className="flex-1 bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white text-xs font-bold py-2.5 px-3 rounded-2xl flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
                                                 >
                                                     <Cake className="w-3.5 h-3.5" />
-                                                    <span>Saludar Hoy</span>
+                                                    <span>Saludar</span>
                                                 </button>
                                             ) : c.necesitaService && c.celularDisplay ? (
                                                 <button
                                                     type="button"
                                                     onClick={() => {
                                                         const p = payloadRecordatorioService(c)
-                                                        const { bloqueado } = abrirWhatsAppSeguro(p.url)
+                                                        const { bloqueado } = abrirWhatsAppSeguro(
+                                                            p.url
+                                                        )
                                                         setWppPendienteCard({
                                                             key: c.key,
                                                             titulo: 'Recordar Service',
@@ -1582,14 +1409,16 @@ export default function ClientesPanel({
                                                     className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold py-2.5 px-3 rounded-2xl flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
                                                 >
                                                     <BellRing className="w-3.5 h-3.5" />
-                                                    <span>Recordar Service</span>
+                                                    <span>Service</span>
                                                 </button>
                                             ) : c.celularDisplay ? (
                                                 <button
                                                     type="button"
                                                     onClick={() => {
                                                         const p = payloadWhatsappDirecto(c)
-                                                        const { bloqueado } = abrirWhatsAppSeguro(p.url)
+                                                        const { bloqueado } = abrirWhatsAppSeguro(
+                                                            p.url
+                                                        )
                                                         setWppPendienteCard({
                                                             key: c.key,
                                                             titulo: 'Mensaje por WhatsApp',
@@ -1608,40 +1437,29 @@ export default function ClientesPanel({
                                                 <button
                                                     type="button"
                                                     onClick={() => abrirEditarClienta(c)}
-                                                    className="flex-1 bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold py-2.5 px-3 rounded-2xl flex items-center justify-center gap-1.5 transition"
+                                                    className="flex-1 bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold py-2.5 px-3 rounded-2xl flex items-center justify-center gap-1.5 transition cursor-pointer"
                                                 >
                                                     <Edit3 className="w-3.5 h-3.5" />
-                                                    <span>Cargar Teléfono</span>
+                                                    <span>Cargar Tel.</span>
                                                 </button>
                                             )}
 
-                                            {/* Acción Secundaria: Dar Turno */}
+                                            {/* Acción Destacada: Dar Turno (Modal Completo) */}
                                             <button
                                                 type="button"
-                                                onClick={() => {
-                                                    setClienteAgendar(c)
-                                                    setTurnoServicio(
-                                                        serviciosPrincipales[0]
-                                                            ? formatearOpcionServicio(
-                                                                  serviciosPrincipales[0].nombre,
-                                                                  serviciosPrincipales[0].precio
-                                                              )
-                                                            : ''
-                                                    )
-                                                }}
-                                                className="bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold py-2.5 px-3 rounded-2xl flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
+                                                onClick={() => setClienteAgendar(c)}
+                                                className="bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold py-2.5 px-3.5 rounded-2xl flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
                                             >
                                                 <CalendarPlus className="w-3.5 h-3.5" />
                                                 <span>Dar Turno</span>
                                             </button>
                                         </div>
 
-                                        {/* Botones de Utilidad con Iconos y Tooltip */}
                                         <div className="flex items-center gap-1">
                                             <button
                                                 type="button"
                                                 onClick={() => setClienteHistorial(c)}
-                                                className="p-2.5 rounded-2xl text-stone-500 hover:text-stone-900 hover:bg-stone-100 border border-stone-200/70 transition shadow-2xs"
+                                                className="p-2.5 rounded-2xl text-stone-500 hover:text-stone-900 hover:bg-stone-100 border border-stone-200/70 transition cursor-pointer"
                                                 title={`Historial de turnos (${c.turnos.length})`}
                                             >
                                                 <ClipboardList className="w-4 h-4" />
@@ -1650,8 +1468,8 @@ export default function ClientesPanel({
                                             <button
                                                 type="button"
                                                 onClick={() => abrirEditarClienta(c)}
-                                                className="p-2.5 rounded-2xl text-stone-500 hover:text-rose-600 hover:bg-rose-50 border border-stone-200/70 transition shadow-2xs"
-                                                title="Editar ficha técnica"
+                                                className="p-2.5 rounded-2xl text-stone-500 hover:text-rose-600 hover:bg-rose-50 border border-stone-200/70 transition cursor-pointer"
+                                                title="Editar ficha técnica y salud"
                                             >
                                                 <Edit3 className="w-4 h-4" />
                                             </button>
@@ -1659,7 +1477,7 @@ export default function ClientesPanel({
                                             <button
                                                 type="button"
                                                 onClick={() => setGiftCardClient(c)}
-                                                className="p-2.5 rounded-2xl text-stone-500 hover:text-pink-600 hover:bg-pink-50 border border-stone-200/70 transition shadow-2xs"
+                                                className="p-2.5 rounded-2xl text-stone-500 hover:text-pink-600 hover:bg-pink-50 border border-stone-200/70 transition cursor-pointer"
                                                 title="Emitir Gift Card"
                                             >
                                                 <Gift className="w-4 h-4" />
@@ -1690,65 +1508,82 @@ export default function ClientesPanel({
                     </div>
                 )}
 
-                {/* Paginación Inferior Estilizada */}
+                {/* Paginación Inferior Completa (Primera / Anterior / Números / Siguiente / Última) */}
                 {totalPaginas > 1 && (
                     <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white/95 rounded-3xl p-4 border border-stone-200/80 shadow-2xs">
                         <p className="text-xs text-stone-500 font-medium">
-                            Página <span className="font-bold text-stone-800">{paginaSegura}</span> de{' '}
-                            <span className="font-bold text-stone-800">{totalPaginas}</span> ({totalElementos} clientas)
+                            Página <span className="font-bold text-stone-800">{paginaSegura}</span>{' '}
+                            de <span className="font-bold text-stone-800">{totalPaginas}</span> (
+                            {totalElementos} clientas)
                         </p>
 
-                        <div className="flex items-center gap-1 sm:gap-1.5">
+                        <div className="flex items-center gap-1">
+                            <button
+                                type="button"
+                                onClick={() => cambiarPagina(1)}
+                                disabled={paginaSegura === 1}
+                                title="Primera página"
+                                className="p-2 rounded-xl border border-stone-200 text-stone-700 disabled:opacity-35 disabled:cursor-not-allowed hover:bg-stone-100 transition cursor-pointer"
+                            >
+                                <ChevronsLeft className="w-4 h-4" />
+                            </button>
                             <button
                                 type="button"
                                 onClick={() => cambiarPagina(paginaSegura - 1)}
                                 disabled={paginaSegura === 1}
-                                className="px-3.5 py-1.5 rounded-2xl border border-stone-200 text-xs font-bold text-stone-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-stone-100 transition flex items-center gap-1 shadow-2xs"
+                                className="px-3 py-1.5 rounded-xl border border-stone-200 text-xs font-bold text-stone-700 disabled:opacity-35 disabled:cursor-not-allowed hover:bg-stone-100 transition flex items-center gap-1 cursor-pointer"
                             >
                                 <ChevronLeft className="w-4 h-4" />
-                                <span>Anterior</span>
+                                <span className="hidden sm:inline">Anterior</span>
                             </button>
 
                             <div className="flex items-center gap-1">
-                                {generarRangoPaginas(paginaSegura, totalPaginas).map(
-                                    (pag, pIdx) => {
-                                        if (pag === '...') {
-                                            return (
-                                                <span
-                                                    key={`dots-${pIdx}`}
-                                                    className="px-2 text-xs text-stone-400 font-bold"
-                                                >
-                                                    ...
-                                                </span>
-                                            )
-                                        }
-                                        const num = Number(pag)
+                                {generarRangoPaginas(paginaSegura, totalPaginas).map((pag, pIdx) => {
+                                    if (pag === '...') {
                                         return (
-                                            <button
-                                                key={`page-${num}`}
-                                                type="button"
-                                                onClick={() => cambiarPagina(num)}
-                                                className={`w-8 h-8 rounded-2xl text-xs font-bold transition flex items-center justify-center ${
-                                                    paginaSegura === num
-                                                        ? 'bg-rose-500 text-white shadow-xs'
-                                                        : 'text-stone-700 hover:bg-stone-100 border border-stone-200/80'
-                                                }`}
+                                            <span
+                                                key={`dots-${pIdx}`}
+                                                className="px-1.5 text-xs text-stone-400 font-bold"
                                             >
-                                                {num}
-                                            </button>
+                                                ...
+                                            </span>
                                         )
                                     }
-                                )}
+                                    const num = Number(pag)
+                                    return (
+                                        <button
+                                            key={`page-${num}`}
+                                            type="button"
+                                            onClick={() => cambiarPagina(num)}
+                                            className={`w-8 h-8 rounded-xl text-xs font-bold transition flex items-center justify-center cursor-pointer ${
+                                                paginaSegura === num
+                                                    ? 'bg-rose-500 text-white shadow-xs'
+                                                    : 'text-stone-700 hover:bg-stone-100 border border-stone-200/80'
+                                            }`}
+                                        >
+                                            {num}
+                                        </button>
+                                    )
+                                })}
                             </div>
 
                             <button
                                 type="button"
                                 onClick={() => cambiarPagina(paginaSegura + 1)}
                                 disabled={paginaSegura === totalPaginas}
-                                className="px-3.5 py-1.5 rounded-2xl border border-stone-200 text-xs font-bold text-stone-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-stone-100 transition flex items-center gap-1 shadow-2xs"
+                                className="px-3 py-1.5 rounded-xl border border-stone-200 text-xs font-bold text-stone-700 disabled:opacity-35 disabled:cursor-not-allowed hover:bg-stone-100 transition flex items-center gap-1 cursor-pointer"
                             >
-                                <span>Siguiente</span>
+                                <span className="hidden sm:inline">Siguiente</span>
                                 <ChevronRight className="w-4 h-4" />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => cambiarPagina(totalPaginas)}
+                                disabled={paginaSegura === totalPaginas}
+                                title="Última página"
+                                className="p-2 rounded-xl border border-stone-200 text-stone-700 disabled:opacity-35 disabled:cursor-not-allowed hover:bg-stone-100 transition cursor-pointer"
+                            >
+                                <ChevronsRight className="w-4 h-4" />
                             </button>
                         </div>
                     </div>
@@ -1756,7 +1591,7 @@ export default function ClientesPanel({
             </div>
 
             {/* =================================================================
-                MODAL 1: HISTORIAL COMPLETO DE TURNOS DE LA CLIENTA (SLIDE-UP)
+                MODAL 1: HISTORIAL COMPLETO DE TURNOS DE LA CLIENTA
                ================================================================= */}
             <BottomSheetModal
                 isOpen={!!clienteHistorial}
@@ -1791,13 +1626,6 @@ export default function ClientesPanel({
                                     const c = clienteHistorial
                                     setClienteHistorial(null)
                                     setClienteAgendar(c)
-                                    setTurnoFecha(getHoyArgentina())
-                                    setTurnoHorario(horariosBase[0] || '10:00')
-                                    setTurnoServicio(
-                                        servicios[0]
-                                            ? `${servicios[0].nombre} ($${Number(servicios[0].precio).toLocaleString('es-AR')})`
-                                            : 'Esmaltado Semipermanente'
-                                    )
                                 }}
                                 className="flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-emerald-200 flex items-center justify-center gap-1.5 transition cursor-pointer"
                             >
@@ -1855,7 +1683,7 @@ export default function ClientesPanel({
             </BottomSheetModal>
 
             {/* =================================================================
-                MODAL 2: CREAR / EDITAR FICHA TÉCNICA DE LA CLIENTA (SLIDE-UP)
+                MODAL 2: CREAR / EDITAR FICHA INTEGRAL DE LA CLIENTA
                ================================================================= */}
             <BottomSheetModal
                 isOpen={modalFichaOpen}
@@ -2035,85 +1863,123 @@ export default function ClientesPanel({
                         )}
                     </div>
                 ) : (
-                <form id="form-ficha-clienta" onSubmit={handleGuardarFicha} className="space-y-3.5">
-                    <div>
-                        <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
-                            Nombre y Apellido *
-                        </label>
-                        <input
-                            type="text"
-                            required
-                            value={formNombre}
-                            onChange={e => setFormNombre(e.target.value)}
-                            placeholder="Ej: Liliana Martínez"
-                            className="w-full p-3 rounded-xl border border-stone-200 text-sm text-stone-900"
-                        />
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <form
+                        id="form-ficha-clienta"
+                        onSubmit={handleGuardarFicha}
+                        className="space-y-3.5"
+                    >
                         <div>
                             <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
-                                WhatsApp (sin 0 ni 15)
+                                Nombre y Apellido *
                             </label>
                             <input
-                                type="tel"
-                                value={formCelular}
+                                type="text"
+                                required
+                                value={formNombre}
+                                onChange={e => setFormNombre(e.target.value)}
+                                placeholder="Ej: Liliana Martínez"
+                                className="w-full p-3 rounded-xl border border-stone-200 text-sm text-stone-900"
+                            />
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
+                                    WhatsApp (sin 0 ni 15)
+                                </label>
+                                <input
+                                    type="tel"
+                                    value={formCelular}
+                                    onChange={e =>
+                                        setFormCelular(e.target.value.replace(/\D/g, ''))
+                                    }
+                                    placeholder="Ej: 3814556677"
+                                    className="w-full p-3 rounded-xl border border-stone-200 text-sm text-stone-900"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
+                                    Email (Opcional)
+                                </label>
+                                <input
+                                    type="email"
+                                    value={formEmail}
+                                    onChange={e => setFormEmail(e.target.value)}
+                                    placeholder="Ej: clienta@gmail.com"
+                                    className="w-full p-3 rounded-xl border border-stone-200 text-sm text-stone-900"
+                                />
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
+                                    Fecha de Cumpleaños / Nac.
+                                </label>
+                                <input
+                                    type="date"
+                                    value={formFechaNac}
+                                    onChange={e => setFormFechaNac(e.target.value)}
+                                    className="w-full p-3 rounded-xl border border-stone-200 text-sm text-stone-900"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
+                                    Recordatorio Service (días)
+                                </label>
+                                <input
+                                    type="number"
+                                    min={5}
+                                    max={90}
+                                    value={formDiasService}
+                                    onChange={e => setFormDiasService(Number(e.target.value) || 18)}
+                                    className="w-full p-3 rounded-xl border border-stone-200 text-sm text-stone-900"
+                                />
+                            </div>
+                        </div>
+
+                        <div>
+                            <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
+                                Categoría de Clienta
+                            </label>
+                            <select
+                                value={formEtiqueta}
                                 onChange={e =>
-                                    setFormCelular(e.target.value.replace(/\D/g, ''))
+                                    setFormEtiqueta(e.target.value as EtiquetaCliente | 'auto')
                                 }
-                                placeholder="Ej: 3814556677"
-                                className="w-full p-3 rounded-xl border border-stone-200 text-sm text-stone-900"
-                            />
+                                className="w-full p-3 rounded-xl border border-stone-200 text-sm text-stone-900 bg-white"
+                            >
+                                <option value="auto">
+                                    ✨ Automático (según servicios realizados)
+                                </option>
+                                <option value="vip">👑 Clienta VIP (Fijar manual)</option>
+                                <option value="frecuente">
+                                    💖 Clienta Frecuente (Fijar manual)
+                                </option>
+                                <option value="nueva">🆕 Clienta Nueva (Fijar manual)</option>
+                                <option value="atencion">
+                                    ⚠️ Revisar por ausencias (Fijar manual)
+                                </option>
+                            </select>
                         </div>
+
                         <div>
                             <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
-                                Fecha de Cumpleaños / Nac.
+                                💅 Ficha Técnica y Notas Privadas de Manicuría
                             </label>
-                            <input
-                                type="date"
-                                value={formFechaNac}
-                                onChange={e => setFormFechaNac(e.target.value)}
+                            <textarea
+                                rows={3}
+                                value={formNotas}
+                                onChange={e => setFormNotas(e.target.value)}
+                                placeholder="Ej: Prefiere Soft Gel almendrado largo #2, uña natural sensible, tonos vía láctea y french..."
                                 className="w-full p-3 rounded-xl border border-stone-200 text-sm text-stone-900"
                             />
                         </div>
-                    </div>
-
-                    <div>
-                        <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
-                            Categoría de Clienta
-                        </label>
-                        <select
-                            value={formEtiqueta}
-                            onChange={e =>
-                                setFormEtiqueta(e.target.value as EtiquetaCliente | 'auto')
-                            }
-                            className="w-full p-3 rounded-xl border border-stone-200 text-sm text-stone-900 bg-white"
-                        >
-                            <option value="auto">✨ Automático (según servicios realizados)</option>
-                            <option value="vip">👑 Clienta VIP (Fijar manual)</option>
-                            <option value="frecuente">💖 Clienta Frecuente (Fijar manual)</option>
-                            <option value="nueva">🆕 Clienta Nueva (Fijar manual)</option>
-                            <option value="atencion">⚠️ Revisar por ausencias (Fijar manual)</option>
-                        </select>
-                    </div>
-
-                    <div>
-                        <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
-                            💅 Ficha Técnica y Notas Privadas de Manicuría
-                        </label>
-                        <textarea
-                            rows={3}
-                            value={formNotas}
-                            onChange={e => setFormNotas(e.target.value)}
-                            placeholder="Ej: Prefiere Soft Gel almendrado largo #2, uña natural sensible, tonos vía láctea y french..."
-                            className="w-full p-3 rounded-xl border border-stone-200 text-sm text-stone-900"
-                        />
-                    </div>
-                </form>
+                    </form>
                 )}
             </BottomSheetModal>
 
-            {/* Confirmación emergente para ocultar ficha de clienta */}
+            {/* Confirmación para ocultar ficha */}
             <ConfirmBottomSheetModal
                 isOpen={confirmOcultarOpen}
                 onClose={() => setConfirmOcultarOpen(false)}
@@ -2136,7 +2002,7 @@ export default function ClientesPanel({
                 variant="warning"
             />
 
-            {/* Confirmación emergente para eliminar definitivamente clienta + turnos + salud */}
+            {/* Confirmación para eliminar definitivamente */}
             <ConfirmBottomSheetModal
                 isOpen={confirmEliminarDefOpen}
                 onClose={() => setConfirmEliminarDefOpen(false)}
@@ -2153,133 +2019,28 @@ export default function ClientesPanel({
                     }
                 }}
                 title={`¿Eliminar definitivamente a ${formNombre || 'esta clienta'}?`}
-                description="Esta acción borrará permanentemente de la base de datos su ficha CRM, su Planilla Pre-Turno de salud y todos sus turnos registrados. No se puede deshacer."
+                description="Esta acción borrará permanentemente de la base de datos su ficha CRM, su Planilla Pre-Turno de salud y sus turnos sin cobros registrados. No se puede deshacer."
                 confirmLabel="Sí, Eliminar Definitivamente"
                 cancelLabel="Cancelar"
                 variant="danger"
             />
 
             {/* =================================================================
-                MODAL 3: AGENDAR TURNO DIRECTO PARA ESTA CLIENTA (SLIDE-UP)
+                MODAL 3: DAR TURNO COMPLETO CON DISPONIBILIDAD REAL EN VIVO
                ================================================================= */}
-            <BottomSheetModal
-                isOpen={!!clienteAgendar}
+            <DarTurnoClienteModal
+                cliente={clienteAgendar}
                 onClose={() => setClienteAgendar(null)}
-                maxWidthClass="max-w-md"
-                headerClassName="bg-gradient-to-r from-emerald-50/80 via-teal-50/40 to-white"
-                icon={
-                    <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-700 border border-emerald-200 flex items-center justify-center shadow-2xs">
-                        <CalendarPlus className="w-5 h-5" />
-                    </div>
-                }
-                badge={<span className="text-emerald-600">Asignación Rápida</span>}
-                title={`Dar turno a ${clienteAgendar?.nombre || ''}`}
-                footer={
-                    <div className="flex items-center gap-2.5 w-full">
-                        <button
-                            type="button"
-                            onClick={() => setClienteAgendar(null)}
-                            className="px-4 py-3.5 rounded-xl border border-stone-300 bg-white hover:bg-stone-100 text-stone-700 font-bold text-xs sm:text-sm transition cursor-pointer"
-                        >
-                            Cancelar
-                        </button>
-                        <button
-                            type="submit"
-                            form="form-agendar-directo"
-                            disabled={guardandoTurno}
-                            className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 px-5 rounded-xl text-xs sm:text-sm shadow-md shadow-emerald-200 disabled:opacity-50 transition cursor-pointer"
-                        >
-                            {guardandoTurno
-                                ? 'Asignando turno...'
-                                : 'Confirmar y Agendar Turno'}
-                        </button>
-                    </div>
-                }
-            >
-                <form
-                    id="form-agendar-directo"
-                    onSubmit={handleAgendarDirecto}
-                    className="space-y-3.5"
-                >
-                    <div>
-                        <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
-                            Fecha del Turno
-                        </label>
-                        <input
-                            type="date"
-                            required
-                            min={getHoyArgentina()}
-                            value={turnoFecha}
-                            onChange={e => setTurnoFecha(e.target.value)}
-                            className="w-full p-3 rounded-xl border border-stone-200 text-sm font-bold text-stone-900"
-                        />
-                    </div>
+                servicios={servicios}
+                horariosBase={horariosBase}
+                config={config}
+                nombreNegocio={nombreNegocio}
+                onTurnoCreado={() => {
+                    router.refresh()
+                }}
+            />
 
-                    <div>
-                        <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
-                            Bloque Horario ({formatearDuracionLegible(config?.intervalo_minutos || 90)})
-                            {cargandoOcupadosDirecto && (
-                                <span className="ml-2 text-[10px] font-semibold text-stone-400 normal-case">
-                                    Consultando disponibilidad...
-                                </span>
-                            )}
-                        </label>
-                        {disponibilidadTurnoDirecto.cerrado && (
-                            <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5 mb-2">
-                                ⚠️ Este día figura cerrado en la configuración ({disponibilidadTurnoDirecto.motivo || 'Sin atención'}). Podés elegir un horario habitual si es una excepción.
-                            </p>
-                        )}
-                        <div className="grid grid-cols-3 gap-2">
-                            {(disponibilidadTurnoDirecto.horarios.length > 0
-                                ? disponibilidadTurnoDirecto.horarios
-                                : horariosBase
-                            ).map(h => {
-                                const ocupado = ocupadosFechaDirecto.includes(h)
-                                return (
-                                    <button
-                                        key={h}
-                                        type="button"
-                                        disabled={ocupado}
-                                        onClick={() => setTurnoHorario(h)}
-                                        className={`py-2.5 rounded-xl text-xs font-bold border transition ${
-                                            ocupado
-                                                ? 'bg-stone-100 text-stone-400 border-stone-200 cursor-not-allowed line-through'
-                                                : turnoHorario === h
-                                                  ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm cursor-pointer'
-                                                  : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-emerald-50 cursor-pointer'
-                                        }`}
-                                    >
-                                        {h} hs{ocupado ? ' (Ocup.)' : ''}
-                                    </button>
-                                )
-                            })}
-                        </div>
-                    </div>
-
-                    <div>
-                        <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
-                            Servicio a Realizar
-                        </label>
-                        <select
-                            required
-                            value={turnoServicio}
-                            onChange={e => setTurnoServicio(e.target.value)}
-                            className="w-full p-3 rounded-xl border border-stone-200 text-sm font-semibold text-stone-900 bg-white"
-                        >
-                            {serviciosPrincipales.map(s => {
-                                const val = formatearOpcionServicio(s.nombre, s.precio)
-                                return (
-                                    <option key={s.id} value={val}>
-                                        {val}
-                                    </option>
-                                )
-                            })}
-                        </select>
-                    </div>
-                </form>
-            </BottomSheetModal>
-
-            {/* Modal de emisión de Gift Card para la clienta seleccionada */}
+            {/* Modal de emisión de Gift Card */}
             <GiftCardModal
                 isOpen={!!giftCardClient}
                 onClose={() => setGiftCardClient(null)}

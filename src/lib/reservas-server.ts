@@ -697,7 +697,7 @@ export function construirFichasClientes(
             politicaAceptadaEn: meta.politicaAceptadaEn
         })
 
-        if (efectivo === 'completado' || (efectivo === 'confirmado' && r.fecha <= hoyArg)) {
+        if (efectivo === 'completado') {
             prev.completados += 1
             prev.totalInvertido += precioFinal
         }

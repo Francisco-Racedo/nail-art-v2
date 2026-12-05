@@ -28,6 +28,7 @@ const GuardarFichaSchema = z.object({
     fecha_nacimiento: z.string().max(20).optional(),
     notas_tecnicas: z.string().max(1000).optional(),
     etiqueta: EtiquetaSchema.optional(),
+    dias_recordatorio_service: z.number().int().min(5).max(90).optional(),
     reservaIds: z.array(z.number().int().positive()).max(500).optional()
 })
 
@@ -39,6 +40,7 @@ export async function guardarFichaClienteAction(input: {
     fecha_nacimiento?: string
     notas_tecnicas?: string
     etiqueta?: EtiquetaCliente | 'auto'
+    dias_recordatorio_service?: number
     reservaIds?: number[]
 }) {
     const { authorized } = await requireAdminUser()
@@ -55,6 +57,7 @@ export async function guardarFichaClienteAction(input: {
     const fechaNac = (parsed.data.fecha_nacimiento || '').trim()
     const notas = (parsed.data.notas_tecnicas || '').trim()
     const etiqueta = parsed.data.etiqueta || 'auto'
+    const diasService = parsed.data.dias_recordatorio_service
 
     const fichas = await obtenerFichasCRM()
     const celNorm = normalizarCelular(celular)
@@ -72,6 +75,7 @@ export async function guardarFichaClienteAction(input: {
         fecha_nacimiento: fechaNac || undefined,
         notas_tecnicas: notas || undefined,
         etiqueta,
+        ...(diasService !== undefined ? { dias_recordatorio_service: diasService } : {}),
         oculto: false
     }
 

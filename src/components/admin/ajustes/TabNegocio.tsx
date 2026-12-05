@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useMemo, useState, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import {
     Store,
     Clock,
@@ -65,6 +66,7 @@ interface TabNegocioProps {
     setHorarioSemanal: React.Dispatch<React.SetStateAction<HorarioSemanal>>
     guardandoConfig: boolean
     handleSaveConfig: (e: React.FormEvent<HTMLFormElement>) => void
+    onConfirmSaveConfig?: () => Promise<void>
 }
 
 export default function TabNegocio({
@@ -87,8 +89,10 @@ export default function TabNegocio({
     horarioSemanal,
     setHorarioSemanal,
     guardandoConfig,
-    handleSaveConfig
+    handleSaveConfig,
+    onConfirmSaveConfig
 }: TabNegocioProps) {
+    const router = useRouter()
     // Estado local para agregar horarios personalizados por día y desplegar cada día
     const [nuevoHorarioPorDia, setNuevoHorarioPorDia] = useState<Record<string, string>>({})
     const [diasExpandidos, setDiasExpandidos] = useState<Record<string, boolean>>({})
@@ -100,8 +104,6 @@ export default function TabNegocio({
         { id: number; nombre: string; fecha: string; horario: string }[]
     >([])
     const [confirmConflictosOpen, setConfirmConflictosOpen] = useState(false)
-    const [pendingFormEvent, setPendingFormEvent] =
-        useState<React.FormEvent<HTMLFormElement> | null>(null)
     // Estado para Gestión de Cuentas Administradoras (EXCLUSIVO SOPORTE TÉCNICO)
     const [esSoporteTecnico, setEsSoporteTecnico] = useState(false)
     const [admins, setAdmins] = useState<AdminAutorizado[]>([])
@@ -292,7 +294,7 @@ export default function TabNegocio({
                 horarios: [...turnosEstimados]
             }
         }))
-        toast.success(`Franja aplicada (${turnosEstimados.length} turnos)`)
+        toast.success(`Franja aplicada (${turnosEstimados.length} turnos) · Recordá tocar Guardar Ajustes`)
     }
 
     const aplicarFranjaATodosAbiertos = () => {
@@ -309,7 +311,7 @@ export default function TabNegocio({
             }
             return next
         })
-        toast.success(`Franja de ${turnosEstimados.length} turnos aplicada a todos los días abiertos`)
+        toast.success(`Franja de ${turnosEstimados.length} turnos aplicada a días abiertos · Recordá tocar Guardar Ajustes`)
     }
 
     const copiarHorariosDeDia = (sourceKey: string, incluirDomingo: boolean) => {
@@ -328,8 +330,8 @@ export default function TabNegocio({
         })
         toast.success(
             incluirDomingo
-                ? 'Horarios copiados a toda la semana (Lunes a Domingo)'
-                : 'Horarios copiados de Lunes a Sábado'
+                ? 'Horarios copiados a toda la semana · Recordá tocar Guardar Ajustes'
+                : 'Horarios copiados de Lunes a Sábado · Recordá tocar Guardar Ajustes'
         )
     }
 
@@ -370,14 +372,17 @@ export default function TabNegocio({
                 }
                 if (afectados.length > 0) {
                     setConflictosPendientes(afectados)
-                    setPendingFormEvent(e)
                     setConfirmConflictosOpen(true)
                     return
                 }
             }
         } catch {}
 
-        handleSaveConfig(e)
+        if (onConfirmSaveConfig) {
+            await onConfirmSaveConfig()
+        } else {
+            handleSaveConfig(e)
+        }
     }
 
     const isValidWpp = /^\d{10,15}$/.test(whatsappNumero.trim())
@@ -445,7 +450,7 @@ export default function TabNegocio({
                                     onChange={e =>
                                         setWhatsappNumero(e.target.value.replace(/\D/g, ''))
                                     }
-                                    placeholder="Ej: 5493813013850 (código de país + área + número sin + ni espacios)"
+                                    placeholder="Ej: 5493814556677 (código de país + área + número sin + ni espacios)"
                                     className={`w-full bg-stone-50/80 hover:bg-white focus:bg-white border rounded-xl p-3 text-stone-900 text-sm font-semibold transition ${
                                         isValidWpp
                                             ? 'border-stone-200 focus:border-emerald-400 focus:ring-emerald-200'
@@ -851,7 +856,9 @@ export default function TabNegocio({
                                 className="w-full bg-stone-50/80 hover:bg-white focus:bg-white border border-stone-200 focus:border-rose-400 focus:ring-2 focus:ring-rose-200 rounded-xl p-3 text-stone-900 text-sm font-semibold transition"
                             />
                             <p className="text-[11px] text-stone-500 mt-1">
-                                Si una clienta no abona la seña en {minutosAuto} min, el turno pendiente se autoconfirma provisionalmente para no trabar la agenda.
+                                {minutosAuto === 0
+                                    ? 'Auto-confirmación inmediata (0 min): las reservas pendientes se confirman al instante.'
+                                    : `Si una clienta no abona la seña en ${minutosAuto} min, el turno pendiente se autoconfirma provisionalmente para no trabar la agenda.`}
                             </p>
                         </div>
                     </div>
@@ -1070,14 +1077,14 @@ export default function TabNegocio({
 
                         <div>
                             <label className="block text-[11px] font-bold text-stone-600 uppercase mb-1">
-                                Contraseña (mín. 6 caract.)
+                                Contraseña (mín. 12 caract.)
                             </label>
                             <div className="relative">
                                 <input
                                     type={showAdminPwd ? 'text' : 'password'}
                                     value={adminPasswordInput}
                                     onChange={e => setAdminPasswordInput(e.target.value)}
-                                    placeholder="Contraseña de acceso"
+                                    placeholder="Mín. 12 caracteres (vacío = mantener)"
                                     className="w-full bg-white border border-stone-200 rounded-xl pl-3 pr-9 py-2.5 text-xs font-semibold text-stone-800"
                                 />
                                 <button
@@ -1130,13 +1137,11 @@ export default function TabNegocio({
                 isOpen={confirmConflictosOpen}
                 onClose={() => {
                     setConfirmConflictosOpen(false)
-                    setPendingFormEvent(null)
                 }}
                 onConfirm={() => {
                     setConfirmConflictosOpen(false)
-                    if (pendingFormEvent) {
-                        handleSaveConfig(pendingFormEvent)
-                        setPendingFormEvent(null)
+                    if (onConfirmSaveConfig) {
+                        onConfirmSaveConfig()
                     }
                 }}
                 title={`Hay ${conflictosPendientes.length} turno(s) ya agendados fuera del nuevo horario`}
@@ -1201,7 +1206,7 @@ export default function TabNegocio({
                     )}
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className={`grid grid-cols-1 ${esSoporteTecnico ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-4`}>
                     {/* 1. Cancelados y ausentes */}
                     <div className="rounded-2xl border border-stone-200 bg-stone-50/70 p-4 flex flex-col justify-between gap-3">
                         <div>
@@ -1209,8 +1214,8 @@ export default function TabNegocio({
                                 1. Turnos Cancelados / Ausentes
                             </h4>
                             <p className="text-[11px] text-stone-500 mt-1 leading-relaxed">
-                                Borra únicamente turnos en estado cancelado o ausente. No modifica
-                                tus ingresos reales ni fichas activas.
+                                Borra únicamente turnos en estado cancelado o ausente sin cobros
+                                registrados. No modifica tus ingresos reales ni fichas activas.
                             </p>
                         </div>
                         <button
@@ -1220,7 +1225,7 @@ export default function TabNegocio({
                                 setModalConfirmLimpieza({
                                     tipo: 'cancelados_ausentes',
                                     titulo: '¿Eliminar turnos cancelados y ausentes?',
-                                    descripcion: `Se eliminarán permanentemente ${resumenMant?.canceladosOAusentes ?? 0} turno(s) cancelados o ausentes de la base de datos.`
+                                    descripcion: `Se eliminarán permanentemente ${resumenMant?.canceladosOAusentes ?? 0} turno(s) cancelados o ausentes sin cobros registrados.`
                                 })
                             }
                             className="w-full py-2.5 px-3 rounded-xl bg-white hover:bg-amber-50 border border-amber-300 text-amber-900 font-bold text-xs disabled:opacity-50 transition cursor-pointer"
@@ -1229,44 +1234,46 @@ export default function TabNegocio({
                         </button>
                     </div>
 
-                    {/* 2. Anteriores a fecha */}
-                    <div className="rounded-2xl border border-stone-200 bg-stone-50/70 p-4 flex flex-col justify-between gap-3">
-                        <div className="space-y-2">
-                            <h4 className="text-xs font-black text-stone-900 uppercase tracking-wider">
-                                2. Turnos Anteriores a Fecha
-                            </h4>
-                            <p className="text-[11px] text-stone-500 leading-relaxed">
-                                Depura turnos pasados anteriores al día seleccionado.
-                            </p>
-                            <input
-                                type="date"
-                                value={fechaCorteLimpieza}
-                                onChange={e => setFechaCorteLimpieza(e.target.value)}
-                                className="w-full rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-900"
-                            />
+                    {/* 2. Anteriores a fecha — EXCLUSIVO SOPORTE TÉCNICO */}
+                    {esSoporteTecnico && (
+                        <div className="rounded-2xl border border-stone-200 bg-stone-50/70 p-4 flex flex-col justify-between gap-3">
+                            <div className="space-y-2">
+                                <h4 className="text-xs font-black text-stone-900 uppercase tracking-wider">
+                                    2. Turnos Anteriores a Fecha (Soporte)
+                                </h4>
+                                <p className="text-[11px] text-stone-500 leading-relaxed">
+                                    Depura turnos pasados sin pagos anteriores al día seleccionado.
+                                </p>
+                                <input
+                                    type="date"
+                                    value={fechaCorteLimpieza}
+                                    onChange={e => setFechaCorteLimpieza(e.target.value)}
+                                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-900"
+                                />
+                            </div>
+                            <button
+                                type="button"
+                                disabled={ejecutandoLimpieza || !fechaCorteLimpieza}
+                                onClick={() =>
+                                    setModalConfirmLimpieza({
+                                        tipo: 'anteriores_fecha',
+                                        titulo: `¿Eliminar turnos anteriores al ${fechaCorteLimpieza.split('-').reverse().join('/')}?`,
+                                        descripcion:
+                                            'Los turnos sin pagos con fecha anterior a la indicada se borrarán de la base de datos.'
+                                    })
+                                }
+                                className="w-full py-2.5 px-3 rounded-xl bg-white hover:bg-rose-50 border border-rose-300 text-rose-800 font-bold text-xs disabled:opacity-50 transition cursor-pointer"
+                            >
+                                Limpiar anteriores
+                            </button>
                         </div>
-                        <button
-                            type="button"
-                            disabled={ejecutandoLimpieza || !fechaCorteLimpieza}
-                            onClick={() =>
-                                setModalConfirmLimpieza({
-                                    tipo: 'anteriores_fecha',
-                                    titulo: `¿Eliminar turnos anteriores al ${fechaCorteLimpieza.split('-').reverse().join('/')}?`,
-                                    descripcion:
-                                        'Todos los turnos con fecha anterior a la indicada se borrarán de la base de datos y dejarán de contarse en Rendimiento.'
-                                })
-                            }
-                            className="w-full py-2.5 px-3 rounded-xl bg-white hover:bg-rose-50 border border-rose-300 text-rose-800 font-bold text-xs disabled:opacity-50 transition cursor-pointer"
-                        >
-                            Limpiar anteriores
-                        </button>
-                    </div>
+                    )}
 
                     {/* 3. Fichas ocultas */}
                     <div className="rounded-2xl border border-stone-200 bg-stone-50/70 p-4 flex flex-col justify-between gap-3">
                         <div>
                             <h4 className="text-xs font-black text-stone-900 uppercase tracking-wider">
-                                3. Fichas Ocultas del CRM
+                                {esSoporteTecnico ? '3.' : '2.'} Fichas Ocultas del CRM
                             </h4>
                             <p className="text-[11px] text-stone-500 mt-1 leading-relaxed">
                                 Elimina definitivamente las fichas que habías ocultado del listado de
@@ -1290,13 +1297,14 @@ export default function TabNegocio({
                     </div>
                 </div>
 
-                {/* 4. Reinicio completo de datos de prueba */}
+                {/* 4. Reinicio completo de datos de prueba — EXCLUSIVO SOPORTE TÉCNICO */}
+                {esSoporteTecnico && (
                 <div className="rounded-2xl border-2 border-red-200 bg-red-50/60 p-4 sm:p-5 space-y-3">
                     <div className="flex items-start gap-3">
                         <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
                         <div>
                             <h4 className="text-xs sm:text-sm font-black text-red-900 uppercase tracking-wider">
-                                Reiniciar Datos de Prueba (Dejar Sistema en Cero para Producción)
+                                Reiniciar Datos de Prueba (Exclusivo Soporte Técnico)
                             </h4>
                             <p className="text-xs text-red-800/90 mt-1 leading-relaxed">
                                 Borra <strong>todos los turnos</strong>,{' '}
@@ -1331,6 +1339,7 @@ export default function TabNegocio({
                                         id: tid
                                     })
                                     await recargarResumenMantenimiento()
+                                    router.refresh()
                                 } catch (err: any) {
                                     toast.error(err.message || 'No se pudo reiniciar', { id: tid })
                                 } finally {
@@ -1343,6 +1352,7 @@ export default function TabNegocio({
                         </button>
                     </div>
                 </div>
+                )}
             </div>
 
             <ConfirmBottomSheetModal
@@ -1372,6 +1382,7 @@ export default function TabNegocio({
                         }
                         setModalConfirmLimpieza(null)
                         await recargarResumenMantenimiento()
+                        router.refresh()
                     } catch (err: any) {
                         toast.error(err.message || 'Error al limpiar datos', { id: tid })
                     } finally {

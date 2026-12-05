@@ -492,7 +492,7 @@ export async function obtenerResumenMantenimientoAction() {
 
     const supabaseAdmin = createServiceClient()
     const [reservasRes, fichasCRM, planillasSalud, giftCards, mediaRes] = await Promise.all([
-        supabaseAdmin.from('reservas').select('id, estado, mp_preference_id'),
+        supabaseAdmin.from('reservas').select('id, estado, estado_pago, monto_sena, mp_preference_id'),
         obtenerFichasCRM(),
         obtenerPlanillasSalud(),
         obtenerGiftCardsEmitidas(),
@@ -500,9 +500,14 @@ export async function obtenerResumenMantenimientoAction() {
     ])
 
     const reservas = reservasRes.data || []
+    // Contar únicamente cancelados/ausentes depurables (sin pagos registrados)
     const canceladosOAusentes = reservas.filter(r => {
         const ef = getEstadoEfectivo(r)
-        return ef === 'cancelado' || ef === 'ausente'
+        const tienePago =
+            r.estado_pago === 'pagado_sena' ||
+            r.estado_pago === 'pagado_total' ||
+            Number(r.monto_sena || 0) > 0
+        return (ef === 'cancelado' || ef === 'ausente') && !tienePago
     }).length
 
     const fichasOcultas = Object.values(fichasCRM).filter(f => f?.oculto).length

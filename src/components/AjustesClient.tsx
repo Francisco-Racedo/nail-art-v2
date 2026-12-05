@@ -159,9 +159,7 @@ export default function AjustesClient({
         router.refresh()
     }
 
-    const handleSaveConfig = async (e: React.FormEvent<HTMLFormElement>) => {
-        e.preventDefault()
-
+    const ejecutarGuardadoConfig = async () => {
         const wp = whatsappNumero.trim()
         if (!/^\d{10,15}$/.test(wp)) {
             toast.error('WhatsApp inválido. Ingresá entre 10 y 15 dígitos sin + ni espacios.')
@@ -236,6 +234,11 @@ export default function AjustesClient({
         } finally {
             setGuardandoConfig(false)
         }
+    }
+
+    const handleSaveConfig = async (e: React.FormEvent<HTMLFormElement>) => {
+        e.preventDefault()
+        await ejecutarGuardadoConfig()
     }
 
     const persistirCMS = async (
@@ -546,6 +549,7 @@ export default function AjustesClient({
                     setHorarioSemanal={setHorarioSemanal}
                     guardandoConfig={guardandoConfig}
                     handleSaveConfig={handleSaveConfig}
+                    onConfirmSaveConfig={ejecutarGuardadoConfig}
                 />
             )}
 
@@ -568,8 +572,8 @@ export default function AjustesClient({
             {tabActiva === 'contenido' && (() => {
                 const { diasTexto, horarioTexto, bloques } = resumirDiasYHorarios(
                     horarioSemanal,
-                    config?.hora_inicio,
-                    config?.hora_fin
+                    horaInicio,
+                    horaFin
                 )
                 return (
                     <TabCMSVisual

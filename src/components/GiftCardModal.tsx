@@ -25,6 +25,8 @@ import {
 import type { GiftCardEmitida } from '@/lib/reservas-server'
 import {
     PlantillasWhatsAppMap,
+    construirUrlWhatsApp,
+    obtenerFirmaSalon,
     renderizarPlantillaWhatsApp
 } from '@/lib/whatsapp-templates'
 
@@ -82,9 +84,11 @@ const construirMensajeRegalo = (params: {
     plantillasCustom?: PlantillasWhatsAppMap
 }) => {
     const fechaLatam = params.validoHasta.split('-').reverse().join('/')
-    const firma = params.nombreNegocio.toLowerCase().includes('mili')
-        ? params.nombreNegocio
-        : `${params.nombreNegocio} by Mili Tripolone`
+    const firma = obtenerFirmaSalon(params.nombreNegocio)
+    const esServicioEleccion = params.servicio === 'Servicio de Manicuría a Elección'
+    const notaEleccion = esServicioEleccion
+        ? '\n  _(Podés elegir libremente el servicio de manicuría que prefieras al coordinar tu cita)_'
+        : ''
     const lineaAdicionales =
         params.adicionalesLabels && params.adicionalesLabels.length > 0
             ? `• *Adicionales incluidos:* ${params.adicionalesLabels.join(', ')}\n`
@@ -99,6 +103,7 @@ const construirMensajeRegalo = (params: {
             negocio: params.nombreNegocio,
             codigo: params.codigo,
             servicio: params.servicio,
+            nota_eleccion: notaEleccion,
             adicionales: lineaAdicionales,
             valido_hasta: fechaLatam,
             direccion: params.direccionSalon,
@@ -273,8 +278,15 @@ export default function GiftCardModal({
         [historialCards]
     )
 
-    const textoWhatsAppCliente = (codigoSolicitado: string) =>
-        renderizarPlantillaWhatsApp(
+    const textoWhatsAppCliente = (codigoSolicitado: string) => {
+        const esServicioEleccion = servicio === 'Servicio de Manicuría a Elección'
+        const montoDetalle =
+            montoNumerico > 0
+                ? `\n• *Valor estimado:* $${montoNumerico.toLocaleString('es-AR')}`
+                : esServicioEleccion
+                  ? '\n• *Modalidad:* A definir según el servicio que elija la agasajada'
+                  : ''
+        return renderizarPlantillaWhatsApp(
             'gift_card_solicitud_web',
             {
                 codigo: codigoSolicitado,
@@ -286,14 +298,12 @@ export default function GiftCardModal({
                     adicionalesLabelsSel.length > 0
                         ? `\n• *Adicionales:* ${adicionalesLabelsSel.join(', ')}`
                         : '',
-                monto:
-                    montoNumerico > 0
-                        ? `\n• *Valor estimado:* $${montoNumerico.toLocaleString('es-AR')}`
-                        : '',
+                monto: montoDetalle,
                 valido_hasta: fechaLatam
             },
             config?.plantillas_whatsapp
         )
+    }
 
     const textoWhatsAppAdmin = construirMensajeRegalo({
         paraNombre,
@@ -414,7 +424,7 @@ export default function GiftCardModal({
                 return
             }
             const celFinal = celLimpio.startsWith('54') ? celLimpio : `549${celLimpio}`
-            const url = `https://wa.me/${celFinal}?text=${encodeURIComponent(textoWhatsAppAdmin)}`
+            const url = construirUrlWhatsApp(celFinal, textoWhatsAppAdmin)
             const { bloqueado } = abrirWhatsAppSeguro(url)
             if (bloqueado) {
                 toast.info('Si no se abrió WhatsApp, usá "Copiar Texto" y pegalo en el chat.')
@@ -425,9 +435,7 @@ export default function GiftCardModal({
         const cod = await registrarSolicitudCliente()
         if (!cod) return
         setSolicitudEnviada(true)
-        const url = `https://wa.me/${whatsappSalon}?text=${encodeURIComponent(
-            textoWhatsAppCliente(cod)
-        )}`
+        const url = construirUrlWhatsApp(whatsappSalon, textoWhatsAppCliente(cod))
         const { bloqueado } = abrirWhatsAppSeguro(url)
         if (bloqueado) {
             toast.info('Solicitud registrada. Si no se abrió WhatsApp, usá "Reabrir WhatsApp".')
@@ -512,12 +520,12 @@ export default function GiftCardModal({
             toast.error('No hay WhatsApp registrado de quien solicitó la Gift Card.')
             return
         }
-        if (
-            servicioActual === 'Servicio de Manicuría a Elección' ||
-            montoActual <= 0
-        ) {
+        const esServicioEleccion = servicioActual === 'Servicio de Manicuría a Elección'
+        if (montoActual <= 0) {
             toast.error(
-                'Primero seleccioná el servicio elegido y verificá el importe antes de enviar la información al comprador.'
+                esServicioEleccion
+                    ? 'Seleccioná el servicio elegido por la agasajada o ingresá un importe acordado antes de avisar al comprador.'
+                    : 'Verificá el importe antes de enviar la información al comprador.'
             )
             return
         }
@@ -533,9 +541,14 @@ export default function GiftCardModal({
             minute: '2-digit',
             hour12: false
         })
-        const firma = nombreNegocio.toLowerCase().includes('mili')
-            ? nombreNegocio
-            : `${nombreNegocio} by Mili Tripolone`
+        const firma = obtenerFirmaSalon(nombreNegocio)
+
+        const introContexto =
+            !esServicioEleccion && (card.cobro_pendiente_eleccion || card.pagado === false)
+                ? `\n\n¡Te contamos que *${card.para_nombre}* ya eligió su servicio para disfrutar de tu regalo! 💖`
+                : esServicioEleccion
+                  ? `\n\nTu Gift Card con *servicio a elección* ya quedó registrada por el monto acordado para que *${card.para_nombre}* elija libremente el servicio que prefiera. 🎁`
+                  : ''
 
         const bloquePago =
             card.pagado === false
@@ -549,10 +562,11 @@ export default function GiftCardModal({
         const msg = renderizarPlantillaWhatsApp(
             'gift_card_comprador',
             {
-                de_parte_de: card.de_parte_de || '',
+                de_parte_de: card.de_parte_de?.trim() || 'Cliente',
                 para_nombre: card.para_nombre,
                 negocio: nombreNegocio,
                 codigo: card.codigo,
+                intro_contexto: introContexto,
                 servicio: servicioActual,
                 adicionales: lineaAdicComprador,
                 fecha_hora: ahoraStr,
@@ -562,9 +576,7 @@ export default function GiftCardModal({
             config?.plantillas_whatsapp
         )
 
-        const { bloqueado } = abrirWhatsAppSeguro(
-            `https://wa.me/${celFinal}?text=${encodeURIComponent(msg)}`
-        )
+        const { bloqueado } = abrirWhatsAppSeguro(construirUrlWhatsApp(celFinal, msg))
         if (bloqueado) {
             navigator.clipboard?.writeText(msg).catch(() => {})
             toast.info('Mensaje copiado al portapapeles para enviarlo por WhatsApp.')
@@ -736,9 +748,7 @@ export default function GiftCardModal({
         })
 
         const celFinal = celObjetivo.startsWith('54') ? celObjetivo : `549${celObjetivo}`
-        const { bloqueado } = abrirWhatsAppSeguro(
-            `https://wa.me/${celFinal}?text=${encodeURIComponent(msgRegalo)}`
-        )
+        const { bloqueado } = abrirWhatsAppSeguro(construirUrlWhatsApp(celFinal, msgRegalo))
         if (bloqueado) {
             navigator.clipboard?.writeText(msgRegalo).catch(() => {})
             toast.info('Texto del regalo copiado al portapapeles por si tu navegador bloqueó WhatsApp.')
@@ -815,9 +825,10 @@ export default function GiftCardModal({
                         <button
                             type="button"
                             onClick={() => {
-                                const url = `https://wa.me/${whatsappSalon}?text=${encodeURIComponent(
+                                const url = construirUrlWhatsApp(
+                                    whatsappSalon,
                                     textoWhatsAppCliente(guardadoCodigo || codigoVoucher)
-                                )}`
+                                )
                                 abrirWhatsAppSeguro(url)
                             }}
                             className="w-full sm:w-auto px-4 py-3 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"

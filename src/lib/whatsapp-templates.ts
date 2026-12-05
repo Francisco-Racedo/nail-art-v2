@@ -414,6 +414,11 @@ Atentamente,
             { key: 'codigo', label: 'Código GC', ejemplo: 'GC-R8M3G9' },
             { key: 'servicio', label: 'Servicio', ejemplo: 'Soft Gel con 2 Decos Simples' },
             {
+                key: 'nota_eleccion',
+                label: 'Nota si es a elección',
+                ejemplo: ''
+            },
+            {
                 key: 'adicionales',
                 label: 'Adicionales (si hay)',
                 ejemplo: '• *Adicionales incluidos:* Strass / Piedrería\n'
@@ -436,7 +441,7 @@ _“Nada mejora tu actitud como unas uñas preciosas.”_
 
 *Detalle de tu Voucher:*
 • *Código:* {codigo}
-• *Vale por:* {servicio}
+• *Vale por:* {servicio}{nota_eleccion}
 {adicionales}• *Válido hasta:* {valido_hasta}
 {de_parte_de}
 📍 *Salón:* {direccion}
@@ -460,6 +465,11 @@ Atentamente,
             { key: 'para_nombre', label: 'Agasajada', ejemplo: 'Estela Nasir' },
             { key: 'negocio', label: 'Nombre salón', ejemplo: 'Pintaditas Nails Art' },
             { key: 'codigo', label: 'Código GC', ejemplo: 'GC-NDM334' },
+            {
+                key: 'intro_contexto',
+                label: 'Aviso elección/modalidad',
+                ejemplo: '\n\n¡Te contamos que *Estela Nasir* ya eligió su servicio para disfrutar de tu regalo! 💖'
+            },
             { key: 'servicio', label: 'Servicio elegido', ejemplo: 'Soft Gel con 2 Decos Simples' },
             {
                 key: 'adicionales',
@@ -475,9 +485,9 @@ Atentamente,
             { key: 'firma', label: 'Firma oficial', ejemplo: 'Pintaditas Nails Art by Mili Tripolone' }
         ],
         textoDefault: `¡Hola *{de_parte_de}*! 👋✨
-Te escribimos de *{negocio}* por la Gift Card *{codigo}* que solicitaste como regalo para *{para_nombre}*.
+Te escribimos de *{negocio}* por la Gift Card *{codigo}* que solicitaste como regalo para *{para_nombre}*.{intro_contexto}
 
-💅 *Servicio seleccionado:* {servicio}{adicionales}
+💅 *Servicio:* {servicio}{adicionales}
 🕒 *Registrado:* {fecha_hora} hs
 {bloque_pago}
 
@@ -504,7 +514,7 @@ Atentamente,
             },
             {
                 key: 'monto',
-                label: 'Valor estimado (si hay)',
+                label: 'Valor / Modalidad',
                 ejemplo: '\n• *Valor estimado:* $26.000'
             },
             { key: 'valido_hasta', label: 'Válido hasta', ejemplo: '19/01/2027' }
@@ -518,7 +528,7 @@ Atentamente,
 • *Vale por:* {servicio}{adicionales}{monto}
 • *Válido hasta:* {valido_hasta}
 
-¿Me podrías pasar los datos para realizar el pago y activar el obsequio? ¡Muchas gracias! 🌸`
+¿Me podrías confirmar cómo coordinamos la activación y el pago del obsequio? ¡Muchas gracias! 🌸`
     }
 ]
 

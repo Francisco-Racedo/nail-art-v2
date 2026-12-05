@@ -7,6 +7,7 @@ import {
     guardarKvConfig,
     getConfigCompleta,
     obtenerFichasCRM,
+    obtenerGiftCardsEmitidas,
     obtenerPlanillasSalud,
     guardarPlanillasSalud
 } from '@/lib/reservas-server'
@@ -169,8 +170,11 @@ export async function addServicio(formData: FormData) {
 
     if (error) throw new Error('Error añadiendo servicio')
 
+    await notificarCambioServidor('servicios')
     revalidatePath('/', 'layout')
     revalidatePath('/admin/dashboard/ajustes')
+    revalidatePath('/admin/dashboard')
+    revalidatePath('/admin/dashboard/clientes')
     return { success: true, servicio: data }
 }
 
@@ -189,8 +193,11 @@ export async function deleteServicio(id: number) {
 
     if (error) throw new Error('Error eliminando servicio')
 
+    await notificarCambioServidor('servicios')
     revalidatePath('/', 'layout')
     revalidatePath('/admin/dashboard/ajustes')
+    revalidatePath('/admin/dashboard')
+    revalidatePath('/admin/dashboard/clientes')
     return { success: true, id: parsedId.data }
 }
 
@@ -222,9 +229,81 @@ export async function editServicio(id: number, formData: FormData) {
 
     if (error) throw new Error('Error editando servicio')
 
+    await notificarCambioServidor('servicios')
     revalidatePath('/', 'layout')
     revalidatePath('/admin/dashboard/ajustes')
+    revalidatePath('/admin/dashboard')
+    revalidatePath('/admin/dashboard/clientes')
     return { success: true, servicio: data }
+}
+
+export async function ajustarPreciosMasivoAction(input: {
+    porcentaje: number
+    categoria: string
+    redondeo: number
+}) {
+    const { authorized } = await requireAdminUser()
+    if (!authorized) return { error: 'No autorizado' }
+
+    const parsed = z
+        .object({
+            porcentaje: z.number().min(-50).max(200),
+            categoria: z.string().min(1).max(80),
+            redondeo: z.union([z.literal(1), z.literal(100), z.literal(500), z.literal(1000)])
+        })
+        .safeParse(input)
+
+    if (!parsed.success || parsed.data.porcentaje === 0) {
+        return { error: 'Ingresá un porcentaje válido distinto de 0%.' }
+    }
+
+    const { porcentaje, categoria, redondeo } = parsed.data
+    const supabaseAdmin = createServiceClient()
+
+    let query = supabaseAdmin.from('servicios').select('*').order('id', { ascending: true })
+    if (categoria !== 'Todas') {
+        query = query.eq('categoria', categoria)
+    }
+
+    const { data: lista, error } = await query
+    if (error || !lista || lista.length === 0) {
+        return { error: 'No hay servicios en la categoría seleccionada para actualizar.' }
+    }
+
+    const factor = 1 + porcentaje / 100
+    let actualizados = 0
+
+    for (const s of lista) {
+        const raw = Number(s.precio) * factor
+        const redondeado = Math.max(
+            100,
+            Math.min(1_000_000, Math.round(raw / redondeo) * redondeo)
+        )
+        if (redondeado !== Number(s.precio)) {
+            const { error: updErr } = await supabaseAdmin
+                .from('servicios')
+                .update({ precio: redondeado })
+                .eq('id', s.id)
+            if (!updErr) actualizados++
+        }
+    }
+
+    const { data: todosActualizados } = await supabaseAdmin
+        .from('servicios')
+        .select('*')
+        .order('id', { ascending: true })
+
+    await notificarCambioServidor('servicios')
+    revalidatePath('/', 'layout')
+    revalidatePath('/admin/dashboard/ajustes')
+    revalidatePath('/admin/dashboard')
+    revalidatePath('/admin/dashboard/clientes')
+
+    return {
+        success: true,
+        actualizados,
+        servicios: todosActualizados || []
+    }
 }
 
 export async function guardarCMSContenido(cmsData: CMSContenido) {
@@ -243,6 +322,8 @@ export async function guardarCMSContenido(cmsData: CMSContenido) {
     await notificarCambioServidor('config')
     revalidatePath('/', 'layout')
     revalidatePath('/admin/dashboard/ajustes')
+    revalidatePath('/admin/dashboard/carrusel')
+    revalidatePath('/admin/dashboard')
     return { success: true, cms: merged }
 }
 
@@ -410,10 +491,12 @@ export async function obtenerResumenMantenimientoAction() {
     if (!authorized) return { error: 'No autorizado' }
 
     const supabaseAdmin = createServiceClient()
-    const [reservasRes, fichasCRM, planillasSalud] = await Promise.all([
+    const [reservasRes, fichasCRM, planillasSalud, giftCards, mediaRes] = await Promise.all([
         supabaseAdmin.from('reservas').select('id, estado, mp_preference_id'),
         obtenerFichasCRM(),
-        obtenerPlanillasSalud()
+        obtenerPlanillasSalud(),
+        obtenerGiftCardsEmitidas(),
+        supabaseAdmin.storage.from('carousel').list('', { limit: 100 })
     ])
 
     const reservas = reservasRes.data || []
@@ -423,6 +506,10 @@ export async function obtenerResumenMantenimientoAction() {
     }).length
 
     const fichasOcultas = Object.values(fichasCRM).filter(f => f?.oculto).length
+    const giftCardsPendientes = giftCards.filter(g => g.estado === 'pendiente_pago').length
+    const archivosMedia = (mediaRes.data || []).filter(
+        f => f.name !== '.emptyFolderPlaceholder' && !f.name.startsWith('cms-')
+    ).length
 
     return {
         success: true,
@@ -431,7 +518,10 @@ export async function obtenerResumenMantenimientoAction() {
             canceladosOAusentes,
             fichasCRM: Object.keys(fichasCRM).length,
             fichasOcultas,
-            planillasSalud: Object.keys(planillasSalud).length
+            planillasSalud: Object.keys(planillasSalud).length,
+            giftCardsTotal: giftCards.length,
+            giftCardsPendientes,
+            archivosMedia
         }
     }
 }

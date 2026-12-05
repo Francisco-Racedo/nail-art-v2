@@ -38,6 +38,8 @@ export default function Providers({ children }: { children: React.ReactNode }) {
                 queryClient.invalidateQueries({ queryKey: ['config'] })
                 queryClient.invalidateQueries({ queryKey: ['servicios'] })
                 queryClient.invalidateQueries({ queryKey: ['disponibilidad-rango'] })
+            } else if (tipo === 'servicios') {
+                queryClient.invalidateQueries({ queryKey: ['servicios'] })
             } else if (tipo === 'media_actualizado') {
                 queryClient.invalidateQueries({ queryKey: ['carousel'] })
                 queryClient.invalidateQueries({ queryKey: ['reels'] })

@@ -122,6 +122,9 @@ export default function TabNegocio({
         fichasCRM: number
         fichasOcultas: number
         planillasSalud: number
+        giftCardsTotal?: number
+        giftCardsPendientes?: number
+        archivosMedia?: number
     } | null>(null)
     const [fechaCorteLimpieza, setFechaCorteLimpieza] = useState(() => getHoyArgentina())
     const [ejecutandoLimpieza, setEjecutandoLimpieza] = useState(false)
@@ -332,6 +335,15 @@ export default function TabNegocio({
 
     const onSubmitConVerificacion = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault()
+        const hayAlgunDiaAbierto = Object.values(horarioSemanal).some(
+            d => d?.abierto && Array.isArray(d?.horarios) && d.horarios.length > 0
+        )
+        if (!hayAlgunDiaAbierto) {
+            toast.error(
+                'Todos los días de la semana están cerrados o sin horarios. Habilitá al menos un día antes de guardar.'
+            )
+            return
+        }
         // Verificar si hay turnos futuros que quedarían fuera del nuevo horario semanal
         try {
             const res = await fetch('/api/reservas', { cache: 'no-store' })
@@ -1172,6 +1184,19 @@ export default function TabNegocio({
                             <span className="px-2.5 py-1 rounded-xl bg-rose-50 text-rose-700 border border-rose-200">
                                 Fichas Salud: {resumenMant.planillasSalud}
                             </span>
+                            {resumenMant.giftCardsTotal !== undefined && (
+                                <span className="px-2.5 py-1 rounded-xl bg-pink-50 text-pink-700 border border-pink-200">
+                                    Gift Cards: {resumenMant.giftCardsTotal}
+                                    {resumenMant.giftCardsPendientes
+                                        ? ` (${resumenMant.giftCardsPendientes} pend.)`
+                                        : ''}
+                                </span>
+                            )}
+                            {resumenMant.archivosMedia !== undefined && (
+                                <span className="px-2.5 py-1 rounded-xl bg-purple-50 text-purple-700 border border-purple-200">
+                                    Galería/Reels: {resumenMant.archivosMedia}
+                                </span>
+                            )}
                         </div>
                     )}
                 </div>

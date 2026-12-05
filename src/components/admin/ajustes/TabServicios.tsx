@@ -10,7 +10,8 @@ import {
     ChevronDown,
     X,
     Eye,
-    DollarSign
+    DollarSign,
+    TrendingUp
 } from 'lucide-react'
 import BottomSheetModal, { ConfirmBottomSheetModal } from '@/components/ui/BottomSheetModal'
 
@@ -29,6 +30,11 @@ interface TabServiciosProps {
     servicios: Servicio[]
     onSaveService: (e: React.FormEvent<HTMLFormElement>) => Promise<void>
     onDeleteService: (id: number) => Promise<void>
+    onBulkPriceUpdate?: (input: {
+        porcentaje: number
+        categoria: string
+        redondeo: number
+    }) => Promise<boolean>
     editingService: Servicio | null
     setEditingService: (s: Servicio | null) => void
     isModalOpen: boolean
@@ -36,8 +42,7 @@ interface TabServiciosProps {
     formRef: React.RefObject<HTMLFormElement | null>
 }
 
-const CATEGORIAS = [
-    'Todas',
+const CATEGORIAS_BASE = [
     'Servicios Base (Lisas)',
     'Con 2 Decos Simples',
     'Adicionales & Nail Art'
@@ -47,6 +52,7 @@ export default function TabServicios({
     servicios,
     onSaveService,
     onDeleteService,
+    onBulkPriceUpdate,
     editingService,
     setEditingService,
     isModalOpen,
@@ -57,6 +63,53 @@ export default function TabServicios({
     const [busqueda, setBusqueda] = useState('')
     const [serviceToDelete, setServiceToDelete] = useState<Servicio | null>(null)
     const [deleting, setDeleting] = useState(false)
+
+    // Ajuste masivo de precios (%)
+    const [bulkModalOpen, setBulkModalOpen] = useState(false)
+    const [bulkPorcentaje, setBulkPorcentaje] = useState<number>(10)
+    const [bulkCategoria, setBulkCategoria] = useState<string>('Todas')
+    const [bulkRedondeo, setBulkRedondeo] = useState<number>(500)
+    const [aplicandoBulk, setAplicandoBulk] = useState(false)
+
+    // Categorías dinámicas (incluye las base + cualquier categoría extra existente en DB)
+    const categoriasDisponibles = useMemo(() => {
+        const set = new Set<string>(CATEGORIAS_BASE)
+        for (const s of servicios) {
+            if (s.categoria) set.add(s.categoria)
+        }
+        return ['Todas', ...Array.from(set)]
+    }, [servicios])
+
+    const previewBulkItems = useMemo(() => {
+        const lista =
+            bulkCategoria === 'Todas'
+                ? servicios
+                : servicios.filter(s => s.categoria === bulkCategoria)
+        const factor = 1 + (bulkPorcentaje || 0) / 100
+        return lista.map(s => {
+            const raw = Number(s.precio) * factor
+            const nuevo = Math.max(
+                100,
+                Math.min(1_000_000, Math.round(raw / bulkRedondeo) * bulkRedondeo)
+            )
+            return { ...s, nuevoPrecio: nuevo }
+        })
+    }, [servicios, bulkCategoria, bulkPorcentaje, bulkRedondeo])
+
+    const handleAplicarBulk = async () => {
+        if (!onBulkPriceUpdate) return
+        setAplicandoBulk(true)
+        try {
+            const ok = await onBulkPriceUpdate({
+                porcentaje: bulkPorcentaje,
+                categoria: bulkCategoria,
+                redondeo: bulkRedondeo
+            })
+            if (ok) setBulkModalOpen(false)
+        } finally {
+            setAplicandoBulk(false)
+        }
+    }
 
     // Estado temporal para el Live Preview dentro del Modal
     const [previewNombre, setPreviewNombre] = useState('')
@@ -141,25 +194,37 @@ export default function TabServicios({
                         </div>
                     </div>
 
-                    <button
-                        type="button"
-                        onClick={openAddModal}
-                        className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider text-white bg-gradient-to-r from-rose-500 via-pink-500 to-amber-500 hover:from-rose-600 hover:to-amber-600 shadow-md shadow-rose-500/20 transition-all hover:scale-[1.02] active:scale-[0.98]"
-                    >
-                        <Plus className="w-4 h-4" />
-                        Nuevo Servicio
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {onBulkPriceUpdate && servicios.length > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => setBulkModalOpen(true)}
+                                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition cursor-pointer"
+                            >
+                                <TrendingUp className="w-4 h-4" />
+                                Ajustar Precios (%)
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={openAddModal}
+                            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider text-white bg-gradient-to-r from-rose-500 via-pink-500 to-amber-500 hover:from-rose-600 hover:to-amber-600 shadow-md shadow-rose-500/20 transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                        >
+                            <Plus className="w-4 h-4" />
+                            Nuevo Servicio
+                        </button>
+                    </div>
                 </div>
 
                 {/* Filtros por Categoría y Buscador */}
                 <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-1.5">
-                        {CATEGORIAS.map(cat => (
+                        {categoriasDisponibles.map(cat => (
                             <button
                                 key={cat}
                                 type="button"
                                 onClick={() => setCategoriaActiva(cat)}
-                                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+                                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                                     categoriaActiva === cat
                                         ? 'bg-rose-500 text-white shadow-xs'
                                         : 'bg-stone-50 text-stone-600 hover:bg-stone-100 border border-stone-200/80'
@@ -515,6 +580,146 @@ export default function TabServicios({
                             </div>
                         </label>
                     </form>
+                </div>
+            </BottomSheetModal>
+
+            {/* Modal Slide-Up de Ajuste Masivo de Precios (%) */}
+            <BottomSheetModal
+                isOpen={bulkModalOpen}
+                onClose={() => !aplicandoBulk && setBulkModalOpen(false)}
+                maxWidthClass="max-w-lg"
+                headerClassName="bg-gradient-to-r from-amber-50/80 via-rose-50/40 to-white"
+                icon={
+                    <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-700 border border-amber-200 flex items-center justify-center">
+                        <TrendingUp className="w-5 h-5" />
+                    </div>
+                }
+                badge={<span className="text-amber-600">Actualización Masiva</span>}
+                title="Ajustar Precios por Porcentaje"
+                subtitle="Actualizá todo el tarifario o una categoría puntual con redondeo automático."
+                footer={
+                    <div className="flex items-center gap-2.5 w-full">
+                        <button
+                            type="button"
+                            disabled={aplicandoBulk}
+                            onClick={() => setBulkModalOpen(false)}
+                            className="px-4 py-3 rounded-xl border border-stone-300 bg-white hover:bg-stone-100 text-stone-700 font-bold text-xs sm:text-sm transition cursor-pointer"
+                        >
+                            Cancelar
+                        </button>
+                        <button
+                            type="button"
+                            disabled={
+                                aplicandoBulk ||
+                                bulkPorcentaje === 0 ||
+                                previewBulkItems.length === 0
+                            }
+                            onClick={handleAplicarBulk}
+                            className="flex-1 py-3 px-5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs sm:text-sm shadow-md shadow-amber-200 disabled:opacity-45 transition cursor-pointer"
+                        >
+                            {aplicandoBulk
+                                ? 'Actualizando tarifas...'
+                                : `Aplicar ${bulkPorcentaje > 0 ? `+${bulkPorcentaje}%` : `${bulkPorcentaje}%`} a ${previewBulkItems.length} servicio(s)`}
+                        </button>
+                    </div>
+                }
+            >
+                <div className="space-y-4">
+                    <div>
+                        <label className="block text-xs font-bold text-stone-600 uppercase mb-1.5">
+                            Porcentaje de ajuste
+                        </label>
+                        <div className="flex flex-wrap gap-1.5 mb-2">
+                            {[5, 10, 15, 20, 25, -10].map(pct => (
+                                <button
+                                    key={pct}
+                                    type="button"
+                                    onClick={() => setBulkPorcentaje(pct)}
+                                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                                        bulkPorcentaje === pct
+                                            ? 'bg-amber-500 text-white border-amber-600'
+                                            : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-amber-50'
+                                    }`}
+                                >
+                                    {pct > 0 ? `+${pct}%` : `${pct}%`}
+                                </button>
+                            ))}
+                        </div>
+                        <input
+                            type="number"
+                            min={-50}
+                            max={200}
+                            step={1}
+                            value={bulkPorcentaje}
+                            onChange={e => setBulkPorcentaje(Number(e.target.value) || 0)}
+                            className="w-full p-2.5 rounded-xl border border-stone-200 text-sm font-bold text-stone-900 bg-white"
+                        />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
+                                Categoría a modificar
+                            </label>
+                            <select
+                                value={bulkCategoria}
+                                onChange={e => setBulkCategoria(e.target.value)}
+                                className="w-full p-2.5 rounded-xl border border-stone-200 text-xs font-bold text-stone-900 bg-white"
+                            >
+                                {categoriasDisponibles.map(cat => (
+                                    <option key={cat} value={cat}>
+                                        {cat}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                        <div>
+                            <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
+                                Redondeo automático
+                            </label>
+                            <select
+                                value={bulkRedondeo}
+                                onChange={e => setBulkRedondeo(Number(e.target.value))}
+                                className="w-full p-2.5 rounded-xl border border-stone-200 text-xs font-bold text-stone-900 bg-white"
+                            >
+                                <option value={500}>Múltiplo de $500 (Recomendado)</option>
+                                <option value={1000}>Múltiplo de $1.000</option>
+                                <option value={100}>Múltiplo de $100</option>
+                                <option value={1}>Exacto (sin redondeo)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div className="rounded-2xl bg-stone-50 border border-stone-200 p-3 space-y-2">
+                        <p className="text-[11px] font-black uppercase tracking-wider text-stone-500">
+                            Vista previa ({previewBulkItems.length} servicios afectados)
+                        </p>
+                        <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                            {previewBulkItems.slice(0, 8).map(item => (
+                                <div
+                                    key={item.id}
+                                    className="flex items-center justify-between gap-2 text-xs bg-white px-2.5 py-1.5 rounded-xl border border-stone-200/70"
+                                >
+                                    <span className="font-semibold text-stone-700 truncate">
+                                        {item.nombre}
+                                    </span>
+                                    <span className="shrink-0 font-mono text-[11px]">
+                                        <span className="text-stone-400 line-through mr-1.5">
+                                            ${Number(item.precio).toLocaleString('es-AR')}
+                                        </span>
+                                        <strong className="text-emerald-700">
+                                            ${item.nuevoPrecio.toLocaleString('es-AR')}
+                                        </strong>
+                                    </span>
+                                </div>
+                            ))}
+                            {previewBulkItems.length > 8 && (
+                                <p className="text-[11px] text-stone-400 text-center pt-1">
+                                    ... y {previewBulkItems.length - 8} servicios más
+                                </p>
+                            )}
+                        </div>
+                    </div>
                 </div>
             </BottomSheetModal>
 

@@ -6,7 +6,9 @@ import {
     Sparkles,
     LayoutTemplate,
     Layers,
-    CheckCircle2
+    CheckCircle2,
+    AlertTriangle,
+    ExternalLink
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
@@ -16,6 +18,7 @@ import {
     addServicio,
     deleteServicio,
     editServicio,
+    ajustarPreciosMasivoAction,
     guardarCMSContenido
 } from '@/app/admin/dashboard/ajustes/actions'
 import { notificarCambioEnTiempoReal } from '@/app/providers'
@@ -105,6 +108,39 @@ export default function AjustesClient({
     const [subiendoArchivo, setSubiendoArchivo] = useState(false)
     const [seccionIdAEliminar, setSeccionIdAEliminar] = useState<string | null>(null)
 
+    // Snapshots para detectar cambios sin guardar
+    const [savedNegocioSnap, setSavedNegocioSnap] = useState(() =>
+        JSON.stringify({
+            nombreNegocio: config?.nombre_negocio || 'Pintaditas Nails',
+            whatsappNumero: config?.whatsapp_numero || '5493813013850',
+            intervaloMinutos: Number(config?.intervalo_minutos) || 90,
+            horaInicio: config?.hora_inicio || '08:30',
+            horaFin: config?.hora_fin || '20:00',
+            mesesVisibles: Number(config?.meses_visibles_cliente) || 3,
+            minutosAuto: config?.minutos_autoconfirmacion ?? 10,
+            pagosHabilitados: !!config?.pagos_habilitados,
+            horarioSemanal: mergeHorarioSemanal(config?.horario_semanal)
+        })
+    )
+    const [savedCmsSnap, setSavedCmsSnap] = useState(() =>
+        JSON.stringify(mergeCMSContenido(config?.cms || DEFAULT_CMS_CONTENIDO))
+    )
+
+    const currentNegocioSnap = JSON.stringify({
+        nombreNegocio,
+        whatsappNumero,
+        intervaloMinutos,
+        horaInicio,
+        horaFin,
+        mesesVisibles,
+        minutosAuto,
+        pagosHabilitados,
+        horarioSemanal
+    })
+    const hayCambiosNegocio = currentNegocioSnap !== savedNegocioSnap
+    const hayCambiosCms = JSON.stringify(cms) !== savedCmsSnap
+    const hayCambiosSinGuardar = hayCambiosNegocio || hayCambiosCms
+
     useEffect(() => {
         if (!isModalOpen && Array.isArray(servicios)) {
             setListaServicios(servicios)
@@ -176,6 +212,19 @@ export default function AjustesClient({
                 if (res.config.horario_semanal) {
                     setHorarioSemanal(mergeHorarioSemanal(res.config.horario_semanal))
                 }
+                setSavedNegocioSnap(
+                    JSON.stringify({
+                        nombreNegocio: res.config.nombre_negocio,
+                        whatsappNumero: res.config.whatsapp_numero,
+                        intervaloMinutos: res.config.intervalo_minutos,
+                        horaInicio: res.config.hora_inicio,
+                        horaFin: res.config.hora_fin,
+                        mesesVisibles: res.config.meses_visibles_cliente,
+                        minutosAuto: res.config.minutos_autoconfirmacion,
+                        pagosHabilitados: res.config.pagos_habilitados,
+                        horarioSemanal: mergeHorarioSemanal(res.config.horario_semanal)
+                    })
+                )
             }
             await marcarSincronizado()
             toast.success(
@@ -200,6 +249,9 @@ export default function AjustesClient({
             const res = await guardarCMSContenido(nuevoCms)
             if (res?.cms) {
                 setCms(res.cms)
+                setSavedCmsSnap(JSON.stringify(res.cms))
+            } else {
+                setSavedCmsSnap(JSON.stringify(nuevoCms))
             }
             await marcarSincronizado()
             toast.success(mensajeExito, { id: toastId })
@@ -298,6 +350,33 @@ export default function AjustesClient({
             toast.success('Servicio eliminado de la lista', { id: toastId })
         } catch {
             toast.error('No se pudo eliminar el servicio', { id: toastId })
+        }
+    }
+
+    const handleBulkPriceUpdate = async (input: {
+        porcentaje: number
+        categoria: string
+        redondeo: number
+    }): Promise<boolean> => {
+        const toastId = toast.loading('Aplicando ajuste masivo de tarifas...')
+        try {
+            const res = await ajustarPreciosMasivoAction(input)
+            if (res.error) {
+                toast.error(res.error, { id: toastId })
+                return false
+            }
+            if (Array.isArray(res.servicios)) {
+                setListaServicios(res.servicios as Servicio[])
+            }
+            await marcarSincronizado()
+            toast.success(
+                `¡Tarifas actualizadas! Se modificaron ${res.actualizados} servicio(s) ✓`,
+                { id: toastId }
+            )
+            return true
+        } catch {
+            toast.error('Error al actualizar precios masivamente', { id: toastId })
+            return false
         }
     }
 
@@ -419,12 +498,29 @@ export default function AjustesClient({
                     </button>
                 </div>
 
-                {ultimoGuardado && (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-full">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        Sincronizado en vivo ({ultimoGuardado})
-                    </span>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                    {hayCambiosSinGuardar ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-800 bg-amber-50 border border-amber-300 px-3 py-1.5 rounded-full animate-pulse">
+                            <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                            Cambios sin guardar
+                        </span>
+                    ) : ultimoGuardado ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-full">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Sincronizado ({ultimoGuardado})
+                        </span>
+                    ) : null}
+
+                    <a
+                        href="/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-stone-700 bg-stone-50 hover:bg-stone-100 border border-stone-200 px-3 py-1.5 rounded-full transition"
+                    >
+                        <ExternalLink className="w-3.5 h-3.5 text-stone-500" />
+                        Ver Web
+                    </a>
+                </div>
             </div>
 
             {/* PESTAÑA 1: Negocio y Horarios */}
@@ -459,6 +555,7 @@ export default function AjustesClient({
                     servicios={listaServicios}
                     onSaveService={handleSaveService}
                     onDeleteService={handleDeleteService}
+                    onBulkPriceUpdate={handleBulkPriceUpdate}
                     editingService={editingService}
                     setEditingService={setEditingService}
                     isModalOpen={isModalOpen}

@@ -42,6 +42,10 @@ import {
     celularParaWhatsapp,
     ConfigHorariosBase
 } from '@/lib/utils'
+import {
+    PlantillasWhatsAppMap,
+    renderizarPlantillaWhatsApp
+} from '@/lib/whatsapp-templates'
 import type { ResumenCliente, EtiquetaCliente } from '@/lib/reservas-server'
 import {
     guardarFichaClienteAction,
@@ -193,6 +197,7 @@ export default function ClientesPanel({
         whatsapp_numero?: string
         direccion?: string
         pagos_habilitados?: boolean
+        plantillas_whatsapp?: PlantillasWhatsAppMap
     }
 }) {
     const router = useRouter()
@@ -546,7 +551,11 @@ export default function ClientesPanel({
             nombre: c.nombre
         })
         const link = `${origin}/ficha-salud?${params.toString()}`
-        const texto = `¡Hola ${c.nombre}! 💅\nTe compartimos el enlace de tu Planilla Pre-Turno obligatoria de *${nombreNegocio}* para cuidar la salud de tus uñas antes de tu cita:\n${link}`
+        const texto = renderizarPlantillaWhatsApp(
+            'planilla_pre_turno',
+            { nombre: c.nombre, negocio: nombreNegocio, link },
+            config?.plantillas_whatsapp
+        )
         const url = `https://wa.me/${celularParaWhatsapp(c.celularDisplay)}?text=${encodeURIComponent(texto)}`
         const { bloqueado } = abrirWhatsAppSeguro(url)
         setWppPendienteCard({
@@ -561,19 +570,35 @@ export default function ClientesPanel({
 
     const payloadSaludoCumple = (c: ResumenCliente) => {
         const num = celularParaWhatsapp(c.celularDisplay)
-        const msg = `¡Hola *${c.nombre}*! 🎂✨\nDesde *${nombreNegocio}* queremos desearte un muy feliz cumpleaños y regalarte un beneficio especial en tu próximo turno con nosotras. ¡Escribinos cuando quieras coordinar tu día! 💅🎉`
+        const msg = renderizarPlantillaWhatsApp(
+            'saludo_cumpleanos',
+            { nombre: c.nombre, negocio: nombreNegocio },
+            config?.plantillas_whatsapp
+        )
         return { url: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`, texto: msg }
     }
 
     const payloadRecordatorioService = (c: ResumenCliente) => {
         const num = celularParaWhatsapp(c.celularDisplay)
-        const msg = `¡Hola *${c.nombre}*! 👋✨\nTe escribimos de *${nombreNegocio}*. Ya pasaron unos ${c.diasDesdeUltimoTurno || c.dias_recordatorio_service || 18} días desde tu último servicio y queríamos consultarte si te gustaría agendar tu próximo turno de mantenimiento/service para mantener tus uñas impecables. 💅💖`
+        const msg = renderizarPlantillaWhatsApp(
+            'recordatorio_service',
+            {
+                nombre: c.nombre,
+                negocio: nombreNegocio,
+                dias: c.diasDesdeUltimoTurno || c.dias_recordatorio_service || 18
+            },
+            config?.plantillas_whatsapp
+        )
         return { url: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`, texto: msg }
     }
 
     const payloadWhatsappDirecto = (c: ResumenCliente) => {
         const num = celularParaWhatsapp(c.celularDisplay)
-        const msg = `¡Hola *${c.nombre}*! 👋 Te escribimos de *${nombreNegocio}*. 💅`
+        const msg = renderizarPlantillaWhatsApp(
+            'contacto_directo',
+            { nombre: c.nombre, negocio: nombreNegocio },
+            config?.plantillas_whatsapp
+        )
         return { url: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`, texto: msg }
     }
 
@@ -1943,7 +1968,8 @@ export default function ClientesPanel({
                     nombre_negocio: config?.nombre_negocio || nombreNegocio,
                     whatsapp: config?.whatsapp_numero || config?.whatsapp,
                     direccion: config?.direccion,
-                    pagos_habilitados: config?.pagos_habilitados
+                    pagos_habilitados: config?.pagos_habilitados,
+                    plantillas_whatsapp: config?.plantillas_whatsapp
                 }}
                 serviciosCatalogo={servicios}
                 onUpdated={() => router.refresh()}

@@ -23,6 +23,10 @@ import {
     obtenerLabelsAdicionales
 } from '@/lib/utils'
 import type { GiftCardEmitida } from '@/lib/reservas-server'
+import {
+    PlantillasWhatsAppMap,
+    renderizarPlantillaWhatsApp
+} from '@/lib/whatsapp-templates'
 
 export interface ServicioGiftCard {
     id: number
@@ -45,6 +49,7 @@ export interface GiftCardModalProps {
         whatsapp?: string
         direccion?: string
         pagos_habilitados?: boolean
+        plantillas_whatsapp?: PlantillasWhatsAppMap
     } | null
     serviciosCatalogo?: ServicioGiftCard[]
     defaultTab?: 'emitir' | 'historial'
@@ -74,6 +79,7 @@ const construirMensajeRegalo = (params: {
     nombreNegocio: string
     direccionSalon: string
     urlReserva: string
+    plantillasCustom?: PlantillasWhatsAppMap
 }) => {
     const fechaLatam = params.validoHasta.split('-').reverse().join('/')
     const firma = params.nombreNegocio.toLowerCase().includes('mili')
@@ -83,27 +89,24 @@ const construirMensajeRegalo = (params: {
         params.adicionalesLabels && params.adicionalesLabels.length > 0
             ? `• *Adicionales incluidos:* ${params.adicionalesLabels.join(', ')}\n`
             : ''
+    const lineaDeParte = params.deParteDe ? `• *Obsequio de:* ${params.deParteDe}\n` : ''
 
-    return `✨ *GIFT CARD DE REGALO* ✨
-
-Estimada *${params.paraNombre || 'clienta'}*,
-Tenés una experiencia especial esperándote en *${params.nombreNegocio}* 💅
-
-_“Nada mejora tu actitud como unas uñas preciosas.”_
-
-*Detalle de tu Voucher:*
-• *Código:* ${params.codigo}
-• *Vale por:* ${params.servicio}
-${lineaAdicionales}• *Válido hasta:* ${fechaLatam}
-${params.deParteDe ? `• *Obsequio de:* ${params.deParteDe}\n` : ''}
-📍 *Salón:* ${params.direccionSalon}
-📲 *Reservá tu turno online:* ${params.urlReserva}
-También podés responder a este WhatsApp indicando tu código para coordinar tu cita.
-
-¡Será un placer recibirte y mimarte! 🌸
-
-Atentamente,
-*${firma}*`
+    return renderizarPlantillaWhatsApp(
+        'gift_card_regalo',
+        {
+            para_nombre: params.paraNombre || 'clienta',
+            de_parte_de: lineaDeParte,
+            negocio: params.nombreNegocio,
+            codigo: params.codigo,
+            servicio: params.servicio,
+            adicionales: lineaAdicionales,
+            valido_hasta: fechaLatam,
+            direccion: params.direccionSalon,
+            url_reserva: params.urlReserva,
+            firma
+        },
+        params.plantillasCustom
+    )
 }
 
 export default function GiftCardModal({
@@ -270,13 +273,27 @@ export default function GiftCardModal({
         [historialCards]
     )
 
-    const textoWhatsAppCliente = (codigoSolicitado: string) => `¡Hola! 🌸 Quiero solicitar una *GIFT CARD DE REGALO* de *${nombreNegocio}* 🎁✨
-• *Código de solicitud:* ${codigoSolicitado}
-• *Para:* ${paraNombre || 'Una persona especial'}
-• *De parte de:* ${deParteDe || 'Yo'}
-• *Vale por:* ${servicio}${adicionalesLabelsSel.length > 0 ? `\n• *Adicionales:* ${adicionalesLabelsSel.join(', ')}` : ''}${montoNumerico > 0 ? `\n• *Valor estimado:* $${montoNumerico.toLocaleString('es-AR')}` : ''}
-• *Válido hasta:* ${fechaLatam}
-¿Me pasás los datos para abonarla y activar el regalo? ¡Muchas gracias! 💕`
+    const textoWhatsAppCliente = (codigoSolicitado: string) =>
+        renderizarPlantillaWhatsApp(
+            'gift_card_solicitud_web',
+            {
+                codigo: codigoSolicitado,
+                para_nombre: paraNombre || 'Una persona especial',
+                de_parte_de: deParteDe || 'Yo',
+                negocio: nombreNegocio,
+                servicio,
+                adicionales:
+                    adicionalesLabelsSel.length > 0
+                        ? `\n• *Adicionales:* ${adicionalesLabelsSel.join(', ')}`
+                        : '',
+                monto:
+                    montoNumerico > 0
+                        ? `\n• *Valor estimado:* $${montoNumerico.toLocaleString('es-AR')}`
+                        : '',
+                valido_hasta: fechaLatam
+            },
+            config?.plantillas_whatsapp
+        )
 
     const textoWhatsAppAdmin = construirMensajeRegalo({
         paraNombre,
@@ -287,7 +304,8 @@ export default function GiftCardModal({
         validoHasta,
         nombreNegocio,
         direccionSalon,
-        urlReserva
+        urlReserva,
+        plantillasCustom: config?.plantillas_whatsapp
     })
 
     const mensajeAEnviar = isAdmin
@@ -528,7 +546,21 @@ export default function GiftCardModal({
             card.adicionales_labels && card.adicionales_labels.length > 0
                 ? `\n✨ *Adicionales incluidos:* ${card.adicionales_labels.join(', ')}`
                 : ''
-        const msg = `¡Hola ${card.de_parte_de || ''}! 👋✨\nTe escribimos de *${nombreNegocio}* por la Gift Card *${card.codigo}* que solicitaste como regalo para *${card.para_nombre}*.\n\n💅 *Servicio seleccionado:* ${servicioActual}${lineaAdicComprador}\n🕒 *Registrado:* ${ahoraStr} hs\n${bloquePago}\n\nAtentamente,\n*${firma}*`
+        const msg = renderizarPlantillaWhatsApp(
+            'gift_card_comprador',
+            {
+                de_parte_de: card.de_parte_de || '',
+                para_nombre: card.para_nombre,
+                negocio: nombreNegocio,
+                codigo: card.codigo,
+                servicio: servicioActual,
+                adicionales: lineaAdicComprador,
+                fecha_hora: ahoraStr,
+                bloque_pago: bloquePago,
+                firma
+            },
+            config?.plantillas_whatsapp
+        )
 
         const { bloqueado } = abrirWhatsAppSeguro(
             `https://wa.me/${celFinal}?text=${encodeURIComponent(msg)}`
@@ -699,7 +731,8 @@ export default function GiftCardModal({
             validoHasta: card.valido_hasta,
             nombreNegocio,
             direccionSalon,
-            urlReserva
+            urlReserva,
+            plantillasCustom: config?.plantillas_whatsapp
         })
 
         const celFinal = celObjetivo.startsWith('54') ? celObjetivo : `549${celObjetivo}`

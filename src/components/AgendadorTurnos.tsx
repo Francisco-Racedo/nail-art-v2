@@ -13,6 +13,7 @@ import CalendarioReserva from './CalendarioReserva'
 import WhatsAppActionPrompt, { abrirWhatsAppSeguro } from './ui/WhatsAppActionPrompt'
 import PlanillaSaludWidget from './PlanillaSaludWidget'
 import ScrollReveal from './ui/ScrollReveal'
+import { renderizarPlantillaWhatsApp } from '@/lib/whatsapp-templates'
 import {
     getHorariosDelDia,
     formatearDuracionLegible,
@@ -376,7 +377,20 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
         const msg =
             config.pagos_habilitados && watchMetodoPago === 'transferencia'
                 ? `*NUEVO TURNO - COMPROBANTE*\n\nHola! Hice una reserva para ${watchServicio} a nombre de ${watchNombre}.${lineaAdicionales}${lineaTotal}${lineaVoucher}\nAdjunto comprobante por $${montoAbonar.toLocaleString('es-AR')}.\n\nDía: ${fechaLatam} a las ${horario} hs.${linkSeguimiento}\n¿Me envían confirmación? 💅`
-                : `*SOLICITUD DE TURNO - ${negocio!.toUpperCase()}*\n\nHola! Solicité un turno desde la web.\n*Cliente:* ${watchNombre}\n*Servicio:* ${watchServicio}${lineaAdicionales}${lineaTotal}${lineaVoucher}\n*Día:* ${fechaLatam} a las ${horario} hs.${linkSeguimiento}\n\n¡Muchas gracias! 💅✨`
+                : renderizarPlantillaWhatsApp(
+                      'solicitud_web_turno',
+                      {
+                          nombre: watchNombre,
+                          negocio: negocio || 'Pintaditas Nails',
+                          servicio: watchServicio,
+                          adicionales: lineaAdicionales,
+                          total: `${lineaTotal}${lineaVoucher}`,
+                          fecha: fechaLatam,
+                          horario: horario || '',
+                          link: linkSeguimiento
+                      },
+                      (config as any)?.plantillas_whatsapp
+                  )
         return {
             url: `https://wa.me/${numero}?text=${encodeURIComponent(msg)}`,
             texto: msg

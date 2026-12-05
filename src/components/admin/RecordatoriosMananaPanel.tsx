@@ -21,6 +21,7 @@ import {
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
 import { notificarCambioEnTiempoReal } from '@/app/providers'
+import { renderizarPlantillaWhatsApp } from '@/lib/whatsapp-templates'
 import WhatsAppActionPrompt, { abrirWhatsAppSeguro } from '@/components/ui/WhatsAppActionPrompt'
 import {
     Reserva,
@@ -228,7 +229,18 @@ export default function RecordatoriosMananaPanel({
             ? `mañana *${diaSemana} ${fechaLatam}*`
             : `el día *${diaSemana} ${fechaLatam}*`
 
-        const msg = `¡Hola *${r.nombre}*! 👋✨\nTe escribimos de *${nombreNegocio}* para recordarte tu turno programado para ${introDia} a las *${horaLimpia} hs*.\n\n💅 *Servicio:* ${srvLimpio}${adicTxt}${descTxt}\n💰 *Total estimado:* $${desglose.totalFinal.toLocaleString('es-AR')}\n📍 *Dirección:* ${direccionSalon}\n\nPodés consultar los detalles de tu reserva en tu enlace personal:\n👉 ${linkTurno}\n\n¡Te esperamos! 💖💅`
+        const msg = renderizarPlantillaWhatsApp(
+            'recordatorio_24h',
+            {
+                nombre: r.nombre,
+                negocio: nombreNegocio,
+                fecha: `${diaSemana} ${fechaLatam}`,
+                horario: horaLimpia,
+                servicio: `${srvLimpio}${adicTxt}${descTxt}`,
+                link: linkTurno
+            },
+            config?.plantillas_whatsapp
+        )
 
         return {
             url: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`,

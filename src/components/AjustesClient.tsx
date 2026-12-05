@@ -8,7 +8,8 @@ import {
     Layers,
     CheckCircle2,
     AlertTriangle,
-    ExternalLink
+    ExternalLink,
+    MessageCircle
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
@@ -19,7 +20,8 @@ import {
     deleteServicio,
     editServicio,
     ajustarPreciosMasivoAction,
-    guardarCMSContenido
+    guardarCMSContenido,
+    guardarPlantillasWhatsAppAction
 } from '@/app/admin/dashboard/ajustes/actions'
 import { notificarCambioEnTiempoReal } from '@/app/providers'
 import {
@@ -28,6 +30,10 @@ import {
     mergeCMSContenido,
     SeccionPersonalizada
 } from '@/lib/cms-types'
+import {
+    PlantillasWhatsAppMap,
+    mergePlantillasWhatsApp
+} from '@/lib/whatsapp-templates'
 import { HorarioSemanal, mergeHorarioSemanal, resumirDiasYHorarios } from '@/lib/utils'
 
 // Componentes modulares de Ajustes
@@ -35,6 +41,7 @@ import TabNegocio from '@/components/admin/ajustes/TabNegocio'
 import TabServicios, { Servicio } from '@/components/admin/ajustes/TabServicios'
 import TabCMSVisual from '@/components/admin/ajustes/TabCMSVisual'
 import TabSeccionesCustom from '@/components/admin/ajustes/TabSeccionesCustom'
+import TabMensajesWpp from '@/components/admin/ajustes/TabMensajesWpp'
 import { ConfirmBottomSheetModal } from '@/components/ui/BottomSheetModal'
 
 interface Config {
@@ -48,6 +55,7 @@ interface Config {
     meses_visibles_cliente?: number
     horario_semanal?: HorarioSemanal
     cms?: CMSContenido
+    plantillas_whatsapp?: PlantillasWhatsAppMap
 }
 
 export default function AjustesClient({
@@ -61,7 +69,7 @@ export default function AjustesClient({
     const queryClient = useQueryClient()
 
     const [tabActiva, setTabActiva] = useState<
-        'general' | 'servicios' | 'contenido' | 'secciones'
+        'general' | 'servicios' | 'contenido' | 'secciones' | 'mensajes'
     >('general')
 
     // 1. Estado de Ajustes de Negocio
@@ -108,6 +116,15 @@ export default function AjustesClient({
     const [subiendoArchivo, setSubiendoArchivo] = useState(false)
     const [seccionIdAEliminar, setSeccionIdAEliminar] = useState<string | null>(null)
 
+    // 4. Estado de Plantillas WhatsApp
+    const [plantillasWpp, setPlantillasWpp] = useState<PlantillasWhatsAppMap>(() =>
+        mergePlantillasWhatsApp(config?.plantillas_whatsapp)
+    )
+    const [guardandoWpp, setGuardandoWpp] = useState(false)
+    const [savedWppSnap, setSavedWppSnap] = useState(() =>
+        JSON.stringify(mergePlantillasWhatsApp(config?.plantillas_whatsapp))
+    )
+
     // Snapshots para detectar cambios sin guardar
     const [savedNegocioSnap, setSavedNegocioSnap] = useState(() =>
         JSON.stringify({
@@ -139,7 +156,31 @@ export default function AjustesClient({
     })
     const hayCambiosNegocio = currentNegocioSnap !== savedNegocioSnap
     const hayCambiosCms = JSON.stringify(cms) !== savedCmsSnap
-    const hayCambiosSinGuardar = hayCambiosNegocio || hayCambiosCms
+    const hayCambiosWpp = JSON.stringify(plantillasWpp) !== savedWppSnap
+    const hayCambiosSinGuardar = hayCambiosNegocio || hayCambiosCms || hayCambiosWpp
+
+    const handleGuardarPlantillasWpp = async (nuevas: PlantillasWhatsAppMap) => {
+        setGuardandoWpp(true)
+        const toastId = toast.loading('Guardando mensajes de WhatsApp...')
+        try {
+            const res = await guardarPlantillasWhatsAppAction(nuevas)
+            if (res?.error) {
+                toast.error(res.error, { id: toastId })
+            } else {
+                const finalMap = res.plantillas || nuevas
+                setPlantillasWpp(finalMap)
+                setSavedWppSnap(JSON.stringify(finalMap))
+                await marcarSincronizado()
+                toast.success('¡Mensajes de WhatsApp actualizados en todo el sistema! ✓', {
+                    id: toastId
+                })
+            }
+        } catch {
+            toast.error('No se pudieron guardar las plantillas de WhatsApp', { id: toastId })
+        } finally {
+            setGuardandoWpp(false)
+        }
+    }
 
     useEffect(() => {
         if (!isModalOpen && Array.isArray(servicios)) {
@@ -502,7 +543,7 @@ export default function AjustesClient({
                     <button
                         type="button"
                         onClick={() => setTabActiva('secciones')}
-                        className={`px-4 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all ${
+                        className={`px-4 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer ${
                             tabActiva === 'secciones'
                                 ? 'bg-gradient-to-r from-rose-500 via-pink-500 to-amber-500 text-white shadow-md shadow-rose-500/20'
                                 : 'text-stone-600 hover:text-stone-900 hover:bg-stone-100/80'
@@ -510,6 +551,19 @@ export default function AjustesClient({
                     >
                         <Layers className="w-4 h-4" />
                         4. Nuevas Secciones ({cms.secciones_personalizadas.length})
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={() => setTabActiva('mensajes')}
+                        className={`px-4 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer ${
+                            tabActiva === 'mensajes'
+                                ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/20'
+                                : 'text-stone-600 hover:text-stone-900 hover:bg-stone-100/80'
+                        }`}
+                    >
+                        <MessageCircle className="w-4 h-4" />
+                        5. Mensajes WhatsApp
                     </button>
                 </div>
 
@@ -616,6 +670,18 @@ export default function AjustesClient({
                     agregarSeccionPersonalizada={agregarSeccionPersonalizada}
                     actualizarSeccionPersonalizada={actualizarSeccionPersonalizada}
                     eliminarSeccionPersonalizada={eliminarSeccionPersonalizada}
+                />
+            )}
+
+            {/* PESTAÑA 5: Centro de Mensajes WhatsApp */}
+            {tabActiva === 'mensajes' && (
+                <TabMensajesWpp
+                    plantillas={plantillasWpp}
+                    setPlantillas={setPlantillasWpp}
+                    guardando={guardandoWpp}
+                    onGuardar={handleGuardarPlantillasWpp}
+                    nombreNegocio={nombreNegocio}
+                    whatsappNumero={whatsappNumero}
                 />
             )}
 

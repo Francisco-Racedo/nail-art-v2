@@ -15,6 +15,10 @@ import { mergeHorarioSemanal, getEstadoEfectivo, sanitizarUrlSegura } from '@/li
 import { notificarCambioServidor } from '@/lib/realtime-server'
 import { CMSContenido, mergeCMSContenido } from '@/lib/cms-types'
 import {
+    PlantillasWhatsAppMap,
+    mergePlantillasWhatsApp
+} from '@/lib/whatsapp-templates'
+import {
     requireAdminUser,
     obtenerAdminsAutorizados,
     guardarAdminsAutorizados,
@@ -325,6 +329,34 @@ export async function guardarCMSContenido(cmsData: CMSContenido) {
     revalidatePath('/admin/dashboard/carrusel')
     revalidatePath('/admin/dashboard')
     return { success: true, cms: merged }
+}
+
+export async function guardarPlantillasWhatsAppAction(plantillas: PlantillasWhatsAppMap) {
+    const { authorized } = await requireAdminUser()
+    if (!authorized) return { error: 'No autorizado' }
+
+    const cleaned = mergePlantillasWhatsApp(plantillas)
+    const nowIso = new Date().toISOString()
+
+    // Validar longitud máxima por plantilla (2000 caracteres)
+    for (const [k, val] of Object.entries(cleaned)) {
+        if (!val) continue
+        if (val.texto.length > 2000) {
+            return { error: `La plantilla "${k}" supera el máximo de 2000 caracteres.` }
+        }
+        val.updatedAt = nowIso
+    }
+
+    await guardarKvConfig([{ clave: 'plantillas_whatsapp', valor: JSON.stringify(cleaned) }])
+    await notificarCambioServidor('config')
+
+    revalidatePath('/', 'layout')
+    revalidatePath('/admin/dashboard', 'layout')
+    revalidatePath('/admin/dashboard/ajustes')
+    revalidatePath('/admin/dashboard/clientes')
+    revalidatePath('/admin/dashboard/rendimiento')
+
+    return { success: true, plantillas: cleaned }
 }
 
 export async function obtenerEstadoAdminsAction() {

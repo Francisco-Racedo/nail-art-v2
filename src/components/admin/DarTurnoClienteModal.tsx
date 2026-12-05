@@ -28,6 +28,10 @@ import {
     getPartesAhoraArgentina
 } from '@/lib/utils'
 import type { ResumenCliente } from '@/lib/reservas-server'
+import {
+    PlantillasWhatsAppMap,
+    renderizarPlantillaWhatsApp
+} from '@/lib/whatsapp-templates'
 import { crearTurnoManualAdmin } from '@/app/admin/actions'
 
 interface ServicioCatalogo {
@@ -45,6 +49,7 @@ interface DarTurnoClienteModalProps {
     config?: ConfigHorariosBase & {
         intervalo_minutos?: number
         nombre_negocio?: string
+        plantillas_whatsapp?: PlantillasWhatsAppMap
     }
     nombreNegocio: string
     onTurnoCreado: () => void
@@ -391,7 +396,20 @@ export default function DarTurnoClienteModal({
             .map(id => ADICIONALES_CATALOGO.find(a => a.id === id)?.label)
             .filter(Boolean)
         const adicTxt = adicLabels.length > 0 ? `\n✨ Adicionales: ${adicLabels.join(', ')}` : ''
-        const texto = `¡Hola ${cliente.nombre}! 💅✨\nTe confirmamos tu turno en *${nombreNegocio}*:\n\n📅 Fecha: ${fechaFmt}\n⏰ Horario: ${turnoCreadoInfo.horario} hs\n💎 Servicio: ${servNombre}${adicTxt}\n💳 Total estimado: $${turnoCreadoInfo.totalFinal.toLocaleString('es-AR')}\n\nPodés ver el detalle o gestionar tu cita desde aquí:\n${link}\n\n¡Te esperamos! 💖`
+        const texto = renderizarPlantillaWhatsApp(
+            'confirmacion_turno',
+            {
+                nombre: cliente.nombre,
+                negocio: nombreNegocio,
+                fecha: fechaFmt,
+                horario: turnoCreadoInfo.horario,
+                servicio: servNombre,
+                adicionales: adicTxt,
+                total: `$${turnoCreadoInfo.totalFinal.toLocaleString('es-AR')}`,
+                link
+            },
+            config?.plantillas_whatsapp
+        )
         const url = `https://wa.me/${celularParaWhatsapp(cliente.celularDisplay)}?text=${encodeURIComponent(texto)}`
         abrirWhatsAppSeguro(url)
         onClose()

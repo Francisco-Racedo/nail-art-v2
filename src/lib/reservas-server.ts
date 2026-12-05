@@ -19,6 +19,10 @@ import {
 } from '@/lib/utils'
 import { isPagosHabilitadosEnv } from '@/lib/payments/mercadopago'
 import { CMSContenido, DEFAULT_CMS_CONTENIDO, mergeCMSContenido } from '@/lib/cms-types'
+import {
+    PlantillasWhatsAppMap,
+    mergePlantillasWhatsApp
+} from '@/lib/whatsapp-templates'
 import { notificarCambioServidor } from '@/lib/realtime-server'
 import {
     PlanillaSaludCliente,
@@ -47,6 +51,7 @@ export interface ConfigCompleta {
     fechas_nocturno_habilitado: string[]
     horario_semanal: HorarioSemanal
     cms: CMSContenido
+    plantillas_whatsapp?: PlantillasWhatsAppMap
 }
 
 export const DEFAULT_CONFIG_COMPLETA: ConfigCompleta = {
@@ -139,6 +144,7 @@ export async function getConfigCompleta(): Promise<ConfigCompleta> {
         const mesesVisibles = parseInt(kvMap.get('meses_visibles_cliente') || '3', 10)
         const horarioSemanal = mergeHorarioSemanal(kvMap.get('horario_semanal'))
         const cms = mergeCMSContenido(kvMap.get('cms_contenido'))
+        const plantillasWhatsapp = mergePlantillasWhatsApp(kvMap.get('plantillas_whatsapp'))
 
         return {
             id: base.id ?? 1,
@@ -161,7 +167,8 @@ export async function getConfigCompleta(): Promise<ConfigCompleta> {
             jornadas_especiales: jornadas,
             fechas_nocturno_habilitado: fechasNocturno,
             horario_semanal: horarioSemanal,
-            cms
+            cms,
+            plantillas_whatsapp: plantillasWhatsapp
         }
     } catch {
         return DEFAULT_CONFIG_COMPLETA

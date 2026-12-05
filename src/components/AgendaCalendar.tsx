@@ -21,6 +21,7 @@ import WeekNavigator from './admin/WeekNavigator'
 import EventGrid from './admin/EventGrid'
 import TurnoModal from './admin/TurnoModal'
 import GiftCardModal from './GiftCardModal'
+import { renderizarPlantillaWhatsApp } from '@/lib/whatsapp-templates'
 import RecordatoriosMananaPanel from './admin/RecordatoriosMananaPanel'
 import {
     PREGUNTAS_PLANILLA_SALUD,
@@ -881,8 +882,30 @@ export default function AgendaCalendar({
         const srv = a.servicio.split('(')[0].trim()
 
         const msg = a.nuevaFecha
-            ? `Hola *${a.nombre}* 👋\nPor un imprevisto en el salón trasladamos tu turno de *${srv}* del ${fAnt} al día *${a.nuevaFecha.split('-').reverse().join('/')}* a las *${a.nuevoHorario} hs*.\n\nSi necesitás otro horario podés elegirlo desde tu enlace:\n👉 ${link}\n\n¡Muchas gracias! 💅`
-            : `Hola *${a.nombre}* 👋\nSurgió un imprevisto con tu turno de *${srv}* del día *${fAnt}* a las *${a.horarioAnterior} hs*.\n\nPor favor elegí el nuevo día y horario que te quede más cómodo desde nuestro calendario en vivo:\n👉 ${link}\n\n¡Mil disculpas y muchas gracias! 💅✨`
+            ? renderizarPlantillaWhatsApp(
+                  'reprogramacion_turno',
+                  {
+                      nombre: a.nombre,
+                      negocio: config?.nombre_negocio || 'Pintaditas Nails',
+                      fecha: a.nuevaFecha.split('-').reverse().join('/'),
+                      horario: a.nuevoHorario || a.horarioAnterior,
+                      servicio: srv,
+                      link
+                  },
+                  config?.plantillas_whatsapp
+              )
+            : renderizarPlantillaWhatsApp(
+                  'imprevisto_masivo',
+                  {
+                      nombre: a.nombre,
+                      negocio: config?.nombre_negocio || 'Pintaditas Nails',
+                      servicio: srv,
+                      fecha_anterior: fAnt,
+                      horario_anterior: a.horarioAnterior,
+                      link
+                  },
+                  config?.plantillas_whatsapp
+              )
 
         return `https://wa.me/${a.wppPhone}?text=${encodeURIComponent(msg)}`
     }

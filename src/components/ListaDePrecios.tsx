@@ -465,6 +465,16 @@ export default function ListaDePrecios({ initialCms }: { initialCms?: CMSConteni
                 isOpen={giftCardOpen}
                 onClose={() => setGiftCardOpen(false)}
                 serviciosCatalogo={servicios}
+                config={
+                    config
+                        ? {
+                              nombre_negocio: config.nombre_negocio,
+                              whatsapp: config.whatsapp_numero,
+                              pagos_habilitados: config.pagos_habilitados,
+                              plantillas_whatsapp: config.plantillas_whatsapp
+                          }
+                        : undefined
+                }
             />
         </>
     )

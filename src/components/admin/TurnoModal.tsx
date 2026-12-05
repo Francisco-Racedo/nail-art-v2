@@ -55,6 +55,7 @@ import {
     calcularResumenSalud,
     resolverClaveCliente
 } from '@/lib/ficha-salud'
+import { renderizarPlantillaWhatsApp } from '@/lib/whatsapp-templates'
 import FichaSaludModal from './FichaSaludModal'
 
 interface ServicioCatalogo {
@@ -478,14 +479,52 @@ export default function TurnoModal({
         const srvLimpio = servicioElegido.split('(')[0].trim()
 
         let text = ''
+        const plantillasCustom = config?.plantillas_whatsapp
         if (tipo === 'reprogramar') {
-            text = `Hola *${nombreCliente}* 👋\nTe escribimos de *${nombreNegocio}*.\nSurgió un imprevisto con tu turno del *${fechaLatam}* a las *${horaFinal} hs* (${srvLimpio}).\n\nPodés elegir el nuevo día y horario que te quede más cómodo directamente desde tu enlace:\n👉 ${linkSeguimiento}\n\n¡Mil disculpas y muchas gracias! 💅✨`
+            text = renderizarPlantillaWhatsApp(
+                'reprogramacion_turno',
+                {
+                    nombre: nombreCliente,
+                    negocio: nombreNegocio,
+                    fecha: fechaLatam,
+                    horario: horaFinal,
+                    servicio: srvLimpio,
+                    link: linkSeguimiento
+                },
+                plantillasCustom
+            )
         } else if (tipo === 'recordatorio_24h') {
-            text = `¡Hola *${nombreCliente}*! 👋✨\nTe recordamos tu turno en *${nombreNegocio}* para *${srvLimpio}* el día *${fechaLatam}* a las *${horaFinal} hs*.\n\nPodés ver los detalles de tu turno aquí:\n👉 ${linkSeguimiento}\n\n¡Te esperamos! 💖💅`
+            text = renderizarPlantillaWhatsApp(
+                'recordatorio_24h',
+                {
+                    nombre: nombreCliente,
+                    negocio: nombreNegocio,
+                    fecha: fechaLatam,
+                    horario: horaFinal,
+                    servicio: srvLimpio,
+                    link: linkSeguimiento
+                },
+                plantillasCustom
+            )
         } else if (tipo === 'proximo_service') {
-            text = `¡Hola *${nombreCliente}*! 💖✨\nTe escribimos de *${nombreNegocio}*. Según el lapso de *${diasService} días* que acordamos para cuidar el crecimiento de tus uñas (${srvLimpio}), tu próximo service/retoque te tocaría alrededor del *${fechaSugeridaService}*.\n\nSi querés ir reservando tu lugar, avisanos o elegí tu horario desde la web. ¡Te esperamos! 💅✨`
+            text = renderizarPlantillaWhatsApp(
+                'recordatorio_service',
+                {
+                    nombre: nombreCliente,
+                    negocio: nombreNegocio,
+                    dias: diasService
+                },
+                plantillasCustom
+            )
         } else if (tipo === 'cumple') {
-            text = `¡Hola *${nombreCliente}*! 🎂✨\nEn *${nombreNegocio}* celebramos tu Día Especial y queremos regalarte un beneficio especial en tu turno de *${srvLimpio}*. ¡Te esperamos! 💅🎉`
+            text = renderizarPlantillaWhatsApp(
+                'saludo_cumpleanos',
+                {
+                    nombre: nombreCliente,
+                    negocio: nombreNegocio
+                },
+                plantillasCustom
+            )
         } else {
             const descTxt =
                 descuento > 0
@@ -499,7 +538,20 @@ export default function TurnoModal({
                           .join(', ')}`
                     : ''
 
-            text = `Hola *${nombreCliente}* 👋\nTe escribimos de *${nombreNegocio}*. Confirmamos tu turno para *${srvLimpio}* el día *${fechaLatam}* a las *${horaFinal} hs*.${adicTxt}${descTxt}\n💰 *Total estimado:* $${calculoPrecio.totalFinal.toLocaleString('es-AR')}\n\nEnlace de tu turno (estado o reprogramación):\n👉 ${linkSeguimiento}\n\n¡Te esperamos! 💅✨`
+            text = renderizarPlantillaWhatsApp(
+                'confirmacion_turno',
+                {
+                    nombre: nombreCliente,
+                    negocio: nombreNegocio,
+                    fecha: fechaLatam,
+                    horario: horaFinal,
+                    servicio: srvLimpio,
+                    adicionales: `${adicTxt}${descTxt}`,
+                    total: `$${calculoPrecio.totalFinal.toLocaleString('es-AR')}`,
+                    link: linkSeguimiento
+                },
+                plantillasCustom
+            )
         }
 
         return {

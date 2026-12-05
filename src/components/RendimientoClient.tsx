@@ -31,7 +31,11 @@ import {
     Gift,
     Download,
     Filter,
-    X
+    X,
+    ChevronLeft,
+    ChevronRight,
+    ChevronsLeft,
+    ChevronsRight
 } from 'lucide-react'
 import {
     calcularDesgloseReserva,
@@ -181,6 +185,10 @@ export default function RendimientoClient({
     const [filtroTipo, setFiltroTipo] = useState<'todos' | 'turnos' | 'senas' | 'gift_cards'>('todos')
     const [filtroEstado, setFiltroEstado] = useState<'todos' | 'cobrado' | 'pendiente' | 'baja'>('todos')
     const [filtroMedio, setFiltroMedio] = useState<'todos' | MedioPagoNorm>('todos')
+
+    // Paginación de la tabla unificada
+    const [paginaActual, setPaginaActual] = useState(1)
+    const [registrosPorPagina, setRegistrosPorPagina] = useState<number>(10)
 
     // Sincronización en tiempo real ante cambios de reservas o Gift Cards
     useEffect(() => {
@@ -799,6 +807,43 @@ export default function RendimientoClient({
         )
     }, [movimientosFiltrados])
 
+    // Resetear a página 1 cuando cambian filtros, búsqueda o cantidad por página
+    useEffect(() => {
+        setPaginaActual(1)
+    }, [
+        filtro,
+        fechaDesdeCustom,
+        fechaHastaCustom,
+        filtroTipo,
+        filtroEstado,
+        filtroMedio,
+        busqueda,
+        registrosPorPagina
+    ])
+
+    const totalRegistros = movimientosFiltrados.length
+    const totalPaginas = Math.max(1, Math.ceil(totalRegistros / registrosPorPagina))
+    const paginaSegura = Math.min(paginaActual, totalPaginas)
+    const inicioIndice = (paginaSegura - 1) * registrosPorPagina
+    const finIndice = Math.min(inicioIndice + registrosPorPagina, totalRegistros)
+
+    const movimientosPaginados = useMemo(
+        () => movimientosFiltrados.slice(inicioIndice, finIndice),
+        [movimientosFiltrados, inicioIndice, finIndice]
+    )
+
+    const paginasVisibles = useMemo(() => {
+        const maxBotones = 5
+        let start = Math.max(1, paginaSegura - Math.floor(maxBotones / 2))
+        const end = Math.min(totalPaginas, start + maxBotones - 1)
+        if (end - start + 1 < maxBotones) {
+            start = Math.max(1, end - maxBotones + 1)
+        }
+        const arr: number[] = []
+        for (let i = start; i <= end; i++) arr.push(i)
+        return arr
+    }, [paginaSegura, totalPaginas])
+
     const hayFiltrosActivos =
         filtroTipo !== 'todos' ||
         filtroEstado !== 'todos' ||
@@ -1356,7 +1401,7 @@ export default function RendimientoClient({
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-stone-100 text-xs">
-                                {movimientosFiltrados.map(m => {
+                                {movimientosPaginados.map(m => {
                                     const fechaLatam = m.fecha.split('-').reverse().join('/')
                                     const esGc = m.tipo === 'gift_card'
                                     const wppNum = celularParaWhatsapp(m.celular)
@@ -1525,6 +1570,103 @@ export default function RendimientoClient({
                                 </tr>
                             </tfoot>
                         </table>
+
+                        {/* Barra de Paginación */}
+                        <div className="mt-4 pt-3.5 border-t border-stone-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="flex flex-wrap items-center gap-3 text-xs text-stone-600 font-medium">
+                                <span>
+                                    Mostrando{' '}
+                                    <strong className="text-stone-900">
+                                        {inicioIndice + 1}–{finIndice}
+                                    </strong>{' '}
+                                    de{' '}
+                                    <strong className="text-stone-900">{totalRegistros}</strong>{' '}
+                                    {totalRegistros === 1 ? 'registro' : 'registros'}
+                                </span>
+                                <label className="inline-flex items-center gap-1.5">
+                                    <span className="text-stone-500">Ver:</span>
+                                    <select
+                                        aria-label="Registros por página"
+                                        value={registrosPorPagina}
+                                        onChange={e => setRegistrosPorPagina(Number(e.target.value))}
+                                        className="bg-stone-50 border border-stone-200 rounded-lg px-2 py-1 text-xs font-bold text-stone-800 focus:outline-none focus:ring-2 focus:ring-rose-400 cursor-pointer"
+                                    >
+                                        {[5, 10, 20, 30, 50].map(n => (
+                                            <option key={n} value={n}>
+                                                {n} por página
+                                            </option>
+                                        ))}
+                                    </select>
+                                </label>
+                            </div>
+
+                            <div className="flex items-center justify-between sm:justify-end gap-1.5">
+                                <span className="text-[11px] font-semibold text-stone-400 mr-1.5 hidden md:inline">
+                                    Página {paginaSegura} de {totalPaginas}
+                                </span>
+
+                                <button
+                                    type="button"
+                                    aria-label="Primera página"
+                                    title="Primera página"
+                                    disabled={paginaSegura <= 1}
+                                    onClick={() => setPaginaActual(1)}
+                                    className="p-1.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
+                                >
+                                    <ChevronsLeft className="w-4 h-4" />
+                                </button>
+                                <button
+                                    type="button"
+                                    aria-label="Página anterior"
+                                    title="Página anterior"
+                                    disabled={paginaSegura <= 1}
+                                    onClick={() => setPaginaActual(p => Math.max(1, p - 1))}
+                                    className="p-1.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
+                                >
+                                    <ChevronLeft className="w-4 h-4" />
+                                </button>
+
+                                <div className="flex items-center gap-1">
+                                    {paginasVisibles.map(num => (
+                                        <button
+                                            key={num}
+                                            type="button"
+                                            onClick={() => setPaginaActual(num)}
+                                            className={`min-w-[30px] h-[30px] px-2 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                                                num === paginaSegura
+                                                    ? 'bg-rose-500 text-white border-rose-500 shadow-2xs'
+                                                    : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
+                                            }`}
+                                        >
+                                            {num}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                <button
+                                    type="button"
+                                    aria-label="Página siguiente"
+                                    title="Página siguiente"
+                                    disabled={paginaSegura >= totalPaginas}
+                                    onClick={() =>
+                                        setPaginaActual(p => Math.min(totalPaginas, p + 1))
+                                    }
+                                    className="p-1.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
+                                >
+                                    <ChevronRight className="w-4 h-4" />
+                                </button>
+                                <button
+                                    type="button"
+                                    aria-label="Última página"
+                                    title="Última página"
+                                    disabled={paginaSegura >= totalPaginas}
+                                    onClick={() => setPaginaActual(totalPaginas)}
+                                    className="p-1.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
+                                >
+                                    <ChevronsRight className="w-4 h-4" />
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 )}
             </div>

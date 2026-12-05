@@ -269,6 +269,18 @@ export default function AjustesClient({
         file: File,
         onUrlReady: (url: string) => void
     ) => {
+        if (file.size > 25 * 1024 * 1024) {
+            toast.error('El archivo supera el tamaño máximo permitido (25 MB).')
+            return
+        }
+        const okMime =
+            file.type.startsWith('image/') ||
+            file.type.startsWith('video/') ||
+            /\.(jpg|jpeg|png|webp|gif|mp4|webm|mov)$/i.test(file.name)
+        if (!okMime) {
+            toast.error('Formato no permitido. Usá JPG, PNG, WebP, GIF, MP4, WebM o MOV.')
+            return
+        }
         setSubiendoArchivo(true)
         const toastId = toast.loading('Subiendo archivo multimedia...')
         try {

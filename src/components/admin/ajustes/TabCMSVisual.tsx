@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState } from 'react'
+import Link from 'next/link'
 import {
     LayoutTemplate,
     Sparkles,
@@ -20,14 +21,17 @@ import {
     MapPin,
     Clock,
     Save,
-    X
+    X,
+    RotateCcw
 } from 'lucide-react'
 import {
     CMSContenido,
+    DEFAULT_CMS_CONTENIDO,
     IconoAnimadoCMS,
     parsearBloquesHorarioFooter
 } from '@/lib/cms-types'
 import { IconoAnimadoRenderer } from '@/components/SeccionesPersonalizadas'
+import { ConfirmBottomSheetModal } from '@/components/ui/BottomSheetModal'
 
 interface TabCMSVisualProps {
     cms: CMSContenido
@@ -68,6 +72,29 @@ export default function TabCMSVisual({
     const [subSeccion, setSubSeccion] = useState<
         'portada' | 'servicios' | 'agenda' | 'lookbook' | 'nav_footer'
     >('portada')
+    const [confirmRestaurarOpen, setConfirmRestaurarOpen] = useState(false)
+
+    const restaurarSubSeccion = () => {
+        setCms(prev => {
+            if (subSeccion === 'portada') return { ...prev, hero: { ...DEFAULT_CMS_CONTENIDO.hero } }
+            if (subSeccion === 'servicios')
+                return { ...prev, servicios: { ...DEFAULT_CMS_CONTENIDO.servicios } }
+            if (subSeccion === 'lookbook')
+                return {
+                    ...prev,
+                    galeria: { ...DEFAULT_CMS_CONTENIDO.galeria },
+                    reels: { ...DEFAULT_CMS_CONTENIDO.reels }
+                }
+            if (subSeccion === 'agenda')
+                return { ...prev, reserva: { ...DEFAULT_CMS_CONTENIDO.reserva } }
+            return {
+                ...prev,
+                navbar: { ...DEFAULT_CMS_CONTENIDO.navbar },
+                footer: { ...DEFAULT_CMS_CONTENIDO.footer }
+            }
+        })
+        setConfirmRestaurarOpen(false)
+    }
 
     const inputCls =
         'w-full bg-stone-50 border border-stone-200/90 rounded-xl px-3.5 py-2.5 text-xs text-stone-900 placeholder:text-stone-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-400 transition-all font-medium'
@@ -1108,6 +1135,19 @@ export default function TabCMSVisual({
                ========================================================================= */}
             {subSeccion === 'lookbook' && (
                 <div className="space-y-6">
+                    {/* Acceso directo al módulo de subida de fotos y reels */}
+                    <div className="bg-rose-50/70 border border-rose-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                        <p className="text-xs text-rose-950 font-medium">
+                            📸 Acá editás los títulos y visibilidad de Galería y Reels. Para subir o borrar fotos y videos, usá la pestaña <strong>Carrusel</strong>.
+                        </p>
+                        <Link
+                            href="/admin/dashboard/carrusel"
+                            className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition shrink-0"
+                        >
+                            Administrar Fotos y Reels →
+                        </Link>
+                    </div>
+
                     {/* A. SECCIÓN GALERÍA LOOKBOOK */}
                     <div className="bg-white border border-stone-200/90 rounded-3xl p-6 sm:p-8 space-y-5 shadow-xs">
                         <div className="flex items-center justify-between pb-3 border-b border-stone-100">
@@ -2249,6 +2289,38 @@ export default function TabCMSVisual({
                     </div>
                 </div>
             )}
+
+            {/* Barra inferior de guardado y restauración */}
+            <div className="bg-white/95 border border-stone-200/90 rounded-3xl p-4 sm:p-5 shadow-xs flex flex-wrap items-center justify-between gap-3">
+                <button
+                    type="button"
+                    onClick={() => setConfirmRestaurarOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold text-stone-600 hover:text-stone-900 bg-stone-50 hover:bg-stone-100 border border-stone-200 transition cursor-pointer"
+                >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Restaurar textos por defecto de esta sección
+                </button>
+                <button
+                    type="button"
+                    disabled={guardandoCMS}
+                    onClick={() => persistirCMS(cms)}
+                    className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider text-white bg-gradient-to-r from-rose-500 via-pink-500 to-amber-500 hover:from-rose-600 hover:to-amber-600 shadow-md shadow-rose-500/20 transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+                >
+                    <Save className="w-4 h-4" />
+                    {guardandoCMS ? 'Publicando en vivo...' : 'Guardar y Publicar en Vivo'}
+                </button>
+            </div>
+
+            <ConfirmBottomSheetModal
+                isOpen={confirmRestaurarOpen}
+                onClose={() => setConfirmRestaurarOpen(false)}
+                onConfirm={restaurarSubSeccion}
+                title="¿Restaurar textos originales de esta sección?"
+                description="Se reemplazarán los textos de la sub-pestaña actual por los valores predeterminados. Recordá tocar Guardar y Publicar en Vivo si deseás confirmar el cambio en la web."
+                confirmLabel="Sí, Restaurar"
+                cancelLabel="Cancelar"
+                variant="warning"
+            />
         </div>
     )
 }

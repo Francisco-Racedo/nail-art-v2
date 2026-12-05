@@ -139,6 +139,23 @@ export async function PATCH(request: Request) {
             )
         }
 
+        // Si ya se envió la información de servicio e importe al comprador, bloquear modificaciones posteriores
+        if (existente.info_comprador_enviada === true) {
+            const cambiaServicio =
+                servicio !== undefined &&
+                servicio.trim().toLowerCase() !== (existente.servicio || '').trim().toLowerCase()
+            const cambiaMonto =
+                monto !== undefined && Math.round(monto) !== Number(existente.monto || 0)
+            if (cambiaServicio || cambiaMonto) {
+                return NextResponse.json(
+                    {
+                        error: 'El servicio y el importe ya fueron informados al comprador y no pueden modificarse.'
+                    },
+                    { status: 400 }
+                )
+            }
+        }
+
         const nowIso = new Date().toISOString()
         const updated = actuales.map(c =>
             c.id === id

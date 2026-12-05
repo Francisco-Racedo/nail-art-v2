@@ -58,18 +58,30 @@ const construirMensajeRegalo = (params: {
     urlReserva: string
 }) => {
     const fechaLatam = params.validoHasta.split('-').reverse().join('/')
-    return `🎁✨ *¡TENÉS UNA GIFT CARD DE REGALO!* ✨🎁
-¡Hola ${params.paraNombre || 'hermosa'}! Te regalaron una experiencia en *${params.nombreNegocio}* 💅🌸
+    const firma = params.nombreNegocio.toLowerCase().includes('mili')
+        ? params.nombreNegocio
+        : `${params.nombreNegocio} by Mili Tripolone`
 
-_¡Nada mejora tu actitud, cómo unas uñas preciosas!_
+    return `✨ *GIFT CARD DE REGALO* ✨
 
-• *Código de Gift Card:* ${params.codigo}
+Estimada *${params.paraNombre || 'clienta'}*,
+Tenés una experiencia especial esperándote en *${params.nombreNegocio}* 💅
+
+_“Nada mejora tu actitud como unas uñas preciosas.”_
+
+*Detalle de tu Voucher:*
+• *Código:* ${params.codigo}
 • *Vale por:* ${params.servicio}
-• *Válido hasta el día:* ${fechaLatam}
-${params.deParteDe ? `• *De parte de:* ${params.deParteDe}\n` : ''}
+• *Válido hasta:* ${fechaLatam}
+${params.deParteDe ? `• *Obsequio de:* ${params.deParteDe}\n` : ''}
 📍 *Salón:* ${params.direccionSalon}
-📲 *Reservá tu turno online en:* ${params.urlReserva}
-o escribinos a este WhatsApp con tu código. ¡Te esperamos para mimarte! 🥂💕`
+📲 *Reservá tu turno online:* ${params.urlReserva}
+También podés responder a este WhatsApp indicando tu código para coordinar tu cita.
+
+¡Será un placer recibirte y mimarte! 🌸
+
+Atentamente,
+*${firma}*`
 }
 
 export default function GiftCardModal({
@@ -437,27 +449,45 @@ export default function GiftCardModal({
     const avisarCobroCompradorWpp = (
         card: GiftCardEmitida,
         servicioActual: string,
-        montoActual: number
+        montoActual: number,
+        metodoActual?: 'local' | 'transferencia' | 'mp'
     ) => {
         const celComp = (card.celular_comprador || '').replace(/\D/g, '')
         if (!celComp) {
             toast.error('No hay WhatsApp registrado de quien solicitó la Gift Card.')
             return
         }
+        if (
+            servicioActual === 'Servicio de Manicuría a Elección' ||
+            montoActual <= 0
+        ) {
+            toast.error(
+                'Primero seleccioná el servicio elegido y verificá el importe antes de enviar la información al comprador.'
+            )
+            return
+        }
+
         const celFinal = celComp.startsWith('54') ? celComp : `549${celComp}`
+        const metodoFinal = metodoActual || card.metodo_pago || 'transferencia'
         const ahoraStr = new Date().toLocaleString('es-AR', {
             timeZone: 'America/Argentina/Buenos_Aires',
             day: '2-digit',
             month: '2-digit',
             year: 'numeric',
             hour: '2-digit',
-            minute: '2-digit'
+            minute: '2-digit',
+            hour12: false
         })
-        const estadoPagoTxt =
+        const firma = nombreNegocio.toLowerCase().includes('mili')
+            ? nombreNegocio
+            : `${nombreNegocio} by Mili Tripolone`
+
+        const bloquePago =
             card.pagado === false
-                ? `💰 *Importe a abonar:* $${montoActual.toLocaleString('es-AR')}\n\nPodés abonarlo por Transferencia o en el Salón. ¡Muchas gracias! 💖`
-                : `💰 *Importe confirmado:* $${montoActual.toLocaleString('es-AR')} (${formatMetodoPagoLabel(card.metodo_pago)})\n\n¡Ya quedó todo registrado y habilitado! 💖`
-        const msg = `¡Hola ${card.de_parte_de || ''}! 👋✨\nTe escribimos de *${nombreNegocio}* por la Gift Card *${card.codigo}* para *${card.para_nombre}*.\n\n💅 *Servicio seleccionado:* ${servicioActual}\n🕒 *Registrado:* ${ahoraStr} hs\n${estadoPagoTxt}`
+                ? `💰 *Importe a abonar:* $${montoActual.toLocaleString('es-AR')}\n\nRecordá que podés realizar el pago en *Efectivo* o por *Transferencia bancaria*.\nSi podés responder a este mensaje para coordinar la modalidad de pago, te lo agradeceríamos mucho.`
+                : `💰 *Importe confirmado:* $${montoActual.toLocaleString('es-AR')} (${formatMetodoPagoLabel(metodoFinal)})\n\n¡Ya quedó todo registrado y habilitado! Si necesitás coordinar algún detalle del pago en *Efectivo* o *Transferencia*, podés respondernos a este mismo mensaje.`
+
+        const msg = `¡Hola ${card.de_parte_de || ''}! 👋✨\nTe escribimos de *${nombreNegocio}* por la Gift Card *${card.codigo}* que solicitaste como regalo para *${card.para_nombre}*.\n\n💅 *Servicio seleccionado:* ${servicioActual}\n🕒 *Registrado:* ${ahoraStr} hs\n${bloquePago}\n\nAtentamente,\n*${firma}*`
 
         const { bloqueado } = abrirWhatsAppSeguro(
             `https://wa.me/${celFinal}?text=${encodeURIComponent(msg)}`
@@ -474,6 +504,9 @@ export default function GiftCardModal({
                 body: JSON.stringify({
                     id: card.id,
                     estado: card.estado,
+                    servicio: servicioActual,
+                    monto: montoActual,
+                    metodo_pago: metodoFinal,
                     info_comprador_enviada: true
                 })
             })
@@ -484,12 +517,19 @@ export default function GiftCardModal({
                                 c.id === card.id
                                     ? {
                                           ...c,
+                                          servicio: servicioActual,
+                                          monto: montoActual,
+                                          metodo_pago: metodoFinal,
                                           info_comprador_enviada: true,
                                           info_comprador_enviada_en:
                                               new Date().toISOString()
                                       }
                                     : c
                             )
+                        )
+                        onUpdated?.()
+                        toast.success(
+                            'Servicio e importe fijados y enviados al comprador ✓'
                         )
                     }
                 })
@@ -503,11 +543,14 @@ export default function GiftCardModal({
     ) => {
         const draft = cobroDraft[card.id]
         const metodo = draft?.metodo || card.metodo_pago || 'transferencia'
-        const servicioFinal = draft?.servicio || card.servicio
-        const montoFinal =
-            draft?.monto !== undefined
-                ? Math.max(0, parseInt(draft.monto.replace(/\D/g, ''), 10) || 0)
-                : Number(card.monto) || 0
+        const servicioFinal = card.info_comprador_enviada
+            ? card.servicio
+            : draft?.servicio || card.servicio
+        const montoFinal = card.info_comprador_enviada
+            ? Number(card.monto) || 0
+            : draft?.monto !== undefined
+              ? Math.max(0, parseInt(draft.monto.replace(/\D/g, ''), 10) || 0)
+              : Number(card.monto) || 0
         const pagadoFinal = confirmarPagoAhora ? true : card.pagado !== false
 
         try {
@@ -1063,12 +1106,25 @@ export default function GiftCardModal({
                                                     </p>
                                                 )}
                                                 <div>
-                                                    <label className="block text-[10px] font-bold text-stone-500 uppercase mb-0.5">
-                                                        Servicio elegido por la agasajada
-                                                    </label>
+                                                    <div className="flex items-center justify-between gap-2 mb-0.5">
+                                                        <label className="block text-[10px] font-bold text-stone-500 uppercase">
+                                                            Servicio elegido por la agasajada
+                                                        </label>
+                                                        {card.info_comprador_enviada && (
+                                                            <span className="text-[10px] font-bold text-sky-700 bg-sky-50 border border-sky-200 px-1.5 py-0.5 rounded-md">
+                                                                🔒 Confirmado al comprador
+                                                            </span>
+                                                        )}
+                                                    </div>
                                                     <select
-                                                        value={servicioDraft}
+                                                        disabled={Boolean(card.info_comprador_enviada)}
+                                                        value={
+                                                            card.info_comprador_enviada
+                                                                ? card.servicio
+                                                                : servicioDraft
+                                                        }
                                                         onChange={e => {
+                                                            if (card.info_comprador_enviada) return
                                                             const nuevoSrv = e.target.value
                                                             const srvObj = serviciosPrincipales.find(
                                                                 s =>
@@ -1086,7 +1142,11 @@ export default function GiftCardModal({
                                                                 }
                                                             }))
                                                         }}
-                                                        className="w-full bg-white border border-stone-200 rounded-lg px-2 py-1.5 text-[11px] font-bold text-stone-900"
+                                                        className={`w-full border rounded-lg px-2 py-1.5 text-[11px] font-bold ${
+                                                            card.info_comprador_enviada
+                                                                ? 'bg-stone-100 border-stone-200 text-stone-500 cursor-not-allowed'
+                                                                : 'bg-white border-stone-200 text-stone-900'
+                                                        }`}
                                                     >
                                                         <option value="Servicio de Manicuría a Elección">
                                                             Servicio de Manicuría a Elección ✨
@@ -1107,9 +1167,15 @@ export default function GiftCardModal({
                                                             type="number"
                                                             min={0}
                                                             step={500}
+                                                            disabled={Boolean(card.info_comprador_enviada)}
                                                             placeholder="Importe $"
-                                                            value={montoDraft}
-                                                            onChange={e =>
+                                                            value={
+                                                                card.info_comprador_enviada
+                                                                    ? String(card.monto)
+                                                                    : montoDraft
+                                                            }
+                                                            onChange={e => {
+                                                                if (card.info_comprador_enviada) return
                                                                 setCobroDraft(prev => ({
                                                                     ...prev,
                                                                     [card.id]: {
@@ -1118,8 +1184,12 @@ export default function GiftCardModal({
                                                                         monto: e.target.value
                                                                     }
                                                                 }))
-                                                            }
-                                                            className="w-full bg-white border border-stone-200 rounded-lg px-2 py-1.5 text-xs font-bold text-stone-900"
+                                                            }}
+                                                            className={`w-full border rounded-lg px-2 py-1.5 text-xs font-bold ${
+                                                                card.info_comprador_enviada
+                                                                    ? 'bg-stone-100 border-stone-200 text-stone-500 cursor-not-allowed'
+                                                                    : 'bg-white border-stone-200 text-stone-900'
+                                                            }`}
                                                         />
                                                     </div>
                                                     <div>
@@ -1218,7 +1288,8 @@ export default function GiftCardModal({
                                                                             ),
                                                                             10
                                                                         ) || 0
-                                                                    )
+                                                                    ),
+                                                                    metodoDraft
                                                                 )
                                                             }
                                                             className="w-full py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
@@ -1379,7 +1450,7 @@ export default function GiftCardModal({
                                     GIFT CARD
                                 </h2>
                                 <p className="font-editorial italic text-stone-700 text-xs sm:text-base font-medium mb-3.5">
-                                    ¡Nada mejora tu actitud, cómo unas uñas preciosas!
+                                    ¡Nada mejora tu actitud como unas uñas preciosas!
                                 </p>
 
                                 <div className="space-y-2 text-left bg-white/95 rounded-xl p-3.5 border border-rose-200/70 text-xs">

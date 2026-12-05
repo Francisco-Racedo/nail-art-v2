@@ -21,7 +21,11 @@ import {
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
 import { notificarCambioEnTiempoReal } from '@/app/providers'
-import { renderizarPlantillaWhatsApp } from '@/lib/whatsapp-templates'
+import {
+    construirUrlWhatsApp,
+    obtenerFirmaSalon,
+    renderizarPlantillaWhatsApp
+} from '@/lib/whatsapp-templates'
 import WhatsAppActionPrompt, { abrirWhatsAppSeguro } from '@/components/ui/WhatsAppActionPrompt'
 import {
     Reserva,
@@ -229,6 +233,15 @@ export default function RecordatoriosMananaPanel({
             ? `mañana *${diaSemana} ${fechaLatam}*`
             : `el día *${diaSemana} ${fechaLatam}*`
 
+        const pagoInfo =
+            r.estado_pago === 'pagado_total'
+                ? '\n✅ *Estado de pago:* Abonado en su totalidad'
+                : r.estado_pago === 'pagado_sena'
+                  ? `\n💳 *Estado de pago:* Seña abonada ($${desglose.montoAbonado.toLocaleString('es-AR')}) · Saldo en salón: $${desglose.saldoRestante.toLocaleString('es-AR')}`
+                  : r.metodo_pago === 'voucher'
+                    ? '\n🎁 *Medio de pago:* Gift Card / Voucher de Regalo'
+                    : ''
+
         const msg = renderizarPlantillaWhatsApp(
             'recordatorio_24h',
             {
@@ -237,13 +250,17 @@ export default function RecordatoriosMananaPanel({
                 fecha: `${diaSemana} ${fechaLatam}`,
                 horario: horaLimpia,
                 servicio: `${srvLimpio}${adicTxt}${descTxt}`,
-                link: linkTurno
+                total: `$${desglose.totalFinal.toLocaleString('es-AR')}`,
+                pago_info: pagoInfo,
+                direccion: direccionSalon,
+                link: linkTurno,
+                firma: obtenerFirmaSalon(nombreNegocio)
             },
             config?.plantillas_whatsapp
         )
 
         return {
-            url: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`,
+            url: construirUrlWhatsApp(num, msg),
             texto: msg
         }
     }

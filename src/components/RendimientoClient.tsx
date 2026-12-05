@@ -48,10 +48,18 @@ import {
 } from '@/lib/utils'
 import { suscribirCambiosRealtime } from '@/lib/realtime'
 import type { GiftCardEmitida } from '@/lib/reservas-server'
+import {
+    PlantillasWhatsAppMap,
+    construirUrlWhatsApp,
+    obtenerFirmaSalon,
+    renderizarPlantillaWhatsApp
+} from '@/lib/whatsapp-templates'
 
 interface RendimientoClientProps {
     reservas: any[]
     giftCards?: GiftCardEmitida[]
+    nombreNegocio?: string
+    plantillasWhatsapp?: PlantillasWhatsAppMap
 }
 
 export type TipoFiltroPeriodo =
@@ -168,7 +176,9 @@ function escaparCeldaCsv(val: string | number): string {
 
 export default function RendimientoClient({
     reservas,
-    giftCards = []
+    giftCards = [],
+    nombreNegocio = 'Pintaditas Nails Art',
+    plantillasWhatsapp
 }: RendimientoClientProps) {
     const router = useRouter()
     const [filtro, setFiltro] = useState<TipoFiltroPeriodo>('semana_actual')
@@ -1409,9 +1419,24 @@ export default function RendimientoClient({
                                     const fechaLatam = m.fecha.split('-').reverse().join('/')
                                     const esGc = m.tipo === 'gift_card'
                                     const wppNum = celularParaWhatsapp(m.celular)
-                                    const wppMsg = esGc
-                                        ? `Hola! Te escribimos de Pintaditas Nails por la Gift Card ${m.codigoGc} (${m.servicio}) 💅`
-                                        : `Hola ${m.tituloPersona}! Te escribimos de Pintaditas Nails por tu turno del ${fechaLatam} a las ${m.horario} hs 💅`
+                                    const saldoTxt =
+                                        m.saldoPendiente > 0
+                                            ? ` (saldo pendiente: *$${m.saldoPendiente.toLocaleString('es-AR')}*)`
+                                            : ''
+                                    const contextoMov = esGc
+                                        ? ` por la Gift Card *${m.codigoGc}* (*${m.servicio}*)${saldoTxt}`
+                                        : ` por tu turno de *${m.servicio}* del *${fechaLatam} a las ${m.horario} hs*${saldoTxt}`
+                                    const wppMsg = renderizarPlantillaWhatsApp(
+                                        'contacto_directo',
+                                        {
+                                            nombre: m.tituloPersona,
+                                            negocio: nombreNegocio,
+                                            contexto: contextoMov,
+                                            firma: obtenerFirmaSalon(nombreNegocio)
+                                        },
+                                        plantillasWhatsapp
+                                    )
+                                    const wppHref = wppNum ? construirUrlWhatsApp(wppNum, wppMsg) : '#'
 
                                     return (
                                         <tr
@@ -1540,7 +1565,7 @@ export default function RendimientoClient({
                                             <td className="py-3 px-3 text-center whitespace-nowrap">
                                                 {wppNum ? (
                                                     <a
-                                                        href={`https://api.whatsapp.com/send?phone=${wppNum}&text=${encodeURIComponent(wppMsg)}`}
+                                                        href={wppHref}
                                                         target="_blank"
                                                         rel="noopener noreferrer"
                                                         className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg font-bold text-[11px] shadow-2xs transition"

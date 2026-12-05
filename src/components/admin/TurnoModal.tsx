@@ -55,7 +55,12 @@ import {
     calcularResumenSalud,
     resolverClaveCliente
 } from '@/lib/ficha-salud'
-import { renderizarPlantillaWhatsApp } from '@/lib/whatsapp-templates'
+import {
+    DIRECCION_SALON_DEFAULT,
+    construirUrlWhatsApp,
+    obtenerFirmaSalon,
+    renderizarPlantillaWhatsApp
+} from '@/lib/whatsapp-templates'
 import FichaSaludModal from './FichaSaludModal'
 
 interface ServicioCatalogo {
@@ -480,20 +485,50 @@ export default function TurnoModal({
 
         let text = ''
         const plantillasCustom = config?.plantillas_whatsapp
+        const direccionSalon =
+            config?.cms?.footer?.direccion || config?.direccion || DIRECCION_SALON_DEFAULT
+        const firma = obtenerFirmaSalon(nombreNegocio)
+        const urlReserva = getOrigin() || 'https://pintaditas-nails.vercel.app'
+        const saldoPendienteCalc = Math.max(0, calculoPrecio.totalFinal - calculoPrecio.sena50)
+        const pagoInfo =
+            estadoPago === 'pagado_total'
+                ? '\n✅ *Estado de pago:* Abonado en su totalidad'
+                : estadoPago === 'pagado_sena'
+                  ? `\n💳 *Estado de pago:* Seña abonada ($${calculoPrecio.sena50.toLocaleString('es-AR')}) · Saldo en salón: $${saldoPendienteCalc.toLocaleString('es-AR')}`
+                  : metodoPago === 'voucher'
+                    ? '\n🎁 *Medio de pago:* Gift Card / Voucher de Regalo'
+                    : ''
+
         if (tipo === 'reprogramar') {
+            const fechaAntLatam = (modalData.fecha || '').split('-').reverse().join('/')
+            const horaAnt = (modalData.hora || '').substring(0, 5)
+            const cambioAnterior =
+                fechaAntLatam && (fechaAntLatam !== fechaLatam || horaAnt !== horaFinal.substring(0, 5))
+                    ? `\n• *Turno anterior:* ${fechaAntLatam} a las ${horaAnt} hs`
+                    : ''
             text = renderizarPlantillaWhatsApp(
                 'reprogramacion_turno',
                 {
                     nombre: nombreCliente,
                     negocio: nombreNegocio,
+                    cambio_anterior: cambioAnterior,
                     fecha: fechaLatam,
                     horario: horaFinal,
                     servicio: srvLimpio,
-                    link: linkSeguimiento
+                    direccion: direccionSalon,
+                    link: linkSeguimiento,
+                    firma
                 },
                 plantillasCustom
             )
         } else if (tipo === 'recordatorio_24h') {
+            const adicRecTxt =
+                adicionalesSel.length > 0
+                    ? `\n✨ *Adicionales:* ${adicionalesSel
+                          .map(id => ADICIONALES_RAPIDOS.find(a => a.id === id)?.label)
+                          .filter(Boolean)
+                          .join(', ')}`
+                    : ''
             text = renderizarPlantillaWhatsApp(
                 'recordatorio_24h',
                 {
@@ -501,8 +536,12 @@ export default function TurnoModal({
                     negocio: nombreNegocio,
                     fecha: fechaLatam,
                     horario: horaFinal,
-                    servicio: srvLimpio,
-                    link: linkSeguimiento
+                    servicio: `${srvLimpio}${adicRecTxt}`,
+                    total: `$${calculoPrecio.totalFinal.toLocaleString('es-AR')}`,
+                    pago_info: pagoInfo,
+                    direccion: direccionSalon,
+                    link: linkSeguimiento,
+                    firma
                 },
                 plantillasCustom
             )
@@ -512,7 +551,10 @@ export default function TurnoModal({
                 {
                     nombre: nombreCliente,
                     negocio: nombreNegocio,
-                    dias: diasService
+                    dias: diasService,
+                    ultimo_servicio: srvLimpio ? ` (*${srvLimpio}*)` : '',
+                    url_reserva: urlReserva,
+                    firma
                 },
                 plantillasCustom
             )
@@ -521,7 +563,9 @@ export default function TurnoModal({
                 'saludo_cumpleanos',
                 {
                     nombre: nombreCliente,
-                    negocio: nombreNegocio
+                    negocio: nombreNegocio,
+                    url_reserva: urlReserva,
+                    firma
                 },
                 plantillasCustom
             )
@@ -548,14 +592,17 @@ export default function TurnoModal({
                     servicio: srvLimpio,
                     adicionales: `${adicTxt}${descTxt}`,
                     total: `$${calculoPrecio.totalFinal.toLocaleString('es-AR')}`,
-                    link: linkSeguimiento
+                    pago_info: pagoInfo,
+                    direccion: direccionSalon,
+                    link: linkSeguimiento,
+                    firma
                 },
                 plantillasCustom
             )
         }
 
         return {
-            url: `https://wa.me/${num}?text=${encodeURIComponent(text)}`,
+            url: construirUrlWhatsApp(num, text),
             texto: text
         }
     }

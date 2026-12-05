@@ -21,7 +21,12 @@ import WeekNavigator from './admin/WeekNavigator'
 import EventGrid from './admin/EventGrid'
 import TurnoModal from './admin/TurnoModal'
 import GiftCardModal from './GiftCardModal'
-import { renderizarPlantillaWhatsApp } from '@/lib/whatsapp-templates'
+import {
+    DIRECCION_SALON_DEFAULT,
+    construirUrlWhatsApp,
+    obtenerFirmaSalon,
+    renderizarPlantillaWhatsApp
+} from '@/lib/whatsapp-templates'
 import RecordatoriosMananaPanel from './admin/RecordatoriosMananaPanel'
 import {
     PREGUNTAS_PLANILLA_SALUD,
@@ -57,6 +62,7 @@ import {
     esServicioPrincipal,
     formatearOpcionServicio,
     ADICIONALES_CATALOGO,
+    calcularDesgloseReserva,
     calcularTotalAdicionales,
     parsePrecioServicioBase
 } from '@/lib/utils'
@@ -880,17 +886,24 @@ export default function AgendaCalendar({
         const link = `${origin}/mi-turno/${a.codigo}`
         const fAnt = a.fechaAnterior.split('-').reverse().join('/')
         const srv = a.servicio.split('(')[0].trim()
+        const nombreNeg = config?.nombre_negocio || 'Pintaditas Nails'
+        const direccionSalon =
+            config?.cms?.footer?.direccion || config?.direccion || DIRECCION_SALON_DEFAULT
+        const firma = obtenerFirmaSalon(nombreNeg)
 
         const msg = a.nuevaFecha
             ? renderizarPlantillaWhatsApp(
                   'reprogramacion_turno',
                   {
                       nombre: a.nombre,
-                      negocio: config?.nombre_negocio || 'Pintaditas Nails',
+                      negocio: nombreNeg,
+                      cambio_anterior: `\n• *Turno anterior:* ${fAnt} a las ${a.horarioAnterior} hs`,
                       fecha: a.nuevaFecha.split('-').reverse().join('/'),
                       horario: a.nuevoHorario || a.horarioAnterior,
                       servicio: srv,
-                      link
+                      direccion: direccionSalon,
+                      link,
+                      firma
                   },
                   config?.plantillas_whatsapp
               )
@@ -898,16 +911,17 @@ export default function AgendaCalendar({
                   'imprevisto_masivo',
                   {
                       nombre: a.nombre,
-                      negocio: config?.nombre_negocio || 'Pintaditas Nails',
+                      negocio: nombreNeg,
                       servicio: srv,
                       fecha_anterior: fAnt,
                       horario_anterior: a.horarioAnterior,
-                      link
+                      link,
+                      firma
                   },
                   config?.plantillas_whatsapp
               )
 
-        return `https://api.whatsapp.com/send?phone=${a.wppPhone}&text=${encodeURIComponent(msg)}`
+        return construirUrlWhatsApp(a.wppPhone, msg)
     }
 
     const selectedDateLabel = `${dayNamesLong[selectedDate.getDay()]}, ${selectedDate.getDate()} de ${monthNames[selectedDate.getMonth()]}`
@@ -1163,12 +1177,39 @@ export default function AgendaCalendar({
                     <div className="flex flex-col gap-2">
                         {pendientesFuturos.slice(0, 5).map(p => {
                             const meta = parseReservaMeta(p.mp_preference_id, p.id)
+                            const desglosePend = calcularDesgloseReserva(p)
                             const origin =
                                 typeof window !== 'undefined' ? window.location.origin : ''
+                            const nombreNeg = config?.nombre_negocio || 'Pintaditas Nails'
+                            const direccionSalon =
+                                config?.cms?.footer?.direccion ||
+                                config?.direccion ||
+                                DIRECCION_SALON_DEFAULT
+                            const pagoInfoPend =
+                                p.estado_pago === 'pagado_total'
+                                    ? '\n✅ *Estado de pago:* Abonado en su totalidad'
+                                    : p.estado_pago === 'pagado_sena'
+                                      ? `\n💳 *Estado de pago:* Seña abonada ($${desglosePend.montoAbonado.toLocaleString('es-AR')}) · Saldo en salón: $${desglosePend.saldoRestante.toLocaleString('es-AR')}`
+                                      : ''
+                            const msgConfirmPend = renderizarPlantillaWhatsApp(
+                                'confirmacion_turno',
+                                {
+                                    nombre: p.nombre,
+                                    negocio: nombreNeg,
+                                    fecha: p.fecha.split('-').reverse().join('/'),
+                                    horario: p.horario.substring(0, 5),
+                                    servicio: p.servicio.split('(')[0].trim(),
+                                    adicionales: '',
+                                    total: `$${desglosePend.totalFinal.toLocaleString('es-AR')}`,
+                                    pago_info: pagoInfoPend,
+                                    direccion: direccionSalon,
+                                    link: `${origin}/mi-turno/${meta.codigo}`,
+                                    firma: obtenerFirmaSalon(nombreNeg)
+                                },
+                                config?.plantillas_whatsapp
+                            )
                             const wpp = p.celular
-                                ? `https://api.whatsapp.com/send?phone=${celularParaWhatsapp(p.celular)}&text=${encodeURIComponent(
-                                      `Hola *${p.nombre}*! Confirmamos tu turno del *${p.fecha.split('-').reverse().join('/')}* a las *${p.horario.substring(0, 5)} hs* en ${config?.nombre_negocio || 'Pintaditas Nails'}.\nEnlace de tu turno: ${origin}/mi-turno/${meta.codigo} 💅`
-                                  )}`
+                                ? construirUrlWhatsApp(celularParaWhatsapp(p.celular), msgConfirmPend)
                                 : '#'
                             return (
                                 <div

@@ -44,6 +44,8 @@ import {
 } from '@/lib/utils'
 import {
     PlantillasWhatsAppMap,
+    construirUrlWhatsApp,
+    obtenerFirmaSalon,
     renderizarPlantillaWhatsApp
 } from '@/lib/whatsapp-templates'
 import type { ResumenCliente, EtiquetaCliente } from '@/lib/reservas-server'
@@ -551,12 +553,21 @@ export default function ClientesPanel({
             nombre: c.nombre
         })
         const link = `${origin}/ficha-salud?${params.toString()}`
+        const proximoTurnoTxt = c.proximoTurno
+            ? ` del *${c.proximoTurno.fecha.split('-').reverse().join('/')} a las ${c.proximoTurno.horario.substring(0, 5)} hs*`
+            : ''
         const texto = renderizarPlantillaWhatsApp(
             'planilla_pre_turno',
-            { nombre: c.nombre, negocio: nombreNegocio, link },
+            {
+                nombre: c.nombre,
+                negocio: nombreNegocio,
+                proximo_turno: proximoTurnoTxt,
+                link,
+                firma: obtenerFirmaSalon(nombreNegocio)
+            },
             config?.plantillas_whatsapp
         )
-        const url = `https://wa.me/${celularParaWhatsapp(c.celularDisplay)}?text=${encodeURIComponent(texto)}`
+        const url = construirUrlWhatsApp(celularParaWhatsapp(c.celularDisplay), texto)
         const { bloqueado } = abrirWhatsAppSeguro(url)
         setWppPendienteCard({
             key: c.key,
@@ -570,36 +581,57 @@ export default function ClientesPanel({
 
     const payloadSaludoCumple = (c: ResumenCliente) => {
         const num = celularParaWhatsapp(c.celularDisplay)
+        const urlReserva =
+            typeof window !== 'undefined' ? window.location.origin : 'https://pintaditas-nails.vercel.app'
         const msg = renderizarPlantillaWhatsApp(
             'saludo_cumpleanos',
-            { nombre: c.nombre, negocio: nombreNegocio },
+            {
+                nombre: c.nombre,
+                negocio: nombreNegocio,
+                url_reserva: urlReserva,
+                firma: obtenerFirmaSalon(nombreNegocio)
+            },
             config?.plantillas_whatsapp
         )
-        return { url: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`, texto: msg }
+        return { url: construirUrlWhatsApp(num, msg), texto: msg }
     }
 
     const payloadRecordatorioService = (c: ResumenCliente) => {
         const num = celularParaWhatsapp(c.celularDisplay)
+        const urlReserva =
+            typeof window !== 'undefined' ? window.location.origin : 'https://pintaditas-nails.vercel.app'
+        const ultimoSrv = c.turnos?.[0]?.servicio?.split('(')[0]?.trim()
         const msg = renderizarPlantillaWhatsApp(
             'recordatorio_service',
             {
                 nombre: c.nombre,
                 negocio: nombreNegocio,
-                dias: c.diasDesdeUltimoTurno || c.dias_recordatorio_service || 18
+                dias: c.diasDesdeUltimoTurno || c.dias_recordatorio_service || 18,
+                ultimo_servicio: ultimoSrv ? ` (*${ultimoSrv}*)` : '',
+                url_reserva: urlReserva,
+                firma: obtenerFirmaSalon(nombreNegocio)
             },
             config?.plantillas_whatsapp
         )
-        return { url: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`, texto: msg }
+        return { url: construirUrlWhatsApp(num, msg), texto: msg }
     }
 
     const payloadWhatsappDirecto = (c: ResumenCliente) => {
         const num = celularParaWhatsapp(c.celularDisplay)
+        const contexto = c.proximoTurno
+            ? ` por tu próximo turno del *${c.proximoTurno.fecha.split('-').reverse().join('/')} a las ${c.proximoTurno.horario.substring(0, 5)} hs*`
+            : ''
         const msg = renderizarPlantillaWhatsApp(
             'contacto_directo',
-            { nombre: c.nombre, negocio: nombreNegocio },
+            {
+                nombre: c.nombre,
+                negocio: nombreNegocio,
+                contexto,
+                firma: obtenerFirmaSalon(nombreNegocio)
+            },
             config?.plantillas_whatsapp
         )
-        return { url: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`, texto: msg }
+        return { url: construirUrlWhatsApp(num, msg), texto: msg }
     }
 
     return (

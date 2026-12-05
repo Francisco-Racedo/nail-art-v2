@@ -29,7 +29,10 @@ import {
 } from '@/lib/utils'
 import type { ResumenCliente } from '@/lib/reservas-server'
 import {
+    DIRECCION_SALON_DEFAULT,
     PlantillasWhatsAppMap,
+    construirUrlWhatsApp,
+    obtenerFirmaSalon,
     renderizarPlantillaWhatsApp
 } from '@/lib/whatsapp-templates'
 import { crearTurnoManualAdmin } from '@/app/admin/actions'
@@ -49,6 +52,8 @@ interface DarTurnoClienteModalProps {
     config?: ConfigHorariosBase & {
         intervalo_minutos?: number
         nombre_negocio?: string
+        direccion?: string
+        cms?: { footer?: { direccion?: string } }
         plantillas_whatsapp?: PlantillasWhatsAppMap
     }
     nombreNegocio: string
@@ -395,7 +400,19 @@ export default function DarTurnoClienteModal({
         const adicLabels = adicionales
             .map(id => ADICIONALES_CATALOGO.find(a => a.id === id)?.label)
             .filter(Boolean)
-        const adicTxt = adicLabels.length > 0 ? `\n✨ Adicionales: ${adicLabels.join(', ')}` : ''
+        const adicTxt = adicLabels.length > 0 ? `\n✨ *Adicionales:* ${adicLabels.join(', ')}` : ''
+        const descTxt =
+            descuento > 0
+                ? `\n🎁 *Beneficio aplicado:* -${descuento}% OFF${descuentoMotivo ? ` (${descuentoMotivo})` : ''}`
+                : ''
+        const pagoInfo =
+            estadoPago === 'pagado_total'
+                ? '\n✅ *Estado de pago:* Abonado en su totalidad'
+                : estadoPago === 'pagado_sena'
+                  ? `\n💳 *Estado de pago:* Seña registrada ($${calculo.abonado.toLocaleString('es-AR')}) · Saldo en salón: $${calculo.saldo.toLocaleString('es-AR')}`
+                  : '\n💳 *Estado de pago:* Se abona en el salón'
+        const direccionSalon =
+            config?.cms?.footer?.direccion || config?.direccion || DIRECCION_SALON_DEFAULT
         const texto = renderizarPlantillaWhatsApp(
             'confirmacion_turno',
             {
@@ -404,13 +421,16 @@ export default function DarTurnoClienteModal({
                 fecha: fechaFmt,
                 horario: turnoCreadoInfo.horario,
                 servicio: servNombre,
-                adicionales: adicTxt,
+                adicionales: `${adicTxt}${descTxt}`,
                 total: `$${turnoCreadoInfo.totalFinal.toLocaleString('es-AR')}`,
-                link
+                pago_info: pagoInfo,
+                direccion: direccionSalon,
+                link,
+                firma: obtenerFirmaSalon(nombreNegocio)
             },
             config?.plantillas_whatsapp
         )
-        const url = `https://wa.me/${celularParaWhatsapp(cliente.celularDisplay)}?text=${encodeURIComponent(texto)}`
+        const url = construirUrlWhatsApp(celularParaWhatsapp(cliente.celularDisplay), texto)
         abrirWhatsAppSeguro(url)
         onClose()
     }

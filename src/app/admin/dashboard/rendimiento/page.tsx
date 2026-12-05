@@ -39,6 +39,8 @@ export default async function AdminRendimientoPage() {
             <RendimientoClient
                 reservas={reservasRes.data || []}
                 giftCards={giftCards}
+                nombreNegocio={configData.nombre_negocio}
+                plantillasWhatsapp={configData.plantillas_whatsapp}
             />
         </div>
     )

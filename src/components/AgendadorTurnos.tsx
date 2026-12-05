@@ -13,7 +13,7 @@ import CalendarioReserva from './CalendarioReserva'
 import WhatsAppActionPrompt, { abrirWhatsAppSeguro } from './ui/WhatsAppActionPrompt'
 import PlanillaSaludWidget from './PlanillaSaludWidget'
 import ScrollReveal from './ui/ScrollReveal'
-import { renderizarPlantillaWhatsApp } from '@/lib/whatsapp-templates'
+import { construirUrlWhatsApp, renderizarPlantillaWhatsApp } from '@/lib/whatsapp-templates'
 import {
     getHorariosDelDia,
     formatearDuracionLegible,
@@ -392,7 +392,7 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
                       (config as any)?.plantillas_whatsapp
                   )
         return {
-            url: `https://wa.me/${numero}?text=${encodeURIComponent(msg)}`,
+            url: construirUrlWhatsApp(numero, msg),
             texto: msg
         }
     }

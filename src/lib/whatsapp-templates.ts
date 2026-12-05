@@ -40,6 +40,14 @@ export interface DefinicionPlantillaWpp {
     textoDefault: string
 }
 
+export const DIRECCION_SALON_DEFAULT =
+    'Bartolomé Mitre 155, B° 25 de Mayo • Lules, Tucumán'
+
+export function obtenerFirmaSalon(nombreNegocio?: string | null): string {
+    const base = (nombreNegocio || 'Pintaditas Nails Art').trim()
+    return base.toLowerCase().includes('mili') ? base : `${base} by Mili Tripolone`
+}
+
 export const EMOJIS_ELEGANTES_WPP: { grupo: string; emojis: string[] }[] = [
     {
         grupo: 'Uñas & Belleza',
@@ -74,22 +82,42 @@ export const CATALOGO_PLANTILLAS_WPP: DefinicionPlantillaWpp[] = [
             { key: 'fecha', label: 'Fecha (DD/MM/YYYY)', ejemplo: '11/12/2026' },
             { key: 'horario', label: 'Horario', ejemplo: '17:30' },
             { key: 'servicio', label: 'Servicio', ejemplo: 'Soft Gel con 2 Decos Simples' },
-            { key: 'adicionales', label: 'Adicionales (si hay)', ejemplo: '\n✨ Adicionales: Strass / Piedrería' },
+            {
+                key: 'adicionales',
+                label: 'Adicionales / Desc.',
+                ejemplo: '\n✨ *Adicionales:* Strass / Piedrería (+$1.500)'
+            },
             { key: 'total', label: 'Total estimado', ejemplo: '$27.000' },
-            { key: 'link', label: 'Link de seguimiento', ejemplo: 'https://pintaditas-nails.vercel.app/mi-turno/ABC123' }
+            {
+                key: 'pago_info',
+                label: 'Seña / Estado pago',
+                ejemplo: '\n💳 *Pago:* Seña $13.500 abonada · Resta $13.500'
+            },
+            { key: 'direccion', label: 'Dirección salón', ejemplo: DIRECCION_SALON_DEFAULT },
+            {
+                key: 'link',
+                label: 'Link de seguimiento',
+                ejemplo: 'https://pintaditas-nails.vercel.app/mi-turno/ABC123'
+            },
+            { key: 'firma', label: 'Firma oficial', ejemplo: 'Pintaditas Nails Art by Mili Tripolone' }
         ],
-        textoDefault: `¡Hola *{nombre}*! 💅✨
-Te confirmamos tu turno en *{negocio}*:
+        textoDefault: `¡Hola *{nombre}*! ✨💅
+Te confirmamos con mucho gusto tu turno en *{negocio}*:
 
+*Detalle de tu cita:*
 📅 *Fecha:* {fecha}
 ⏰ *Horario:* {horario} hs
 💎 *Servicio:* {servicio}{adicionales}
-💳 *Total estimado:* {total}
+💰 *Total estimado:* {total}{pago_info}
+📍 *Salón:* {direccion}
 
-Podés ver el detalle o gestionar tu cita desde aquí:
+📲 *Consultá o gestioná tu turno aquí:*
 {link}
 
-¡Te esperamos para mimarte! 🌸`
+¡Te esperamos para mimarte! 🌸
+
+Atentamente,
+*{firma}*`
     },
     {
         id: 'reprogramacion_turno',
@@ -100,22 +128,38 @@ Podés ver el detalle o gestionar tu cita desde aquí:
         variables: [
             { key: 'nombre', label: 'Nombre clienta', ejemplo: 'Marianela Torres' },
             { key: 'negocio', label: 'Nombre salón', ejemplo: 'Pintaditas Nails Art' },
+            {
+                key: 'cambio_anterior',
+                label: 'Turno anterior (si aplica)',
+                ejemplo: ' (anteriormente 11/12/2026 · 16:00 hs)'
+            },
             { key: 'fecha', label: 'Nueva fecha', ejemplo: '14/12/2026' },
             { key: 'horario', label: 'Nuevo horario', ejemplo: '16:00' },
             { key: 'servicio', label: 'Servicio', ejemplo: 'Capping en Polygel' },
-            { key: 'link', label: 'Link de seguimiento', ejemplo: 'https://pintaditas-nails.vercel.app/mi-turno/XYZ789' }
+            { key: 'direccion', label: 'Dirección salón', ejemplo: DIRECCION_SALON_DEFAULT },
+            {
+                key: 'link',
+                label: 'Link de seguimiento',
+                ejemplo: 'https://pintaditas-nails.vercel.app/mi-turno/XYZ789'
+            },
+            { key: 'firma', label: 'Firma oficial', ejemplo: 'Pintaditas Nails Art by Mili Tripolone' }
         ],
         textoDefault: `¡Hola *{nombre}*! 👋✨
-Te escribimos de *{negocio}* para confirmarte que tu turno fue reprogramado correctamente:
+Te escribimos de *{negocio}* para informarte que tu turno fue reprogramado correctamente{cambio_anterior}:
 
+*Nuevo detalle de tu cita:*
 📅 *Nueva fecha:* {fecha}
 ⏰ *Nuevo horario:* {horario} hs
 💅 *Servicio:* {servicio}
+📍 *Salón:* {direccion}
 
-Podés consultar tu comprobante actualizado en:
+📲 *Consultá tu comprobante actualizado o elegí otro horario aquí:*
 {link}
 
-¡Muchas gracias, te esperamos! 💖`
+¡Muchas gracias por tu comprensión, te esperamos! 🌸
+
+Atentamente,
+*{firma}*`
     },
     {
         id: 'recordatorio_24h',
@@ -126,22 +170,41 @@ Podés consultar tu comprobante actualizado en:
         variables: [
             { key: 'nombre', label: 'Nombre clienta', ejemplo: 'Rocío Méndez' },
             { key: 'negocio', label: 'Nombre salón', ejemplo: 'Pintaditas Nails Art' },
-            { key: 'fecha', label: 'Fecha del turno', ejemplo: '12/12/2026' },
+            { key: 'fecha', label: 'Fecha del turno', ejemplo: 'Sábado 12/12/2026' },
             { key: 'horario', label: 'Horario', ejemplo: '10:00' },
-            { key: 'servicio', label: 'Servicio', ejemplo: 'Esmaltado Semipermanente Liso' },
-            { key: 'link', label: 'Link de seguimiento', ejemplo: 'https://pintaditas-nails.vercel.app/mi-turno/QWE456' }
+            { key: 'servicio', label: 'Servicio y adicionales', ejemplo: 'Esmaltado Semipermanente Liso' },
+            { key: 'total', label: 'Total estimado', ejemplo: '$19.000' },
+            {
+                key: 'pago_info',
+                label: 'Seña / Saldo',
+                ejemplo: '\n💳 *Estado:* Seña $9.500 · Resta $9.500'
+            },
+            { key: 'direccion', label: 'Dirección salón', ejemplo: DIRECCION_SALON_DEFAULT },
+            {
+                key: 'link',
+                label: 'Link de seguimiento',
+                ejemplo: 'https://pintaditas-nails.vercel.app/mi-turno/QWE456'
+            },
+            { key: 'firma', label: 'Firma oficial', ejemplo: 'Pintaditas Nails Art by Mili Tripolone' }
         ],
         textoDefault: `¡Hola *{nombre}*! 🌸✨
-Te recordamos con mucho cariño tu turno en *{negocio}*:
+Te recordamos con mucho cariño tu próximo turno en *{negocio}*:
 
+*Detalle de tu cita:*
 📅 *Fecha:* {fecha}
 ⏰ *Horario:* {horario} hs
 💅 *Servicio:* {servicio}
+💰 *Total estimado:* {total}{pago_info}
+📍 *Salón:* {direccion}
 
-Por favor confirmame si asistís con normalidad. Si necesitás ver el detalle de tu cita:
+Por favor, ¿nos confirmás respondiendo a este mensaje si asistís con normalidad?
+📲 *Detalle o gestión de tu cita:*
 {link}
 
-¡Te esperamos! 💖`
+¡Te esperamos para mimarte! 💖
+
+Atentamente,
+*{firma}*`
     },
     {
         id: 'imprevisto_masivo',
@@ -155,15 +218,23 @@ Por favor confirmame si asistís con normalidad. Si necesitás ver el detalle de
             { key: 'servicio', label: 'Servicio', ejemplo: 'Soft Gel Lisas' },
             { key: 'fecha_anterior', label: 'Fecha original', ejemplo: '11/12/2026' },
             { key: 'horario_anterior', label: 'Horario original', ejemplo: '16:00' },
-            { key: 'link', label: 'Link para reprogramar', ejemplo: 'https://pintaditas-nails.vercel.app/mi-turno/RTY321' }
+            {
+                key: 'link',
+                label: 'Link para reprogramar',
+                ejemplo: 'https://pintaditas-nails.vercel.app/mi-turno/RTY321'
+            },
+            { key: 'firma', label: 'Firma oficial', ejemplo: 'Pintaditas Nails Art by Mili Tripolone' }
         ],
         textoDefault: `¡Hola *{nombre}*! 👋
-Te escribimos de *{negocio}*. Surgió un imprevisto con tu turno de *{servicio}* del día *{fecha_anterior}* a las *{horario_anterior} hs*.
+Te escribimos de *{negocio}* para pedirte mil disculpas: surgió un imprevisto en el salón que afecta tu turno de *{servicio}* programado para el *{fecha_anterior}* a las *{horario_anterior} hs*.
 
-Por favor elegí el nuevo día y horario que te quede más cómodo desde nuestro calendario en vivo:
+Para tu mayor comodidad, habilitamos tu enlace personal para que elijas sin costo el nuevo día y horario que mejor se adapte a vos desde nuestra agenda en vivo:
 👉 {link}
 
-¡Mil disculpas por las molestias y muchas gracias por tu comprensión! 💅✨`
+Agradecemos muchísimo tu comprensión y paciencia. 🌸
+
+Atentamente,
+*{firma}*`
     },
     {
         id: 'solicitud_web_turno',
@@ -176,20 +247,28 @@ Por favor elegí el nuevo día y horario que te quede más cómodo desde nuestro
             { key: 'nombre', label: 'Nombre clienta', ejemplo: 'Atzori Nicole' },
             { key: 'negocio', label: 'Nombre salón', ejemplo: 'Pintaditas Nails Art' },
             { key: 'servicio', label: 'Servicio', ejemplo: 'Capping en Polygel ($25.000)' },
-            { key: 'adicionales', label: 'Adicionales', ejemplo: '\n*Adicionales:* Efecto Cat Eye (+$2.000)' },
-            { key: 'total', label: 'Total', ejemplo: '\n*Total estimado:* $27.000' },
+            {
+                key: 'adicionales',
+                label: 'Adicionales',
+                ejemplo: '\n• *Adicionales:* Efecto Cat Eye (+$2.000)'
+            },
+            { key: 'total', label: 'Total y Voucher', ejemplo: '\n• *Total estimado:* $27.000' },
             { key: 'fecha', label: 'Fecha', ejemplo: '15/12/2026' },
             { key: 'horario', label: 'Horario', ejemplo: '17:30' },
-            { key: 'link', label: 'Link seguimiento', ejemplo: '\n*Seguimiento:* https://pintaditas-nails.vercel.app/mi-turno/AAA111' }
+            {
+                key: 'link',
+                label: 'Link seguimiento',
+                ejemplo: '\n📲 *Seguimiento:* https://pintaditas-nails.vercel.app/mi-turno/AAA111'
+            }
         ],
-        textoDefault: `*SOLICITUD DE TURNO — {negocio}* 💅✨
+        textoDefault: `✨ *SOLICITUD DE TURNO — {negocio}* ✨
 
-¡Hola! Solicité un turno desde la web:
+¡Hola! Solicité un turno desde la página web:
 • *Clienta:* {nombre}
 • *Servicio:* {servicio}{adicionales}{total}
 • *Día y horario:* {fecha} a las {horario} hs.{link}
 
-¡Muchas gracias! 🌸`
+¡Muchas gracias, quedo a disposición! 🌸`
     },
 
     // ==================== B. CLIENTES, FIDELIZACIÓN Y SALUD ====================
@@ -203,23 +282,59 @@ Por favor elegí el nuevo día y horario que te quede más cómodo desde nuestro
         variables: [
             { key: 'nombre', label: 'Nombre clienta', ejemplo: 'Leticia Pérez' },
             { key: 'negocio', label: 'Nombre salón', ejemplo: 'Pintaditas Nails Art' },
-            { key: 'dias', label: 'Días transcurridos', ejemplo: '20' }
+            { key: 'dias', label: 'Días transcurridos', ejemplo: '20' },
+            {
+                key: 'ultimo_servicio',
+                label: 'Último servicio (si hay)',
+                ejemplo: ' (*Soft Gel con 2 Decos Simples*)'
+            },
+            {
+                key: 'url_reserva',
+                label: 'Web de reservas',
+                ejemplo: 'https://pintaditas-nails.vercel.app'
+            },
+            { key: 'firma', label: 'Firma oficial', ejemplo: 'Pintaditas Nails Art by Mili Tripolone' }
         ],
-        textoDefault: `¡Hola *{nombre}*! 👋✨
-Te escribimos de *{negocio}*. Ya pasaron unos {dias} días desde tu último servicio y queríamos consultarte si te gustaría agendar tu próximo turno de mantenimiento / service para mantener tus uñas impecables. 💅💖`
+        textoDefault: `¡Hola *{nombre}*! 🌸✨
+Te escribimos de *{negocio}*. Ya pasaron *{dias} días* desde tu última visita{ultimo_servicio} y es el momento ideal para realizar tu *service / mantenimiento* y mantener tus uñas sanas, firmes e impecables. 💅💎
+
+Podés reservar tu próximo horario directamente desde nuestra web:
+📲 {url_reserva}
+o respondernos a este WhatsApp para coordinar el día que te quede más cómodo.
+
+¡Será un placer volver a recibirte! 💖
+
+Atentamente,
+*{firma}*`
     },
     {
         id: 'saludo_cumpleanos',
         categoria: 'clientes',
         titulo: 'Saludo y Beneficio de Cumpleaños',
         descripcion: 'Se envía a las clientas que cumplen años para saludarlas y ofrecer beneficio.',
-        dondeSeUsa: 'Clientes → Saludar Hoy',
+        dondeSeUsa: 'Clientes → Saludar Hoy · Modal de Turno',
         variables: [
             { key: 'nombre', label: 'Nombre clienta', ejemplo: 'Sofía Gómez' },
-            { key: 'negocio', label: 'Nombre salón', ejemplo: 'Pintaditas Nails Art' }
+            { key: 'negocio', label: 'Nombre salón', ejemplo: 'Pintaditas Nails Art' },
+            {
+                key: 'url_reserva',
+                label: 'Web de reservas',
+                ejemplo: 'https://pintaditas-nails.vercel.app'
+            },
+            { key: 'firma', label: 'Firma oficial', ejemplo: 'Pintaditas Nails Art by Mili Tripolone' }
         ],
-        textoDefault: `¡Hola *{nombre}*! 🎂✨
-Desde *{negocio}* queremos desearte un muy feliz cumpleaños y regalarte un beneficio especial en tu próximo turno con nosotras. ¡Escribinos cuando quieras coordinar tu día! 💅🎉`
+        textoDefault: `¡Muy feliz cumpleaños, *{nombre}*! 🎂✨🌸
+
+Desde *{negocio}* queremos desearte un día maravilloso y celebrar con vos regalándote un *beneficio especial de cumpleaños* en tu próximo turno con nosotras. 🎁💅
+
+Cuando quieras mimarte y lucir unas uñas preciosas, podés elegir tu horario aquí:
+📲 {url_reserva}
+o escribirnos directo a este WhatsApp.
+
+¡Que disfrutes muchísimo tu día! 🥂💖
+
+Con cariño,
+*{firma}*`
     },
     {
         id: 'planilla_pre_turno',
@@ -230,14 +345,30 @@ Desde *{negocio}* queremos desearte un muy feliz cumpleaños y regalarte un bene
         variables: [
             { key: 'nombre', label: 'Nombre clienta', ejemplo: 'Marianela Torres' },
             { key: 'negocio', label: 'Nombre salón', ejemplo: 'Pintaditas Nails Art' },
-            { key: 'link', label: 'Enlace a Planilla', ejemplo: 'https://pintaditas-nails.vercel.app/ficha-salud?tel=381...' }
+            {
+                key: 'proximo_turno',
+                label: 'Próximo turno (si tiene)',
+                ejemplo: ' del *05/12/2026 a las 10:00 hs*'
+            },
+            {
+                key: 'link',
+                label: 'Enlace a Planilla',
+                ejemplo: 'https://pintaditas-nails.vercel.app/ficha-salud?tel=381...'
+            },
+            { key: 'firma', label: 'Firma oficial', ejemplo: 'Pintaditas Nails Art by Mili Tripolone' }
         ],
         textoDefault: `¡Hola *{nombre}*! 💅🩺
-Te compartimos el enlace de tu *Planilla Pre-Turno obligatoria* de *{negocio}* para cuidar la salud de tus uñas y adaptar los productos de forma segura antes de tu cita:
+Antes de tu cita{proximo_turno} en *{negocio}*, te compartimos el enlace de tu *Planilla Pre-Turno de Salud* obligatoria.
 
-👉 {link}
+Solo te toma *2 minutos* y se completa una única vez: nos ayuda a cuidar la salud de tus manos y uñas y adaptar los productos de forma segura para vos. ✨
 
-¡Muchas gracias! 🌸`
+👉 *Completala aquí:*
+{link}
+
+¡Muchas gracias, te esperamos! 🌸
+
+Atentamente,
+*{firma}*`
     },
     {
         id: 'contacto_directo',
@@ -247,9 +378,21 @@ Te compartimos el enlace de tu *Planilla Pre-Turno obligatoria* de *{negocio}* p
         dondeSeUsa: 'Clientes → WhatsApp · Rendimiento → WhatsApp',
         variables: [
             { key: 'nombre', label: 'Nombre clienta', ejemplo: 'Atzori Nicole' },
-            { key: 'negocio', label: 'Nombre salón', ejemplo: 'Pintaditas Nails Art' }
+            { key: 'negocio', label: 'Nombre salón', ejemplo: 'Pintaditas Nails Art' },
+            {
+                key: 'contexto',
+                label: 'Contexto / Turno (si hay)',
+                ejemplo: ' por tu turno del *05/12/2026 a las 18:00 hs*'
+            },
+            { key: 'firma', label: 'Firma oficial', ejemplo: 'Pintaditas Nails Art by Mili Tripolone' }
         ],
-        textoDefault: `¡Hola *{nombre}*! 👋✨ Te escribimos de *{negocio}*. 💅`
+        textoDefault: `¡Hola *{nombre}*! 🌸✨
+Te escribimos de *{negocio}*{contexto}. ¿Cómo estás?
+
+Quedamos a tu entera disposición para lo que necesites. 💅💖
+
+Atentamente,
+*{firma}*`
     },
 
     // ==================== C. GIFT CARDS ====================
@@ -262,14 +405,26 @@ Te compartimos el enlace de tu *Planilla Pre-Turno obligatoria* de *{negocio}* p
         dondeSeUsa: 'Gift Cards → Guardar y Enviar / Enviar Regalo / Copiar Regalo',
         variables: [
             { key: 'para_nombre', label: 'Agasajada', ejemplo: 'Matilda Ramos' },
-            { key: 'de_parte_de', label: 'De parte de (si hay)', ejemplo: '• *Obsequio de:* Francisco Racedo\n' },
+            {
+                key: 'de_parte_de',
+                label: 'De parte de (si hay)',
+                ejemplo: '• *Obsequio de:* Francisco Racedo\n'
+            },
             { key: 'negocio', label: 'Nombre salón', ejemplo: 'Pintaditas Nails Art' },
             { key: 'codigo', label: 'Código GC', ejemplo: 'GC-R8M3G9' },
             { key: 'servicio', label: 'Servicio', ejemplo: 'Soft Gel con 2 Decos Simples' },
-            { key: 'adicionales', label: 'Adicionales (si hay)', ejemplo: '• *Adicionales incluidos:* Strass / Piedrería\n' },
+            {
+                key: 'adicionales',
+                label: 'Adicionales (si hay)',
+                ejemplo: '• *Adicionales incluidos:* Strass / Piedrería\n'
+            },
             { key: 'valido_hasta', label: 'Válido hasta', ejemplo: '19/01/2027' },
-            { key: 'direccion', label: 'Dirección salón', ejemplo: 'Bartolomé Mitre 155, Lules, Tucumán' },
-            { key: 'url_reserva', label: 'Web de reservas', ejemplo: 'https://pintaditas-nails.vercel.app' },
+            { key: 'direccion', label: 'Dirección salón', ejemplo: DIRECCION_SALON_DEFAULT },
+            {
+                key: 'url_reserva',
+                label: 'Web de reservas',
+                ejemplo: 'https://pintaditas-nails.vercel.app'
+            },
             { key: 'firma', label: 'Firma oficial', ejemplo: 'Pintaditas Nails Art by Mili Tripolone' }
         ],
         textoDefault: `✨ *GIFT CARD DE REGALO* ✨
@@ -306,9 +461,17 @@ Atentamente,
             { key: 'negocio', label: 'Nombre salón', ejemplo: 'Pintaditas Nails Art' },
             { key: 'codigo', label: 'Código GC', ejemplo: 'GC-NDM334' },
             { key: 'servicio', label: 'Servicio elegido', ejemplo: 'Soft Gel con 2 Decos Simples' },
-            { key: 'adicionales', label: 'Adicionales (si hay)', ejemplo: '\n✨ *Adicionales incluidos:* Strass / Piedrería' },
+            {
+                key: 'adicionales',
+                label: 'Adicionales (si hay)',
+                ejemplo: '\n✨ *Adicionales incluidos:* Strass / Piedrería'
+            },
             { key: 'fecha_hora', label: 'Fecha y hora arg.', ejemplo: '05/12/2026, 15:00' },
-            { key: 'bloque_pago', label: 'Detalle importe/pago', ejemplo: '💰 *Importe confirmado:* $25.500 (Transferencia)' },
+            {
+                key: 'bloque_pago',
+                label: 'Detalle importe/pago',
+                ejemplo: '💰 *Importe confirmado:* $25.500 (Transferencia)'
+            },
             { key: 'firma', label: 'Firma oficial', ejemplo: 'Pintaditas Nails Art by Mili Tripolone' }
         ],
         textoDefault: `¡Hola *{de_parte_de}*! 👋✨
@@ -334,17 +497,28 @@ Atentamente,
             { key: 'de_parte_de', label: 'Comprador/a', ejemplo: 'Francisco Racedo' },
             { key: 'negocio', label: 'Nombre salón', ejemplo: 'Pintaditas Nails Art' },
             { key: 'servicio', label: 'Servicio', ejemplo: 'Soft Gel Lisas' },
-            { key: 'adicionales', label: 'Adicionales (si hay)', ejemplo: '\n• *Adicionales:* Efecto Cat Eye' },
-            { key: 'monto', label: 'Valor estimado (si hay)', ejemplo: '\n• *Valor estimado:* $26.000' },
+            {
+                key: 'adicionales',
+                label: 'Adicionales (si hay)',
+                ejemplo: '\n• *Adicionales:* Efecto Cat Eye'
+            },
+            {
+                key: 'monto',
+                label: 'Valor estimado (si hay)',
+                ejemplo: '\n• *Valor estimado:* $26.000'
+            },
             { key: 'valido_hasta', label: 'Válido hasta', ejemplo: '19/01/2027' }
         ],
-        textoDefault: `¡Hola! 🌸 Quiero solicitar una *GIFT CARD DE REGALO* de *{negocio}* 🎁✨
+        textoDefault: `✨ *SOLICITUD DE GIFT CARD — {negocio}* ✨
+
+¡Hola! Quiero encargar una *Gift Card de Regalo* 🎁:
 • *Código de solicitud:* {codigo}
 • *Para:* {para_nombre}
 • *De parte de:* {de_parte_de}
 • *Vale por:* {servicio}{adicionales}{monto}
 • *Válido hasta:* {valido_hasta}
-¿Me pasás los datos para abonarla y activar el regalo? ¡Muchas gracias! 💕`
+
+¿Me podrías pasar los datos para realizar el pago y activar el obsequio? ¡Muchas gracias! 🌸`
     }
 ]
 

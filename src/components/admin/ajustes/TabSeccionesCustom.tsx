@@ -14,7 +14,9 @@ import {
     Check,
     Palette,
     ArrowUpRight,
-    Compass
+    Compass,
+    ChevronUp,
+    ChevronDown
 } from 'lucide-react'
 import {
     CMSContenido,
@@ -84,6 +86,7 @@ const OPCIONES_ESTILOS: {
 
 export default function TabSeccionesCustom({
     cms,
+    setCms,
     subirArchivoMultimedia,
     subiendoArchivo,
     guardandoCMS,
@@ -92,6 +95,45 @@ export default function TabSeccionesCustom({
     actualizarSeccionPersonalizada,
     eliminarSeccionPersonalizada
 }: TabSeccionesCustomProps) {
+    const moverSeccion = (idx: number, delta: -1 | 1) => {
+        const target = idx + delta
+        if (target < 0 || target >= cms.secciones_personalizadas.length) return
+        setCms(prev => {
+            const arr = [...prev.secciones_personalizadas]
+            const [item] = arr.splice(idx, 1)
+            arr.splice(target, 0, item)
+            return { ...prev, secciones_personalizadas: arr }
+        })
+    }
+
+    const agregarItemSeccion = (sec: SeccionPersonalizada) => {
+        const nuevos = [
+            ...(sec.items || []),
+            {
+                id: `it_${Date.now()}`,
+                icono: '✨',
+                titulo: 'Nuevo Beneficio',
+                descripcion: 'Descripción breve del beneficio.'
+            }
+        ]
+        actualizarSeccionPersonalizada(sec.id, { items: nuevos })
+    }
+
+    const actualizarItemSeccion = (
+        sec: SeccionPersonalizada,
+        itemId: string,
+        cambios: { icono?: string; titulo?: string; descripcion?: string }
+    ) => {
+        const nuevos = (sec.items || []).map(it =>
+            it.id === itemId ? { ...it, ...cambios } : it
+        )
+        actualizarSeccionPersonalizada(sec.id, { items: nuevos })
+    }
+
+    const eliminarItemSeccion = (sec: SeccionPersonalizada, itemId: string) => {
+        const nuevos = (sec.items || []).filter(it => it.id !== itemId)
+        actualizarSeccionPersonalizada(sec.id, { items: nuevos })
+    }
     const inputCls =
         'w-full bg-stone-50 border border-stone-200/90 rounded-xl px-3.5 py-2.5 text-xs text-stone-900 placeholder:text-stone-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-400 font-medium'
     const labelCls =
@@ -178,7 +220,29 @@ export default function TabSeccionesCustom({
                                 </div>
                             </div>
 
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-1.5">
+                                {cms.secciones_personalizadas.length > 1 && (
+                                    <div className="flex items-center gap-1 mr-1">
+                                        <button
+                                            type="button"
+                                            disabled={idx === 0}
+                                            onClick={() => moverSeccion(idx, -1)}
+                                            title="Subir sección"
+                                            className="p-1.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-100 text-stone-600 disabled:opacity-35 cursor-pointer"
+                                        >
+                                            <ChevronUp className="w-3.5 h-3.5" />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={idx === cms.secciones_personalizadas.length - 1}
+                                            onClick={() => moverSeccion(idx, 1)}
+                                            title="Bajar sección"
+                                            className="p-1.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-100 text-stone-600 disabled:opacity-35 cursor-pointer"
+                                        >
+                                            <ChevronDown className="w-3.5 h-3.5" />
+                                        </button>
+                                    </div>
+                                )}
                                 <button
                                     type="button"
                                     onClick={() =>
@@ -186,7 +250,7 @@ export default function TabSeccionesCustom({
                                             visible: !sec.visible
                                         })
                                     }
-                                    className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
+                                    className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
                                         sec.visible
                                             ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
                                             : 'bg-stone-100 text-stone-600 border border-stone-200'
@@ -205,48 +269,126 @@ export default function TabSeccionesCustom({
                                 <button
                                     type="button"
                                     onClick={() => eliminarSeccionPersonalizada(sec.id)}
-                                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 flex items-center gap-1 transition"
+                                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 flex items-center gap-1 transition cursor-pointer"
                                 >
                                     <Trash2 className="w-3.5 h-3.5" /> Eliminar
                                 </button>
                             </div>
                         </div>
 
-                        {/* LIVE MINI-PREVIEW DE LA SECCIÓN PERSONALIZADA */}
-                        <div className="p-5 rounded-2xl bg-stone-50 border border-stone-200/90 space-y-2">
-                            <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-stone-600">
-                                <Eye className="w-3.5 h-3.5 text-rose-500" />
-                                Vista Previa del Bloque
-                            </span>
-                            <div className="p-6 rounded-2xl border border-stone-200/80 bg-white shadow-xs space-y-3">
-                                {sec.badge && (
-                                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200">
-                                        <IconoAnimadoRenderer
-                                            icono={sec.icono_animado || 'sparkles'}
-                                            className="w-3 h-3 text-rose-600"
-                                        />
-                                        {sec.badge}
+                        {/* LIVE MINI-PREVIEW FIEL AL ESTILO, MULTIMEDIA E ÍTEMS */}
+                        {(() => {
+                            const esOscuro = sec.estilo_fondo === 'espresso_luxury'
+                            const bgPreview =
+                                sec.estilo_fondo === 'espresso_luxury'
+                                    ? 'bg-[#231C19] border-stone-800 text-amber-50'
+                                    : sec.estilo_fondo === 'rose_gold_glow'
+                                      ? 'bg-gradient-to-br from-rose-100/90 via-pink-50 to-amber-50/70 border-rose-200 text-[#231C19]'
+                                      : sec.estilo_fondo === 'cristal_minimal'
+                                        ? 'bg-white border-stone-200 text-stone-900'
+                                        : 'bg-[#FAF6F2] border-rose-200/80 text-[#231C19]'
+
+                            return (
+                                <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200/90 space-y-2">
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-stone-600">
+                                        <Eye className="w-3.5 h-3.5 text-rose-500" />
+                                        Vista Previa del Bloque
                                     </span>
-                                )}
-                                <h3 className="font-editorial text-2xl font-bold text-[#231C19]">
-                                    {sec.titulo}{' '}
-                                    <span className="italic font-normal text-rose-gold-gradient">
-                                        {sec.titulo_resaltado}
-                                    </span>
-                                </h3>
-                                {sec.descripcion && (
-                                    <p className="text-xs text-stone-600 max-w-xl">
-                                        {sec.descripcion}
-                                    </p>
-                                )}
-                                {sec.boton_texto && (
-                                    <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-xs mt-2">
-                                        {sec.boton_texto}
-                                        <ArrowUpRight className="w-3.5 h-3.5" />
-                                    </span>
-                                )}
-                            </div>
-                        </div>
+                                    <div
+                                        className={`p-5 rounded-2xl border shadow-xs space-y-3 ${bgPreview}`}
+                                    >
+                                        {sec.badge && (
+                                            <span
+                                                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                                                    esOscuro
+                                                        ? 'bg-white/10 text-amber-200 border-amber-300/30'
+                                                        : 'bg-rose-50 text-rose-700 border-rose-200'
+                                                }`}
+                                            >
+                                                <IconoAnimadoRenderer
+                                                    icono={sec.icono_animado || 'sparkles'}
+                                                    className="w-3 h-3"
+                                                />
+                                                {sec.badge}
+                                            </span>
+                                        )}
+                                        <h3
+                                            className={`font-editorial text-2xl font-bold ${
+                                                esOscuro ? 'text-white' : 'text-[#231C19]'
+                                            }`}
+                                        >
+                                            {sec.titulo}{' '}
+                                            <span className="italic font-normal text-rose-gold-gradient">
+                                                {sec.titulo_resaltado}
+                                            </span>
+                                        </h3>
+                                        {sec.descripcion && (
+                                            <p
+                                                className={`text-xs max-w-xl ${
+                                                    esOscuro ? 'text-stone-300' : 'text-stone-600'
+                                                }`}
+                                            >
+                                                {sec.descripcion}
+                                            </p>
+                                        )}
+                                        {sec.media_tipo !== 'ninguno' && sec.media_url && (
+                                            <div className="rounded-xl overflow-hidden max-w-xs border border-black/10">
+                                                {sec.media_tipo === 'video' ? (
+                                                    <video
+                                                        src={sec.media_url}
+                                                        className="w-full h-36 object-cover bg-black"
+                                                        muted
+                                                        playsInline
+                                                        controls
+                                                    />
+                                                ) : (
+                                                    <img
+                                                        src={sec.media_url}
+                                                        alt={sec.titulo || 'Vista previa'}
+                                                        className="w-full h-36 object-cover"
+                                                    />
+                                                )}
+                                            </div>
+                                        )}
+                                        {(sec.items || []).length > 0 && (
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                                                {(sec.items || []).map(it => (
+                                                    <div
+                                                        key={it.id}
+                                                        className={`p-2.5 rounded-xl border text-xs ${
+                                                            esOscuro
+                                                                ? 'bg-white/10 border-white/15 text-stone-100'
+                                                                : 'bg-white/90 border-stone-200/80 text-stone-800'
+                                                        }`}
+                                                    >
+                                                        <p className="font-bold">
+                                                            {it.icono} {it.titulo}
+                                                        </p>
+                                                        {it.descripcion && (
+                                                            <p
+                                                                className={`text-[11px] mt-0.5 ${
+                                                                    esOscuro
+                                                                        ? 'text-stone-300'
+                                                                        : 'text-stone-500'
+                                                                }`}
+                                                            >
+                                                                {it.descripcion}
+                                                            </p>
+                                                        )}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                        {sec.boton_texto && (
+                                            <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-xs mt-1">
+                                                {sec.boton_texto}
+                                                <ArrowUpRight className="w-3.5 h-3.5" />
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                            )
+                        })()}
 
                         {/* Controles de Configuración de la Sección */}
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -510,6 +652,82 @@ export default function TabSeccionesCustom({
                                     className={inputCls}
                                 />
                             </div>
+                        </div>
+
+                        {/* Editor de Tarjetas de Beneficios / Ítems */}
+                        <div className="pt-3 border-t border-stone-100 space-y-3">
+                            <div className="flex items-center justify-between gap-2">
+                                <label className="text-[11px] font-bold text-stone-700 uppercase tracking-wider">
+                                    Tarjetas de Beneficios / Ítems ({(sec.items || []).length})
+                                </label>
+                                <button
+                                    type="button"
+                                    onClick={() => agregarItemSeccion(sec)}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold transition cursor-pointer"
+                                >
+                                    <Plus className="w-3.5 h-3.5" />
+                                    Agregar Tarjeta
+                                </button>
+                            </div>
+
+                            {(sec.items || []).length === 0 ? (
+                                <p className="text-xs text-stone-400 italic">
+                                    Sin tarjetas de beneficios (la sección mostrará solo título,
+                                    descripción, media y botón).
+                                </p>
+                            ) : (
+                                <div className="space-y-2.5">
+                                    {(sec.items || []).map(it => (
+                                        <div
+                                            key={it.id}
+                                            className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-stone-50/90 border border-stone-200/80 rounded-2xl p-3"
+                                        >
+                                            <input
+                                                type="text"
+                                                maxLength={6}
+                                                value={it.icono}
+                                                onChange={e =>
+                                                    actualizarItemSeccion(sec, it.id, {
+                                                        icono: e.target.value
+                                                    })
+                                                }
+                                                placeholder="💅"
+                                                className="sm:col-span-2 text-center bg-white border border-stone-200 rounded-xl px-2 py-2 text-sm"
+                                            />
+                                            <input
+                                                type="text"
+                                                value={it.titulo}
+                                                onChange={e =>
+                                                    actualizarItemSeccion(sec, it.id, {
+                                                        titulo: e.target.value
+                                                    })
+                                                }
+                                                placeholder="Título del beneficio"
+                                                className="sm:col-span-4 bg-white border border-stone-200 rounded-xl px-3 py-2 text-xs font-bold text-stone-900"
+                                            />
+                                            <input
+                                                type="text"
+                                                value={it.descripcion}
+                                                onChange={e =>
+                                                    actualizarItemSeccion(sec, it.id, {
+                                                        descripcion: e.target.value
+                                                    })
+                                                }
+                                                placeholder="Descripción breve"
+                                                className="sm:col-span-5 bg-white border border-stone-200 rounded-xl px-3 py-2 text-xs text-stone-700"
+                                            />
+                                            <button
+                                                type="button"
+                                                onClick={() => eliminarItemSeccion(sec, it.id)}
+                                                title="Quitar tarjeta"
+                                                className="sm:col-span-1 p-2 rounded-xl bg-white hover:bg-red-50 text-red-500 border border-stone-200 hover:border-red-200 flex items-center justify-center cursor-pointer"
+                                            >
+                                                <Trash2 className="w-3.5 h-3.5" />
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                         </div>
                     </div>
                 ))

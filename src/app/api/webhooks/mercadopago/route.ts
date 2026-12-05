@@ -61,7 +61,11 @@ export async function POST(request: Request) {
         }
 
         const webhookSecret = (process.env.MP_WEBHOOK_SECRET || '').trim()
-        if (webhookSecret && !verificarFirmaMercadoPago(request, paymentId, webhookSecret)) {
+        if (!webhookSecret) {
+            console.error('[Webhook MP] MP_WEBHOOK_SECRET no configurado. Rechazando por seguridad (Fail-Closed).')
+            return NextResponse.json({ error: 'Webhook secret no configurado' }, { status: 500 })
+        }
+        if (!verificarFirmaMercadoPago(request, paymentId, webhookSecret)) {
             return NextResponse.json({ error: 'Firma de webhook inválida' }, { status: 401 })
         }
 
@@ -103,7 +107,7 @@ export async function POST(request: Request) {
         }
 
         const supabase = createServiceClient()
-        let query = supabase.from('reservas').select('id, estado_pago')
+        let query = supabase.from('reservas').select('id, estado, estado_pago, monto_sena')
 
         if (preferenceId && extRef) {
             query = query.or(
@@ -124,13 +128,40 @@ export async function POST(request: Request) {
             return NextResponse.json({ received: true, note: 'Reserva no encontrada' }, { status: 200 })
         }
 
-        if (reserva.estado_pago === 'pagado_sena') {
+        if (reserva.estado_pago === 'pagado_sena' || reserva.estado_pago === 'pagado_total') {
             return NextResponse.json({ received: true, note: 'Ya procesado' }, { status: 200 })
+        }
+
+        const montoPagado = Number(payment.transaction_amount)
+        const montoEsperado = Number(reserva.monto_sena || 0)
+        if (
+            !Number.isFinite(montoPagado) ||
+            montoPagado <= 0 ||
+            (montoEsperado > 0 && montoPagado + 1 < montoEsperado)
+        ) {
+            console.error('[Webhook MP] Monto pagado insuficiente:', {
+                reservaId: reserva.id,
+                montoPagado,
+                montoEsperado
+            })
+            return NextResponse.json(
+                { error: 'Monto pagado no coincide con la seña requerida' },
+                { status: 400 }
+            )
+        }
+
+        const updateFields: Record<string, unknown> = {
+            estado_pago: 'pagado_sena',
+            metodo_pago: 'Mercado Pago',
+            monto_sena: Math.round(montoPagado)
+        }
+        if (reserva.estado === 'pendiente') {
+            updateFields.estado = 'confirmado'
         }
 
         const { error: updateError } = await supabase
             .from('reservas')
-            .update({ estado_pago: 'pagado_sena' })
+            .update(updateFields)
             .eq('id', reserva.id)
 
         if (updateError) {

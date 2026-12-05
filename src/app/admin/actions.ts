@@ -113,20 +113,53 @@ export async function reprogramarTurno(
             return { error: 'Turno no encontrado' }
         }
 
-        const { data: posiblesOcupados } = await supabaseAdmin
-            .from('reservas')
-            .select('id, estado, mp_preference_id')
-            .eq('fecha', fechaStrict)
-            .in('horario', [horaNorm, `${horaNorm}:00`])
-            .neq('id', turnoId)
+        const meta = parseReservaMeta(actual.mp_preference_id, actual.id)
 
-        if ((posiblesOcupados || []).some(r => esTurnoActivoEnGrilla(r))) {
+        const [{ data: reservasDia }, cfg] = await Promise.all([
+            supabaseAdmin
+                .from('reservas')
+                .select('id, horario, estado, mp_preference_id')
+                .eq('fecha', fechaStrict)
+                .neq('id', turnoId),
+            getConfigCompleta()
+        ])
+
+        const horariosDia = getHorariosDelDia(fechaStrict, cfg).horarios
+        const ocupadosDia = new Set<string>()
+        for (const r of reservasDia || []) {
+            if (!esTurnoActivoEnGrilla(r)) continue
+            const h = (r.horario || '').replace(/^~/, '').split('#')[0].substring(0, 5)
+            if (h) ocupadosDia.add(h)
+            const rMeta = parseReservaMeta(r.mp_preference_id, r.id)
+            if (rMeta.ocupaBloqueSiguiente) {
+                const idx = horariosDia.indexOf(h)
+                if (idx >= 0 && idx + 1 < horariosDia.length) {
+                    ocupadosDia.add(horariosDia[idx + 1])
+                }
+            }
+        }
+
+        if (ocupadosDia.has(horaNorm)) {
             return {
                 error: 'Ese horario acaba de ser reservado por alguien más. Por favor elegí otro.'
             }
         }
 
-        const meta = parseReservaMeta(actual.mp_preference_id, actual.id)
+        if (meta.ocupaBloqueSiguiente) {
+            const idxTarget = horariosDia.indexOf(horaNorm)
+            if (idxTarget < 0 || idxTarget + 1 >= horariosDia.length) {
+                return {
+                    error: 'No hay un bloque horario siguiente disponible para un servicio largo en ese horario.'
+                }
+            }
+            const bloqueSig = horariosDia[idxTarget + 1]
+            if (ocupadosDia.has(bloqueSig)) {
+                return {
+                    error: `El bloque siguiente (${bloqueSig} hs) ya está ocupado.`
+                }
+            }
+        }
+
         const nowIso = new Date().toISOString()
         const nuevoMeta = {
             ...meta,
@@ -150,6 +183,7 @@ export async function reprogramarTurno(
                 fecha: fechaStrict,
                 horario: horaNorm,
                 reprogramado: true,
+                notificacion_enviada: false,
                 mp_preference_id: serializeReservaMeta(nuevoMeta)
             })
             .eq('id', turnoId)

@@ -187,7 +187,17 @@ export async function POST(request: Request) {
         const nowIso = new Date().toISOString()
         const codigoPublico = generarCodigoPublico()
         const extraAdic = calcularTotalAdicionales(adicionalesValidos)
-        const totalBruto = Number(dbServicio.precio) + extraAdic
+        const precioServicioNum =
+            typeof dbServicio.precio === 'number'
+                ? dbServicio.precio
+                : parseInt(String(dbServicio.precio ?? '').replace(/\D/g, ''), 10) || 0
+        if (!Number.isFinite(precioServicioNum) || precioServicioNum <= 0) {
+            return NextResponse.json(
+                { error: 'El precio del servicio seleccionado no es válido.' },
+                { status: 400 }
+            )
+        }
+        const totalBruto = precioServicioNum + extraAdic
         const montoSena = Math.round(totalBruto * 0.5)
 
         let initPoint: string | null = null
@@ -269,6 +279,12 @@ export async function POST(request: Request) {
             .single()
 
         if (insertError || !inserted) {
+            if (insertError?.code === '23505') {
+                return NextResponse.json(
+                    { error: 'Ese horario acaba de ser tomado. Por favor seleccioná otro.' },
+                    { status: 409 }
+                )
+            }
             console.error('Insert reserva error:', insertError)
             return NextResponse.json(
                 { error: 'No se pudo registrar el turno. Intentá nuevamente.' },
@@ -282,7 +298,7 @@ export async function POST(request: Request) {
             cliente: nombre,
             fecha,
             horario
-        }).catch(() => {})
+        }).catch(err => console.error('Fallo en Realtime (reserva_nueva):', err))
 
         return NextResponse.json({
             success: true,

@@ -16,6 +16,8 @@ interface ReservaData {
     horario: string
     monto_sena: number
     metodo_pago: string
+    estado?: string
+    estado_pago?: string
 }
 
 function EstadoReservaContent() {
@@ -26,19 +28,52 @@ function EstadoReservaContent() {
 
     const [config, setConfig] = useState<Config | null>(null)
     const [reserva, setReserva] = useState<ReservaData | null>(null)
+    const [verificandoPago, setVerificandoPago] = useState(Boolean(preference_id))
     const [wppEnviado, setWppEnviado] = useState(false)
 
     useEffect(() => {
         fetch('/api/config').then(r => r.json()).then(data => setConfig(data)).catch(() => { })
-        if (preference_id) {
-            fetch(`/api/reservas/por-preferencia?preference_id=${preference_id}`)
-                .then(r => r.json())
-                .then(data => {
-                    if (data.reserva) setReserva(data.reserva)
-                })
-                .catch(() => { })
+        if (!preference_id) {
+            setVerificandoPago(false)
+            return
         }
-    }, [preference_id])
+
+        let cancelled = false
+        let intentos = 0
+
+        const consultarReserva = async () => {
+            try {
+                const res = await fetch(
+                    `/api/reservas/por-preferencia?preference_id=${encodeURIComponent(preference_id)}`,
+                    { cache: 'no-store' }
+                )
+                const data = await res.json()
+                if (!cancelled && data.reserva) {
+                    setReserva(data.reserva)
+                    const acreditado =
+                        data.reserva.estado_pago === 'pagado_sena' ||
+                        data.reserva.estado_pago === 'pagado_total'
+                    if (acreditado || intentos >= 3) {
+                        setVerificandoPago(false)
+                        return
+                    }
+                }
+            } catch {
+                // ignorar error transitorio
+            }
+            intentos++
+            if (!cancelled && intentos < 4 && status === 'approved') {
+                setTimeout(consultarReserva, 2500)
+            } else if (!cancelled) {
+                setVerificandoPago(false)
+            }
+        }
+
+        consultarReserva()
+        return () => {
+            cancelled = true
+        }
+    }, [preference_id, status])
 
     const getWhatsappUrl = () => {
         if (!config || !reserva) return '#'
@@ -56,7 +91,9 @@ function EstadoReservaContent() {
         return `https://wa.me/${numero}?text=${encodeURIComponent(msg)}`
     }
 
-    const isApproved = status === 'approved'
+    // Solo confirmamos pago aprobado si la base de datos realmente lo acreditó vía webhook
+    const isApproved =
+        reserva?.estado_pago === 'pagado_sena' || reserva?.estado_pago === 'pagado_total'
 
     return (
         <section className="min-h-screen py-24 bg-gradient-to-br from-pink-100 via-rose-50 to-orange-100 relative overflow-hidden flex items-center justify-center">
@@ -71,7 +108,19 @@ function EstadoReservaContent() {
                     transition={{ duration: 0.5 }}
                     className="bg-gradient-to-br from-pink-300/60 via-rose-200/60 to-orange-300/60 backdrop-blur-xl border border-white/60 shadow-2xl shadow-pink-900/10 rounded-[2rem] p-10 text-center"
                 >
-                    {isApproved ? (
+                    {verificandoPago ? (
+                        <div className="py-10">
+                            <div className="w-16 h-16 bg-amber-100 text-amber-600 rounded-full flex items-center justify-center mx-auto mb-5 text-2xl animate-pulse border border-amber-200">
+                                ⏳
+                            </div>
+                            <h2 className="text-2xl font-bold mb-3 text-[#2C2421]" style={{ fontFamily: 'serif' }}>
+                                Verificando acreditación del pago...
+                            </h2>
+                            <p className="text-[#2C2421]/80 font-light max-w-sm mx-auto text-sm">
+                                Estamos confirmando tu pago directamente con Mercado Pago. Esto demora solo unos segundos.
+                            </p>
+                        </div>
+                    ) : isApproved ? (
                         <>
                             <div className="w-20 h-20 bg-emerald-100 text-emerald-500 rounded-full flex items-center justify-center mx-auto mb-6 text-4xl shadow-inner border border-emerald-200">
                                 ✓

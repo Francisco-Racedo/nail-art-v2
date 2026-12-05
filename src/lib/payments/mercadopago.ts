@@ -25,11 +25,20 @@ export function validarOrigenSeguro(origin?: string | null): string {
     if (!origin) return defaultUrl
     try {
         const parsed = new URL(origin)
+        const allowedHosts = new Set<string>([
+            'localhost',
+            '127.0.0.1',
+            'pintaditas-nails.vercel.app'
+        ])
+        try {
+            allowedHosts.add(new URL(defaultUrl).hostname)
+        } catch {}
+
         if (
-            parsed.hostname === 'localhost' ||
-            parsed.hostname === '127.0.0.1' ||
-            parsed.hostname.endsWith('vercel.app') ||
-            parsed.hostname.includes('pintaditas')
+            (parsed.protocol === 'https:' ||
+                parsed.hostname === 'localhost' ||
+                parsed.hostname === '127.0.0.1') &&
+            allowedHosts.has(parsed.hostname)
         ) {
             return parsed.origin
         }
@@ -46,19 +55,26 @@ export async function crearPreferenciaMercadoPago(
     if (!token) {
         throw new Error('Falta Token de Mercado Pago (MP_ACCESS_TOKEN)')
     }
+    if (!Number.isFinite(input.montoSena) || input.montoSena <= 0) {
+        throw new Error('El monto de seña es inválido para Mercado Pago')
+    }
 
     const safeOrigin = validarOrigenSeguro(input.origin)
+    const expirationDate = new Date(Date.now() + 30 * 60 * 1000).toISOString()
 
     const mpPayload = {
         items: [
             {
                 title: `Seña Turno: ${input.tituloServicio}`,
                 quantity: 1,
-                unit_price: input.montoSena,
+                unit_price: Math.round(input.montoSena),
                 currency_id: 'ARS'
             }
         ],
         ...(input.externalReference ? { external_reference: input.externalReference } : {}),
+        notification_url: `${safeOrigin}/api/webhooks/mercadopago`,
+        expires: true,
+        expiration_date_to: expirationDate,
         back_urls: {
             success: `${safeOrigin}/reserva/estado`,
             pending: `${safeOrigin}/reserva/estado`,

@@ -131,24 +131,11 @@ export async function esUsuarioAdminAutorizado(
     if (encontrado) {
         // Si aún no estaba persistido en la tabla configuracion, lo persistimos
         if (!row?.valor) {
-            await guardarAdminsAutorizados(lista).catch(() => {})
+            await guardarAdminsAutorizados(lista).catch(err =>
+                console.error('Error guardando admins_autorizados:', err)
+            )
         }
         return { autorizado: true, adminInfo: encontrado }
-    }
-
-    // Si la clave 'admins_autorizados' todavía no existía en la BD (primera migración en vivo),
-    // registramos al administrador actualmente logueado para no bloquear su sesión activa,
-    // cerrando inmediatamente la lista blanca para cualquier usuario futuro no autorizado.
-    if (!row?.valor) {
-        const nuevoAdmin: AdminAutorizado = {
-            email: emailNorm,
-            rol: 'soporte',
-            nombre: 'Administrador Principal',
-            updatedAt: new Date().toISOString()
-        }
-        const nuevaLista = [...lista, nuevoAdmin]
-        await guardarAdminsAutorizados(nuevaLista).catch(() => {})
-        return { autorizado: true, adminInfo: nuevoAdmin }
     }
 
     return { autorizado: false }

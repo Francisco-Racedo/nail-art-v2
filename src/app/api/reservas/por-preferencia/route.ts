@@ -20,7 +20,7 @@ export async function GET(request: Request) {
         // Buscamos la reserva por preferencia (soporta id directo o JSON de metadatos)
         const { data: list, error } = await supabase
             .from('reservas')
-            .select('nombre, servicio, fecha, horario, monto_sena, metodo_pago')
+            .select('nombre, servicio, fecha, horario, monto_sena, metodo_pago, estado, estado_pago')
             .or(
                 `mp_preference_id.eq.${preference_id},mp_preference_id.ilike.%"mpPreferenceId":"${preference_id}"%`
             )

@@ -2,9 +2,11 @@ import { redirect } from 'next/navigation'
 import { createServiceClient } from '@/lib/supabase/service'
 import { requireAdminUser } from '@/lib/auth-admin'
 import {
+    autoConfirmarPendientesVencidos,
     construirFichasClientes,
     getConfigCompleta,
     obtenerFichasCRM,
+    obtenerGiftCardsEmitidas,
     obtenerPlanillasSalud
 } from '@/lib/reservas-server'
 import { generarHorariosDisponibles } from '@/lib/utils'
@@ -19,18 +21,22 @@ export default async function AdminClientesPage() {
     }
 
     const supabase = createServiceClient()
-    const [cfg, reservasRes, fichasCRM, planillasSalud, serviciosRes] = await Promise.all([
-        getConfigCompleta(),
+    const cfg = await getConfigCompleta()
+    await autoConfirmarPendientesVencidos(cfg.minutos_autoconfirmacion)
+
+    const [reservasRes, fichasCRM, planillasSalud, serviciosRes, giftCards] = await Promise.all([
         supabase.from('reservas').select('*').order('fecha', { ascending: false }),
         obtenerFichasCRM(),
         obtenerPlanillasSalud(),
-        supabase.from('servicios').select('*').order('id', { ascending: true })
+        supabase.from('servicios').select('*').order('id', { ascending: true }),
+        obtenerGiftCardsEmitidas()
     ])
 
     const fichasMap = construirFichasClientes(
         reservasRes.data || [],
         fichasCRM,
-        planillasSalud
+        planillasSalud,
+        giftCards
     )
     const clientes = Array.from(fichasMap.values()).sort((a, b) => {
         const novA = a.resumenSalud?.novedadesNoLeidas || 0

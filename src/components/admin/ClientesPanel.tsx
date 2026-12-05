@@ -36,10 +36,10 @@ import BottomSheetModal, { ConfirmBottomSheetModal } from '../ui/BottomSheetModa
 import WhatsAppActionPrompt, { abrirWhatsAppSeguro } from '../ui/WhatsAppActionPrompt'
 import { FichaSaludContent } from './FichaSaludModal'
 import DarTurnoClienteModal from './DarTurnoClienteModal'
+import HistorialClienteModal, { HistorialTurnosContent } from './HistorialClienteModal'
 import { suscribirCambiosRealtime } from '@/lib/realtime'
 import {
     celularParaWhatsapp,
-    formatearFechaHoraArg,
     ConfigHorariosBase
 } from '@/lib/utils'
 import type { ResumenCliente, EtiquetaCliente } from '@/lib/reservas-server'
@@ -203,6 +203,7 @@ export default function ClientesPanel({
                     'reserva_nueva',
                     'reserva_actualizada',
                     'reserva_eliminada',
+                    'gift_card_actualizada',
                     'all'
                 ].includes(evento.tipo)
             ) {
@@ -1591,96 +1592,14 @@ export default function ClientesPanel({
             </div>
 
             {/* =================================================================
-                MODAL 1: HISTORIAL COMPLETO DE TURNOS DE LA CLIENTA
+                MODAL 1: HISTORIAL COMPLETO DE TURNOS Y GIFT CARDS
                ================================================================= */}
-            <BottomSheetModal
-                isOpen={!!clienteHistorial}
+            <HistorialClienteModal
+                cliente={clienteHistorial}
                 onClose={() => setClienteHistorial(null)}
-                maxWidthClass="max-w-lg"
-                headerClassName="bg-gradient-to-r from-rose-50/70 via-pink-50/40 to-white"
-                icon={
-                    <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 border border-rose-200 flex items-center justify-center shadow-2xs">
-                        <ClipboardList className="w-5 h-5" />
-                    </div>
-                }
-                badge={<span className="text-rose-500">Historial de Servicios</span>}
-                title={clienteHistorial?.nombre || ''}
-                subtitle={
-                    clienteHistorial
-                        ? `${clienteHistorial.completados} servicios realizados • Total invertido: $${clienteHistorial.totalInvertido.toLocaleString('es-AR')}`
-                        : ''
-                }
-                footer={
-                    <div className="flex items-center gap-2.5 w-full">
-                        <button
-                            type="button"
-                            onClick={() => setClienteHistorial(null)}
-                            className="flex-1 py-3 px-4 rounded-xl border border-stone-300 bg-white hover:bg-stone-100 text-stone-700 font-bold text-xs sm:text-sm transition cursor-pointer"
-                        >
-                            Cerrar
-                        </button>
-                        {clienteHistorial && (
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    const c = clienteHistorial
-                                    setClienteHistorial(null)
-                                    setClienteAgendar(c)
-                                }}
-                                className="flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-emerald-200 flex items-center justify-center gap-1.5 transition cursor-pointer"
-                            >
-                                <CalendarPlus className="w-4 h-4" />
-                                Dar Turno
-                            </button>
-                        )}
-                    </div>
-                }
-            >
-                {!clienteHistorial || clienteHistorial.turnos.length === 0 ? (
-                    <p className="text-sm text-stone-500 py-8 text-center">
-                        Esta clienta aún no registra turnos en el historial.
-                    </p>
-                ) : (
-                    <div className="space-y-2.5">
-                        {clienteHistorial.turnos.map(t => (
-                            <div
-                                key={t.id}
-                                className="p-3.5 rounded-2xl bg-stone-50 border border-stone-200/80 flex items-center justify-between gap-3"
-                            >
-                                <div>
-                                    <p className="text-xs font-bold text-stone-900">
-                                        📅 {t.fecha.split('-').reverse().join('/')} • {t.horario} hs
-                                    </p>
-                                    <p className="text-xs text-stone-600 font-medium mt-0.5">
-                                        {t.servicio.split('(')[0].trim()}
-                                    </p>
-                                    {t.descuento_aplicado > 0 && (
-                                        <span className="inline-block text-[10px] font-bold text-rose-600 mt-0.5 mr-2">
-                                            🎁 Descuento aplicado: -{t.descuento_aplicado}%
-                                        </span>
-                                    )}
-                                    {t.politicaAceptada && (
-                                        <span className="inline-block text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full mt-1">
-                                            ✓ Política y Seña aceptada
-                                            {t.politicaAceptadaEn
-                                                ? ` (${formatearFechaHoraArg(t.politicaAceptadaEn)} hs)`
-                                                : ''}
-                                        </span>
-                                    )}
-                                </div>
-                                <div className="text-right shrink-0">
-                                    <span className="block text-sm font-black text-stone-900">
-                                        ${t.precioFinal.toLocaleString('es-AR')}
-                                    </span>
-                                    <span className="inline-block text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-white border border-stone-200 text-stone-600 mt-1">
-                                        {t.estado}
-                                    </span>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                )}
-            </BottomSheetModal>
+                onDarTurno={c => setClienteAgendar(c)}
+                onEmitirGiftCard={c => setGiftCardClient(c)}
+            />
 
             {/* =================================================================
                 MODAL 2: CREAR / EDITAR FICHA INTEGRAL DE LA CLIENTA
@@ -1824,44 +1743,7 @@ export default function ClientesPanel({
                         onActualizado={() => router.refresh()}
                     />
                 ) : tabModalFicha === 'historial' && editandoKey && clienteEditando ? (
-                    <div className="space-y-2.5">
-                        {clienteEditando.turnos.length === 0 ? (
-                            <p className="text-center text-stone-400 py-8 text-sm">
-                                Sin turnos registrados todavía.
-                            </p>
-                        ) : (
-                            clienteEditando.turnos.map(t => (
-                                <div
-                                    key={t.id}
-                                    className="bg-stone-50/90 border border-stone-200 rounded-2xl p-3 flex items-center justify-between gap-3 text-xs"
-                                >
-                                    <div>
-                                        <p className="font-bold text-stone-900">{t.servicio}</p>
-                                        <p className="text-[11px] text-stone-500 mt-0.5">
-                                            📅 {t.fecha.split('-').reverse().join('/')} · ⏰{' '}
-                                            {t.horario} hs
-                                        </p>
-                                        {t.politicaAceptada && (
-                                            <p className="text-[10px] font-bold text-emerald-700 mt-1">
-                                                ✓ Política y Seña aceptada
-                                                {t.politicaAceptadaEn
-                                                    ? ` (${formatearFechaHoraArg(t.politicaAceptadaEn)} hs)`
-                                                    : ''}
-                                            </p>
-                                        )}
-                                    </div>
-                                    <div className="text-right shrink-0">
-                                        <span className="font-black text-emerald-700 block">
-                                            ${t.precioFinal.toLocaleString('es-AR')}
-                                        </span>
-                                        <span className="text-[10px] font-bold uppercase text-stone-500">
-                                            {t.estado}
-                                        </span>
-                                    </div>
-                                </div>
-                            ))
-                        )}
-                    </div>
+                    <HistorialTurnosContent cliente={clienteEditando} />
                 ) : (
                     <form
                         id="form-ficha-clienta"

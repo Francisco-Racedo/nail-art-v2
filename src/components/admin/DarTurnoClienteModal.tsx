@@ -749,39 +749,70 @@ export default function DarTurnoClienteModal({
                         </select>
                     </div>
 
-                    {/* 5. Adicionales & Nail Art */}
+                    {/* 5. Adicionales & Nail Art (Selector desplegable compacto + chips seleccionados) */}
                     <div>
-                        <div className="flex items-center justify-between mb-1.5">
+                        <div className="flex items-center justify-between mb-1">
                             <label className="text-xs font-bold text-stone-600 uppercase flex items-center gap-1">
                                 <Sparkles className="w-3.5 h-3.5 text-rose-500" />
                                 Adicionales &amp; Nail Art (Opcional)
                             </label>
                             {adicionales.length > 0 && (
                                 <span className="text-[11px] font-bold text-rose-600">
-                                    +${calculo.extra.toLocaleString('es-AR')}
+                                    {adicionales.length} selec. · +$
+                                    {calculo.extra.toLocaleString('es-AR')}
                                 </span>
                             )}
                         </div>
-                        <div className="flex flex-wrap gap-1.5">
-                            {ADICIONALES_CATALOGO.map(adic => {
-                                const activo = adicionales.includes(adic.id)
-                                return (
-                                    <button
-                                        key={adic.id}
-                                        type="button"
-                                        onClick={() => toggleAdicional(adic.id)}
-                                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
-                                            activo
-                                                ? 'bg-rose-500 text-white border-rose-600 shadow-2xs'
-                                                : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-rose-50 hover:border-rose-200'
-                                        }`}
-                                    >
-                                        {activo ? '✓ ' : '+ '}
-                                        {adic.label} (${adic.precio.toLocaleString('es-AR')})
-                                    </button>
+                        <select
+                            value=""
+                            onChange={e => {
+                                const val = e.target.value
+                                if (val && !adicionales.includes(val)) {
+                                    setAdicionales(prev => [...prev, val])
+                                }
+                            }}
+                            className="w-full p-2.5 rounded-xl border border-stone-200 text-xs sm:text-sm font-semibold text-stone-700 bg-white focus:outline-none focus:border-rose-400 cursor-pointer"
+                        >
+                            <option value="">
+                                {adicionales.length === 0
+                                    ? '— Seleccionar adicional o decoración (opcional) —'
+                                    : '+ Agregar otro adicional...'}
+                            </option>
+                            {ADICIONALES_CATALOGO.filter(a => !adicionales.includes(a.id)).map(
+                                adic => (
+                                    <option key={adic.id} value={adic.id}>
+                                        {adic.label} (+${adic.precio.toLocaleString('es-AR')})
+                                    </option>
                                 )
-                            })}
-                        </div>
+                            )}
+                        </select>
+
+                        {adicionales.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 mt-2">
+                                {adicionales.map(id => {
+                                    const adic = ADICIONALES_CATALOGO.find(a => a.id === id)
+                                    if (!adic) return null
+                                    return (
+                                        <span
+                                            key={id}
+                                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold"
+                                        >
+                                            <span>
+                                                {adic.label} (+${adic.precio.toLocaleString('es-AR')})
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => toggleAdicional(id)}
+                                                aria-label={`Quitar ${adic.label}`}
+                                                className="text-rose-500 hover:text-rose-800 font-black cursor-pointer leading-none"
+                                            >
+                                                ×
+                                            </button>
+                                        </span>
+                                    )
+                                })}
+                            </div>
+                        )}
                     </div>
 
                     {/* 6. Descuento & Cobro / Seña */}

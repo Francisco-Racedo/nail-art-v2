@@ -98,6 +98,7 @@ export async function guardarFichaClienteAction(input: {
     await notificarCambioServidor('all')
     revalidatePath('/admin/dashboard/clientes')
     revalidatePath('/admin/dashboard')
+    revalidatePath('/admin/dashboard/rendimiento')
     return { success: true }
 }
 
@@ -134,6 +135,7 @@ export async function cambiarEtiquetaClienteAction(input: {
     await notificarCambioServidor('all')
     revalidatePath('/admin/dashboard/clientes')
     revalidatePath('/admin/dashboard')
+    revalidatePath('/admin/dashboard/rendimiento')
     return { success: true }
 }
 

@@ -13,7 +13,9 @@ import {
     parseReservaMeta,
     serializeReservaMeta,
     normalizarCelular,
-    calcularDesgloseReserva
+    calcularDesgloseReserva,
+    formatMetodoPagoLabel,
+    obtenerLabelsAdicionales
 } from '@/lib/utils'
 import { isPagosHabilitadosEnv } from '@/lib/payments/mercadopago'
 import { CMSContenido, DEFAULT_CMS_CONTENIDO, mergeCMSContenido } from '@/lib/cms-types'
@@ -411,10 +413,37 @@ export interface TurnoHistorialCliente {
     servicio: string
     estado: string
     descuento_aplicado: number
+    descuentoMotivo?: string
     precioBase: number
+    precioBaseServicio: number
+    adicionalesLabels: string[]
+    montoAdicionales: number
     precioFinal: number
+    metodoPago?: string
+    metodoPagoLabel?: string
+    estadoPago?: string
+    montoAbonado: number
+    saldoRestante: number
+    notasTurno?: string
+    codigo?: string
+    reprogramado?: boolean
+    ocupaBloqueSiguiente?: boolean
     politicaAceptada?: boolean
     politicaAceptadaEn?: string
+}
+
+export interface GiftCardClienteResumen {
+    id: string
+    codigo: string
+    rol: 'compradora' | 'agasajada'
+    servicio: string
+    monto: number
+    estado: 'pendiente_pago' | 'activa' | 'canjeada'
+    metodo_pago: string
+    valido_hasta: string
+    creado_en: string
+    para_nombre: string
+    de_parte_de?: string
 }
 
 export interface ResumenCliente {
@@ -448,6 +477,7 @@ export interface ResumenCliente {
     necesitaService: boolean
     reservaIds: number[]
     turnos: TurnoHistorialCliente[]
+    giftCards?: GiftCardClienteResumen[]
     planillaSalud?: PlanillaSaludCliente
     resumenSalud?: ResumenSaludCliente
 }
@@ -622,7 +652,8 @@ export async function guardarGiftCardsEmitidas(
 export function construirFichasClientes(
     reservas: any[],
     fichasCRM: Record<string, FichaCRMManual> = {},
-    planillasSalud: Record<string, PlanillaSaludCliente> = {}
+    planillasSalud: Record<string, PlanillaSaludCliente> = {},
+    giftCards: GiftCardEmitida[] = []
 ): Map<string, ResumenCliente> {
     const map = new Map<string, ResumenCliente>()
     const hoyArg = getHoyArgentina()
@@ -684,6 +715,7 @@ export function construirFichasClientes(
 
         prev.totalTurnos += 1
         prev.reservaIds.push(r.id)
+        const adicionalesLabels = obtenerLabelsAdicionales(meta.adicionalesSeleccionados)
         prev.turnos.push({
             id: r.id,
             fecha: r.fecha,
@@ -691,8 +723,21 @@ export function construirFichasClientes(
             servicio: r.servicio,
             estado: efectivo,
             descuento_aplicado: desc,
+            descuentoMotivo: meta.descuentoMotivo,
             precioBase,
+            precioBaseServicio: desglose.precioBaseServicio,
+            adicionalesLabels,
+            montoAdicionales: desglose.montoAdicionales,
             precioFinal,
+            metodoPago: r.metodo_pago || 'local',
+            metodoPagoLabel: formatMetodoPagoLabel(r.metodo_pago),
+            estadoPago: r.estado_pago || 'pendiente',
+            montoAbonado: desglose.montoAbonado,
+            saldoRestante: desglose.saldoRestante,
+            notasTurno: meta.notasTurno,
+            codigo: meta.codigo,
+            reprogramado: Boolean(r.reprogramado),
+            ocupaBloqueSiguiente: Boolean(meta.ocupaBloqueSiguiente),
             politicaAceptada: !!meta.politicaAceptada,
             politicaAceptadaEn: meta.politicaAceptadaEn
         })
@@ -826,6 +871,61 @@ export function construirFichasClientes(
         if (planilla) {
             item.planillaSalud = planilla
             item.resumenSalud = calcularResumenSalud(planilla)
+        }
+
+        // Vincular Gift Cards compradas o recibidas por la clienta
+        if (giftCards && giftCards.length > 0) {
+            const nombreItem = (item.nombre || '').trim().toLowerCase()
+            const celItem = item.celularNorm
+            const gcsRelacionadas: GiftCardClienteResumen[] = []
+
+            for (const gc of giftCards) {
+                const celDest = normalizarCelular(gc.celular_destino)
+                const celComp = normalizarCelular(gc.celular_comprador)
+                const nomDest = (gc.para_nombre || '').trim().toLowerCase()
+                const nomComp = (gc.de_parte_de || '').trim().toLowerCase()
+
+                const esAgasajada =
+                    (celItem && celItem !== '3813013850' && celDest === celItem) ||
+                    (nombreItem.length >= 3 && nomDest === nombreItem)
+                const esCompradora =
+                    (celItem && celItem !== '3813013850' && celComp === celItem) ||
+                    (nombreItem.length >= 3 && nomComp === nombreItem)
+
+                if (esAgasajada) {
+                    gcsRelacionadas.push({
+                        id: gc.id,
+                        codigo: gc.codigo,
+                        rol: 'agasajada',
+                        servicio: gc.servicio,
+                        monto: Number(gc.monto) || 0,
+                        estado: gc.estado,
+                        metodo_pago: gc.metodo_pago,
+                        valido_hasta: gc.valido_hasta,
+                        creado_en: gc.creado_en,
+                        para_nombre: gc.para_nombre,
+                        de_parte_de: gc.de_parte_de
+                    })
+                } else if (esCompradora) {
+                    gcsRelacionadas.push({
+                        id: gc.id,
+                        codigo: gc.codigo,
+                        rol: 'compradora',
+                        servicio: gc.servicio,
+                        monto: Number(gc.monto) || 0,
+                        estado: gc.estado,
+                        metodo_pago: gc.metodo_pago,
+                        valido_hasta: gc.valido_hasta,
+                        creado_en: gc.creado_en,
+                        para_nombre: gc.para_nombre,
+                        de_parte_de: gc.de_parte_de
+                    })
+                }
+            }
+
+            if (gcsRelacionadas.length > 0) {
+                item.giftCards = gcsRelacionadas
+            }
         }
     }
 

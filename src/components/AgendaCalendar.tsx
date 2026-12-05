@@ -907,7 +907,7 @@ export default function AgendaCalendar({
                   config?.plantillas_whatsapp
               )
 
-        return `https://wa.me/${a.wppPhone}?text=${encodeURIComponent(msg)}`
+        return `https://api.whatsapp.com/send?phone=${a.wppPhone}&text=${encodeURIComponent(msg)}`
     }
 
     const selectedDateLabel = `${dayNamesLong[selectedDate.getDay()]}, ${selectedDate.getDate()} de ${monthNames[selectedDate.getMonth()]}`
@@ -1166,7 +1166,7 @@ export default function AgendaCalendar({
                             const origin =
                                 typeof window !== 'undefined' ? window.location.origin : ''
                             const wpp = p.celular
-                                ? `https://wa.me/${celularParaWhatsapp(p.celular)}?text=${encodeURIComponent(
+                                ? `https://api.whatsapp.com/send?phone=${celularParaWhatsapp(p.celular)}&text=${encodeURIComponent(
                                       `Hola *${p.nombre}*! Confirmamos tu turno del *${p.fecha.split('-').reverse().join('/')}* a las *${p.horario.substring(0, 5)} hs* en ${config?.nombre_negocio || 'Pintaditas Nails'}.\nEnlace de tu turno: ${origin}/mi-turno/${meta.codigo} 💅`
                                   )}`
                                 : '#'

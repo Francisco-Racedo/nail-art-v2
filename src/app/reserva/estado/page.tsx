@@ -88,7 +88,7 @@ function EstadoReservaContent() {
             msg = `*PAGO REALIZADO - ${negocio.toUpperCase()}*\n\nHola! Aboné la seña de mi turno.\n*Soy:* ${reserva.nombre}\n*Servicio:* ${reserva.servicio}\n*Día:* ${fechaLatam} a las ${reserva.horario}hs.\n*Pago ID:* ${payment_id || 'N/A'}\n\n¿Me envían confirmación? 💅`
         }
 
-        return `https://wa.me/${numero}?text=${encodeURIComponent(msg)}`
+        return `https://api.whatsapp.com/send?phone=${numero}&text=${encodeURIComponent(msg)}`
     }
 
     // Solo confirmamos pago aprobado si la base de datos realmente lo acreditó vía webhook

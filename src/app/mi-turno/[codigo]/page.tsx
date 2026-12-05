@@ -252,7 +252,7 @@ export default function MiTurnoPage() {
     const wppPayload = () => {
         const msg = `Hola! Soy *${turno.nombre}*. Te escribo por mi turno de *${turno.servicio.split('(')[0].trim()}* del día *${fechaLatam}* a las *${turno.horario} hs* (Código: ${turno.codigo}). 💅`
         return {
-            url: `https://wa.me/${turno.whatsappNumero || '5493813013850'}?text=${encodeURIComponent(msg)}`,
+            url: `https://api.whatsapp.com/send?phone=${turno.whatsappNumero || '5493813013850'}&text=${encodeURIComponent(msg)}`,
             texto: msg
         }
     }

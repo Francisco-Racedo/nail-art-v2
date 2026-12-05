@@ -1540,7 +1540,7 @@ export default function RendimientoClient({
                                             <td className="py-3 px-3 text-center whitespace-nowrap">
                                                 {wppNum ? (
                                                     <a
-                                                        href={`https://wa.me/${wppNum}?text=${encodeURIComponent(wppMsg)}`}
+                                                        href={`https://api.whatsapp.com/send?phone=${wppNum}&text=${encodeURIComponent(wppMsg)}`}
                                                         target="_blank"
                                                         rel="noopener noreferrer"
                                                         className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg font-bold text-[11px] shadow-2xs transition"

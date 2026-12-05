@@ -11,13 +11,15 @@ import {
     MessageCircle
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { normalizarUrlWhatsApp } from '@/lib/whatsapp-templates'
 
 export function abrirWhatsAppSeguro(url: string): { bloqueado: boolean } {
     if (typeof window === 'undefined' || !url || url === '#') {
         return { bloqueado: true }
     }
+    const urlSegura = normalizarUrlWhatsApp(url)
     try {
-        const win = window.open(url, '_blank', 'noopener,noreferrer')
+        const win = window.open(urlSegura, '_blank', 'noopener,noreferrer')
         if (!win || win.closed || typeof win.closed === 'undefined') {
             return { bloqueado: true }
         }
@@ -134,7 +136,7 @@ export default function WhatsAppActionPrompt({
                 </button>
 
                 <a
-                    href={wppUrl}
+                    href={normalizarUrlWhatsApp(wppUrl)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 font-bold text-xs px-3 py-2.5 rounded-xl transition"

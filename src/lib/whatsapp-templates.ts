@@ -396,3 +396,37 @@ export function renderizarPlantillaWhatsApp(
     rendered = rendered.replace(/\n{3,}/g, '\n\n').trim()
     return rendered
 }
+
+/**
+ * Construye una URL de WhatsApp usando `api.whatsapp.com/send` en lugar de `wa.me`
+ * para evitar el bug del redireccionador de Meta en Windows/Desktop que corrompe emojis UTF-8 (4 bytes) en ``.
+ */
+export function construirUrlWhatsApp(telefono: string, texto?: string): string {
+    const cleanPhone = (telefono || '').replace(/\D/g, '')
+    if (!cleanPhone) return '#'
+    if (!texto) {
+        return `https://api.whatsapp.com/send?phone=${cleanPhone}`
+    }
+    return `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(texto)}`
+}
+
+/**
+ * Convierte cualquier URL legacy `https://wa.me/<tel>?text=...` al endpoint directo
+ * `https://api.whatsapp.com/send?phone=<tel>&text=...` preservando el 100% de los emojis UTF-8.
+ */
+export function normalizarUrlWhatsApp(url: string): string {
+    if (!url || url === '#') return url
+    try {
+        const parsed = new URL(url)
+        if (parsed.hostname === 'wa.me' || parsed.hostname === 'www.wa.me') {
+            const phone = parsed.pathname.replace(/\D/g, '')
+            const text = parsed.searchParams.get('text')
+            if (phone) {
+                return text !== null
+                    ? `https://api.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(text)}`
+                    : `https://api.whatsapp.com/send?phone=${phone}`
+            }
+        }
+    } catch {}
+    return url
+}

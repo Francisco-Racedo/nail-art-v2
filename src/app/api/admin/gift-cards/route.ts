@@ -8,6 +8,7 @@ import {
     guardarGiftCardsEmitidas
 } from '@/lib/reservas-server'
 import { notificarCambioServidor } from '@/lib/realtime-server'
+import { generarCodigoGiftCard } from '@/lib/utils'
 
 const CreateGiftCardSchema = z.object({
     codigo: z.string().min(3).max(20).optional(),
@@ -61,9 +62,7 @@ export async function POST(request: Request) {
 
         const d = parsed.data
         const actuales = await obtenerGiftCardsEmitidas()
-        const codigo =
-            d.codigo?.trim().toUpperCase() ||
-            `GC-${Math.floor(1000 + Math.random() * 9000)}`
+        const codigo = d.codigo?.trim().toUpperCase() || generarCodigoGiftCard()
 
         const existente = actuales.find(c => c.codigo === codigo)
         if (existente) {
@@ -72,7 +71,7 @@ export async function POST(request: Request) {
 
         const nowIso = new Date().toISOString()
         const nueva: GiftCardEmitida = {
-            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            id: `${Date.now()}-${generarCodigoGiftCard().slice(3)}`,
             codigo,
             para_nombre: d.para_nombre.trim(),
             de_parte_de: d.de_parte_de?.trim() || undefined,
@@ -89,9 +88,9 @@ export async function POST(request: Request) {
             origen: 'admin'
         }
 
-        await guardarGiftCardsEmitidas([nueva, ...actuales].slice(0, 300))
+        await guardarGiftCardsEmitidas([nueva, ...actuales])
         revalidatePath('/admin/dashboard/rendimiento')
-        notificarCambioServidor('gift_card_actualizada', { id: nueva.id }).catch(() => {})
+        await notificarCambioServidor('gift_card_actualizada')
         return NextResponse.json({ giftCard: nueva }, { status: 201 })
     } catch (e) {
         console.error('POST /api/admin/gift-cards error:', e)
@@ -187,7 +186,7 @@ export async function PATCH(request: Request) {
         )
         await guardarGiftCardsEmitidas(updated)
         revalidatePath('/admin/dashboard/rendimiento')
-        notificarCambioServidor('gift_card_actualizada', { id, estado }).catch(() => {})
+        await notificarCambioServidor('gift_card_actualizada')
         return NextResponse.json({ success: true })
     } catch {
         return NextResponse.json(
@@ -210,7 +209,21 @@ export async function DELETE(request: Request) {
     }
 
     const actuales = await obtenerGiftCardsEmitidas()
+    const target = actuales.find(c => c.id === id)
+    if (!target) {
+        return NextResponse.json({ error: 'Gift Card no encontrada' }, { status: 404 })
+    }
+    if (target.pagado === true || target.estado === 'canjeada') {
+        return NextResponse.json(
+            {
+                error: 'No se puede eliminar una Gift Card cobrada o canjeada para preservar el registro contable.'
+            },
+            { status: 400 }
+        )
+    }
+
     await guardarGiftCardsEmitidas(actuales.filter(c => c.id !== id))
-    notificarCambioServidor('gift_card_actualizada', { id, deleted: true }).catch(() => {})
+    revalidatePath('/admin/dashboard/rendimiento')
+    await notificarCambioServidor('gift_card_actualizada')
     return NextResponse.json({ success: true })
 }

@@ -10,9 +10,11 @@
 
 import crypto from 'node:crypto'
 import { NextResponse } from 'next/server'
+import { revalidatePath } from 'next/cache'
 import { createServiceClient } from '@/lib/supabase/service'
 import { extractClientIp } from '@/lib/auth-admin'
-import { checkMemoryRateLimit } from '@/lib/rate-limit'
+import { checkRateLimit } from '@/lib/rate-limit'
+import { notificarCambioServidor } from '@/lib/realtime-server'
 
 function verificarFirmaMercadoPago(
     request: Request,
@@ -33,6 +35,14 @@ function verificarFirmaMercadoPago(
     }
     if (!ts || !v1 || !/^[a-f0-9]{64}$/i.test(v1)) return false
 
+    // Ventana anti-replay estricta: rechazar firmas con más de 5 minutos de antigüedad/desfase
+    const tsNum = Number(ts)
+    const tsSec = tsNum > 1e12 ? Math.floor(tsNum / 1000) : tsNum
+    const nowSec = Math.floor(Date.now() / 1000)
+    if (!Number.isFinite(tsSec) || Math.abs(nowSec - tsSec) > 300) {
+        return false
+    }
+
     const manifest = `id:${dataId};request-id:${xRequestId};ts:${ts};`
     const expected = crypto.createHmac('sha256', secret).update(manifest).digest('hex')
 
@@ -44,7 +54,7 @@ function verificarFirmaMercadoPago(
 export async function POST(request: Request) {
     try {
         const ip = extractClientIp(request)
-        if (!checkMemoryRateLimit('mp-webhook', ip, 60, 60_000)) {
+        if (!(await checkRateLimit('mp-webhook', ip, 60, 60_000))) {
             return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 })
         }
 
@@ -107,24 +117,50 @@ export async function POST(request: Request) {
         }
 
         const supabase = createServiceClient()
-        let query = supabase.from('reservas').select('id, estado, estado_pago, monto_sena')
 
-        if (preferenceId && extRef) {
-            query = query.or(
-                `mp_preference_id.eq.${preferenceId},mp_preference_id.ilike.%"mpPreferenceId":"${preferenceId}"%,mp_preference_id.ilike.%"codigo":"${extRef}"%`
-            )
-        } else if (preferenceId) {
-            query = query.or(
-                `mp_preference_id.eq.${preferenceId},mp_preference_id.ilike.%"mpPreferenceId":"${preferenceId}"%`
-            )
-        } else {
-            query = query.ilike('mp_preference_id', `%"codigo":"${extRef}"%`)
+        // 1. Búsqueda indexada O(log n) por mp_preference_id_raw / codigo_seguimiento
+        let reserva: { id: number; estado: string; estado_pago: string; monto_sena: number } | undefined
+
+        if (preferenceId) {
+            const { data } = await supabase
+                .from('reservas')
+                .select('id, estado, estado_pago, monto_sena')
+                .eq('mp_preference_id_raw', preferenceId)
+                .limit(1)
+                .maybeSingle()
+            if (data) reserva = data
+        }
+        if (!reserva && extRef) {
+            const { data } = await supabase
+                .from('reservas')
+                .select('id, estado, estado_pago, monto_sena')
+                .eq('codigo_seguimiento', extRef)
+                .limit(1)
+                .maybeSingle()
+            if (data) reserva = data
         }
 
-        const { data: reservasEncontradas, error: findError } = await query.limit(1)
-        const reserva = reservasEncontradas?.[0]
+        // 2. Fallback para registros históricos previos al backfill
+        if (!reserva) {
+            let query = supabase.from('reservas').select('id, estado, estado_pago, monto_sena')
 
-        if (findError || !reserva) {
+            if (preferenceId && extRef) {
+                query = query.or(
+                    `mp_preference_id.eq.${preferenceId},mp_preference_id.ilike.%"mpPreferenceId":"${preferenceId}"%,mp_preference_id.ilike.%"codigo":"${extRef}"%`
+                )
+            } else if (preferenceId) {
+                query = query.or(
+                    `mp_preference_id.eq.${preferenceId},mp_preference_id.ilike.%"mpPreferenceId":"${preferenceId}"%`
+                )
+            } else {
+                query = query.ilike('mp_preference_id', `%"codigo":"${extRef}"%`)
+            }
+
+            const { data: reservasEncontradas } = await query.limit(1)
+            reserva = reservasEncontradas?.[0]
+        }
+
+        if (!reserva) {
             return NextResponse.json({ received: true, note: 'Reserva no encontrada' }, { status: 200 })
         }
 
@@ -169,11 +205,15 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Error al actualizar reserva' }, { status: 500 })
         }
 
+        await notificarCambioServidor('reservas')
+        revalidatePath('/admin/dashboard')
+        revalidatePath('/admin/dashboard/rendimiento')
+
         return NextResponse.json({ received: true, reserva_id: reserva.id }, { status: 200 })
     } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : 'Error inesperado'
         console.error('[Webhook MP] Excepción:', msg)
-        return NextResponse.json({ error: msg }, { status: 500 })
+        return NextResponse.json({ error: 'Error interno al procesar notificación' }, { status: 500 })
     }
 }
 

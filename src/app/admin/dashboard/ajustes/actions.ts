@@ -10,7 +10,7 @@ import {
     obtenerPlanillasSalud,
     guardarPlanillasSalud
 } from '@/lib/reservas-server'
-import { mergeHorarioSemanal, getEstadoEfectivo } from '@/lib/utils'
+import { mergeHorarioSemanal, getEstadoEfectivo, sanitizarUrlSegura } from '@/lib/utils'
 import { notificarCambioServidor } from '@/lib/realtime-server'
 import { CMSContenido, mergeCMSContenido } from '@/lib/cms-types'
 import {
@@ -27,8 +27,8 @@ const ConfigSchema = z
             .int()
             .min(15, 'El intervalo debe ser de al menos 15 minutos')
             .max(240, 'Máximo 240 minutos'),
-        hora_inicio: z.string().regex(/^\d{2}:\d{2}$/, 'Formato de hora inválido'),
-        hora_fin: z.string().regex(/^\d{2}:\d{2}$/, 'Formato de hora inválido'),
+        hora_inicio: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Formato de hora inválido'),
+        hora_fin: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Formato de hora inválido'),
         nombre_negocio: z.string().min(2, 'El nombre del negocio es requerido').max(80),
         whatsapp_numero: z
             .string()
@@ -135,10 +135,7 @@ export async function updateConfig(formData: FormData) {
 
     await guardarKvConfig(kvEntries)
 
-    notificarCambioServidor('config', {
-        horario_semanal: true,
-        intervalo_minutos: parsed.data.intervalo_minutos
-    }).catch(() => {})
+    await notificarCambioServidor('config')
 
     revalidatePath('/', 'layout')
     revalidatePath('/admin/dashboard', 'layout')
@@ -235,8 +232,15 @@ export async function guardarCMSContenido(cmsData: CMSContenido) {
     if (!authorized) throw new Error('No autorizado')
 
     const merged = mergeCMSContenido(cmsData)
+    // Sanitizar URLs de botones y media contra inyección javascript: / data:
+    merged.secciones_personalizadas = (merged.secciones_personalizadas || []).map(sec => ({
+        ...sec,
+        boton_link: sanitizarUrlSegura(sec.boton_link, '#reserva'),
+        media_url: sec.media_url ? sanitizarUrlSegura(sec.media_url, '') : ''
+    }))
     await guardarKvConfig([{ clave: 'cms_contenido', valor: JSON.stringify(merged) }])
 
+    await notificarCambioServidor('config')
     revalidatePath('/', 'layout')
     revalidatePath('/admin/dashboard/ajustes')
     return { success: true, cms: merged }
@@ -289,14 +293,14 @@ export async function guardarAdminCuentaAction(input: {
     }
 
     const pwd = (input.password || '').trim()
-    if (pwd && pwd.length < 6) {
-        return { error: 'La contraseña debe tener al menos 6 caracteres.' }
+    if (pwd && pwd.length < 12) {
+        return { error: 'La contraseña de administrador debe tener al menos 12 caracteres.' }
     }
 
     try {
         const supabaseAdmin = createServiceClient()
         const { data: usersData, error: listError } =
-            await supabaseAdmin.auth.admin.listUsers()
+            await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 })
 
         if (listError) {
             return { error: 'Error al consultar usuarios en Supabase Auth.' }
@@ -322,7 +326,7 @@ export async function guardarAdminCuentaAction(input: {
         } else {
             if (!pwd) {
                 return {
-                    error: 'Para registrar un nuevo administrador debés asignarle una contraseña inicial (mín. 6 caracteres).'
+                    error: 'Para registrar un nuevo administrador debés asignarle una contraseña inicial (mín. 12 caracteres).'
                 }
             }
             const { error: createErr } =
@@ -436,8 +440,14 @@ export async function limpiarTurnosPorCriterioAction(input: {
     modo: 'cancelados_ausentes' | 'anteriores_fecha'
     fechaCorte?: string
 }) {
-    const { authorized } = await requireAdminUser()
+    const { authorized, adminInfo } = await requireAdminUser()
     if (!authorized) return { error: 'No autorizado' }
+
+    if (input.modo === 'anteriores_fecha' && adminInfo?.rol !== 'soporte') {
+        return {
+            error: 'La eliminación masiva por fecha de corte está reservada al Administrador de Soporte Técnico.'
+        }
+    }
 
     const supabaseAdmin = createServiceClient()
     let eliminados = 0
@@ -445,13 +455,18 @@ export async function limpiarTurnosPorCriterioAction(input: {
     if (input.modo === 'cancelados_ausentes') {
         const { data: rows, error } = await supabaseAdmin
             .from('reservas')
-            .select('id, estado, mp_preference_id')
+            .select('id, estado, estado_pago, monto_sena, mp_preference_id')
         if (error) return { error: 'No se pudieron consultar los turnos.' }
 
+        // Nunca eliminar físicamente turnos con pagos registrados
         const idsAEliminar = (rows || [])
             .filter(r => {
                 const ef = getEstadoEfectivo(r)
-                return ef === 'cancelado' || ef === 'ausente'
+                const tienePago =
+                    r.estado_pago === 'pagado_sena' ||
+                    r.estado_pago === 'pagado_total' ||
+                    Number(r.monto_sena) > 0
+                return (ef === 'cancelado' || ef === 'ausente') && !tienePago
             })
             .map(r => r.id)
 
@@ -471,11 +486,18 @@ export async function limpiarTurnosPorCriterioAction(input: {
 
         const { data: rows, error } = await supabaseAdmin
             .from('reservas')
-            .select('id')
+            .select('id, estado_pago, monto_sena')
             .lt('fecha', fecha)
         if (error) return { error: 'No se pudieron consultar los turnos anteriores.' }
 
-        const ids = (rows || []).map(r => r.id)
+        const ids = (rows || [])
+            .filter(
+                r =>
+                    r.estado_pago !== 'pagado_sena' &&
+                    r.estado_pago !== 'pagado_total' &&
+                    Number(r.monto_sena || 0) <= 0
+            )
+            .map(r => r.id)
         if (ids.length > 0) {
             const { error: delErr } = await supabaseAdmin
                 .from('reservas')
@@ -518,8 +540,21 @@ export async function limpiarFichasOcultasAction() {
 }
 
 export async function reiniciarDatosPruebaAction(confirmacionTexto: string) {
-    const { authorized } = await requireAdminUser()
-    if (!authorized) return { error: 'No autorizado' }
+    const { authorized, adminInfo } = await requireAdminUser()
+    if (!authorized || adminInfo?.rol !== 'soporte') {
+        return {
+            error: 'Acción reservada exclusivamente al Administrador de Soporte Técnico.'
+        }
+    }
+
+    if (
+        process.env.NODE_ENV === 'production' &&
+        process.env.ALLOW_DANGEROUS_RESET !== 'true'
+    ) {
+        return {
+            error: 'El reinicio total de base de datos está deshabilitado en producción por seguridad.'
+        }
+    }
 
     if ((confirmacionTexto || '').trim().toUpperCase() !== 'ELIMINAR') {
         return { error: 'Escribí la palabra ELIMINAR para confirmar el reinicio.' }

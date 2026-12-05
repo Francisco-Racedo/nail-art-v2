@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { revalidatePath } from 'next/cache'
 import { createServiceClient } from '@/lib/supabase/service'
 import { extractClientIp } from '@/lib/auth-admin'
 import {
@@ -6,6 +7,7 @@ import {
     serializeReservaMeta,
     getEstadoEfectivo,
     getHoyArgentina,
+    getPartesAhoraArgentina,
     getFinMesesSiguientesArgentina,
     esTurnoActivoEnGrilla,
     calcularDesgloseReserva,
@@ -20,8 +22,9 @@ import {
     obtenerPlanillasSalud,
     buscarReservaPorCodigo
 } from '@/lib/reservas-server'
-import { checkMemoryRateLimit } from '@/lib/rate-limit'
+import { checkRateLimit } from '@/lib/rate-limit'
 import { resolverClaveCliente } from '@/lib/ficha-salud'
+import { notificarCambioServidor } from '@/lib/realtime-server'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
@@ -33,7 +36,7 @@ export async function GET(
     try {
         const ip = extractClientIp(request)
 
-        if (!checkMemoryRateLimit('mi-turno-get', ip, 30, 60_000)) {
+        if (!(await checkRateLimit('mi-turno-get', ip, 30, 60_000))) {
             return NextResponse.json(
                 { error: 'Demasiadas consultas. Por favor aguardá unos instantes.' },
                 { status: 429 }
@@ -135,7 +138,7 @@ export async function PATCH(
     try {
         const ip = extractClientIp(request)
 
-        if (!checkMemoryRateLimit('mi-turno-patch', ip, 10, 60_000)) {
+        if (!(await checkRateLimit('mi-turno-patch', ip, 10, 60_000))) {
             return NextResponse.json(
                 { error: 'Demasiadas solicitudes. Por favor aguardá unos instantes.' },
                 { status: 429 }
@@ -153,17 +156,56 @@ export async function PATCH(
         }
 
         const { reserva, meta } = found
+        const estadoActual = getEstadoEfectivo(reserva)
+        if (['completado', 'cancelado', 'rechazado', 'ausente'].includes(estadoActual)) {
+            return NextResponse.json(
+                { error: 'Este turno ya no puede modificarse ni cancelarse.' },
+                { status: 400 }
+            )
+        }
+
         const supabase = createServiceClient()
         const nowIso = new Date().toISOString()
 
         if (accion === 'cancelar') {
-            // Al cancelar, liberamos el bloque en la base de datos para que otro cliente pueda reservarlo
-            const { error } = await supabase
-                .from('reservas')
-                .delete()
-                .eq('id', reserva.id)
+            const tienePago =
+                reserva.estado_pago === 'pagado_sena' ||
+                reserva.estado_pago === 'pagado_total' ||
+                Number(reserva.monto_sena) > 0
 
-            if (error) throw error
+            if (tienePago) {
+                // Cancelación lógica para preservar el registro contable de señas/pagos (el índice único parcial libera el horario)
+                const metaCancelado = {
+                    ...meta,
+                    subEstado: 'cancelado' as const,
+                    historial: [
+                        ...(meta.historial || []),
+                        {
+                            fecha: nowIso,
+                            accion: 'cancelado_cliente',
+                            actor: 'cliente' as const,
+                            detalle: 'Cancelado por la clienta desde /mi-turno (registro de pago preservado)'
+                        }
+                    ]
+                }
+                const { error } = await supabase
+                    .from('reservas')
+                    .update({
+                        mp_preference_id: serializeReservaMeta(metaCancelado),
+                        notificacion_enviada: false
+                    })
+                    .eq('id', reserva.id)
+                if (error) throw error
+            } else {
+                const { error } = await supabase
+                    .from('reservas')
+                    .delete()
+                    .eq('id', reserva.id)
+                if (error) throw error
+            }
+
+            await notificarCambioServidor('reservas')
+            revalidatePath('/admin/dashboard')
             return NextResponse.json({ success: true, estado: 'cancelado' })
         }
 
@@ -179,6 +221,27 @@ export async function PATCH(
                     { error: 'La fecha seleccionada está fuera del rango permitido.' },
                     { status: 400 }
                 )
+            }
+
+            if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(nuevoHorario)) {
+                return NextResponse.json(
+                    { error: 'El horario elegido no es válido.' },
+                    { status: 400 }
+                )
+            }
+
+            // Si reprograma para el día de hoy, impedir horarios que ya pasaron en hora Argentina
+            if (nuevaFecha === hoyArg) {
+                const ahoraArg = getPartesAhoraArgentina()
+                const [hh, mm] = nuevoHorario.split(':').map(Number)
+                const minsElegido = hh * 60 + mm
+                const minsAhora = ahoraArg.hour * 60 + ahoraArg.minute
+                if (minsElegido <= minsAhora) {
+                    return NextResponse.json(
+                        { error: 'Ese horario de hoy ya pasó. Por favor elegí un horario futuro.' },
+                        { status: 400 }
+                    )
+                }
             }
 
             const { data: reservasDia } = await supabase
@@ -207,6 +270,24 @@ export async function PATCH(
                     { error: 'Ese horario acaba de ser ocupado. Por favor elegí otro.' },
                     { status: 409 }
                 )
+            }
+
+            // Si el turno ocupa doble bloque (3h), validar también que el bloque siguiente exista y esté libre
+            if (meta.ocupaBloqueSiguiente) {
+                const idx = disp.horariosBase.indexOf(nuevoHorario)
+                if (idx < 0 || idx + 1 >= disp.horariosBase.length) {
+                    return NextResponse.json(
+                        { error: 'Este servicio requiere doble bloque y no hay horario siguiente disponible.' },
+                        { status: 400 }
+                    )
+                }
+                const bloqueSiguiente = disp.horariosBase[idx + 1]
+                if (disp.ocupados.some(o => o.horario.substring(0, 5) === bloqueSiguiente)) {
+                    return NextResponse.json(
+                        { error: `El bloque contiguo (${bloqueSiguiente} hs) está ocupado. Elegí otro horario.` },
+                        { status: 409 }
+                    )
+                }
             }
 
             // Re-verificar colisión directa
@@ -253,11 +334,23 @@ export async function PATCH(
                     horario: nuevoHorario,
                     estado: nuevoEstadoDB,
                     reprogramado: true,
+                    notificacion_enviada: false,
                     mp_preference_id: serializeReservaMeta(nuevoMeta)
                 })
                 .eq('id', reserva.id)
 
-            if (error) throw error
+            if (error) {
+                if (error.code === '23505') {
+                    return NextResponse.json(
+                        { error: 'Ese horario acaba de ser ocupado por otra reserva.' },
+                        { status: 409 }
+                    )
+                }
+                throw error
+            }
+
+            await notificarCambioServidor('reservas')
+            revalidatePath('/admin/dashboard')
 
             return NextResponse.json({
                 success: true,

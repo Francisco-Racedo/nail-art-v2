@@ -70,9 +70,13 @@ export default function PlanillaSaludWidget({
 
     const buildHref = (editar = false) => {
         const params = new URLSearchParams()
-        if (codigoTurno) params.set('codigo', codigoTurno)
-        if (celular) params.set('tel', celular)
-        if (nombre) params.set('nombre', nombre)
+        if (codigoTurno) {
+            // Cuando existe código de turno, no exponer teléfono ni nombre en la URL (OWASP ASVS 8.3.1)
+            params.set('codigo', codigoTurno)
+        } else {
+            if (celular) params.set('tel', celular)
+            if (nombre) params.set('nombre', nombre)
+        }
         if (editar) params.set('editar', '1')
         const qs = params.toString()
         return qs ? `/ficha-salud?${qs}` : '/ficha-salud'
@@ -231,6 +235,7 @@ export default function PlanillaSaludWidget({
                         </label>
                         <textarea
                             rows={2}
+                            maxLength={500}
                             value={descripcionNovedad}
                             onChange={e => setDescripcionNovedad(e.target.value)}
                             placeholder="Ej: Me lastimé una uña, tuve irritación con un producto, comencé medicación nueva..."

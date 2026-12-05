@@ -64,7 +64,7 @@ export default function MiTurnoPage() {
     const cargarTurno = useCallback(async () => {
         if (!codigo) return
         try {
-            const res = await fetch(`/api/mi-turno/${codigo}?t=${Date.now()}`, {
+            const res = await fetch(`/api/mi-turno/${encodeURIComponent(codigo)}?t=${Date.now()}`, {
                 cache: 'no-store'
             })
             const data = await res.json()
@@ -129,11 +129,13 @@ export default function MiTurnoPage() {
 
         setSegundosRestantes(calcularRestante())
 
+        let yaDisparoCero = false
         const timer = setInterval(() => {
             const sec = calcularRestante()
             setSegundosRestantes(sec)
-            if (sec !== null && sec <= 0) {
-                // Al llegar a 0, consultar al servidor para activar la auto-confirmación
+            if (sec !== null && sec <= 0 && !yaDisparoCero) {
+                // Disparar una sola vez al llegar a 0 (evita bucle de 1 req/seg)
+                yaDisparoCero = true
                 cargarTurno()
             }
         }, 1000)
@@ -156,7 +158,7 @@ export default function MiTurnoPage() {
         setProcesando(true)
         const toastId = toast.loading('Guardando nuevo horario...')
         try {
-            const res = await fetch(`/api/mi-turno/${codigo}`, {
+            const res = await fetch(`/api/mi-turno/${encodeURIComponent(codigo)}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -184,10 +186,15 @@ export default function MiTurnoPage() {
     }
 
     const cancelarMiTurno = async () => {
+        const confirmar = window.confirm(
+            '¿Segura que deseás cancelar tu turno? Esta acción liberará tu horario y no se puede deshacer.'
+        )
+        if (!confirmar) return
+
         setProcesando(true)
         const toastId = toast.loading('Cancelando turno...')
         try {
-            const res = await fetch(`/api/mi-turno/${codigo}`, {
+            const res = await fetch(`/api/mi-turno/${encodeURIComponent(codigo)}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ accion: 'cancelar' })
@@ -417,6 +424,7 @@ export default function MiTurnoPage() {
                                 disponibilidadPorDia={disponibilidad}
                                 hoy={hoy}
                                 maxFecha={maxFecha}
+                                mesesVisibles={2}
                                 loading={loadingCalendario}
                             />
 

@@ -21,7 +21,7 @@ export async function GET() {
 
         return NextResponse.json(urls)
     } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'Error desconocido'
-        return NextResponse.json({ error: msg }, { status: 500 })
+        console.error('GET /api/carousel error:', err)
+        return NextResponse.json({ error: 'No se pudo cargar la galería' }, { status: 500 })
     }
 }

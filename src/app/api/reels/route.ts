@@ -36,7 +36,7 @@ export async function GET() {
 
         return NextResponse.json(reels)
     } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'Error desconocido'
-        return NextResponse.json({ error: msg }, { status: 500 })
+        console.error('GET /api/reels error:', err)
+        return NextResponse.json({ error: 'No se pudieron cargar los reels' }, { status: 500 })
     }
 }

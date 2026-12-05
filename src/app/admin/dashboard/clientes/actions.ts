@@ -1,18 +1,35 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { z } from 'zod'
 import { createServiceClient } from '@/lib/supabase/service'
 import { requireAdminUser } from '@/lib/auth-admin'
 import {
     obtenerFichasCRM,
     obtenerPlanillasSalud,
     guardarPlanillasSalud,
+    guardarPlanillaSaludAtomica,
+    guardarFichaCRMAtomica,
     guardarKvConfig,
     EtiquetaCliente
 } from '@/lib/reservas-server'
 import type { RespuestasPlanillaSalud } from '@/lib/ficha-salud'
 import { notificarCambioServidor } from '@/lib/realtime-server'
 import { normalizarCelular } from '@/lib/utils'
+
+const ClienteKeySchema = z.string().min(1, 'Clave de cliente inválida').max(120)
+const EtiquetaSchema = z.enum(['vip', 'frecuente', 'nueva', 'atencion', 'auto'])
+
+const GuardarFichaSchema = z.object({
+    keyOriginal: z.string().max(120).optional(),
+    nombre: z.string().trim().min(2, 'El nombre debe tener al menos 2 caracteres.').max(80),
+    celular: z.string().max(40),
+    email: z.string().max(120).optional(),
+    fecha_nacimiento: z.string().max(20).optional(),
+    notas_tecnicas: z.string().max(1000).optional(),
+    etiqueta: EtiquetaSchema.optional(),
+    reservaIds: z.array(z.number().int().positive()).max(500).optional()
+})
 
 export async function guardarFichaClienteAction(input: {
     keyOriginal?: string
@@ -27,16 +44,17 @@ export async function guardarFichaClienteAction(input: {
     const { authorized } = await requireAdminUser()
     if (!authorized) return { error: 'No autorizado' }
 
-    const nombre = (input.nombre || '').trim()
-    if (nombre.length < 2) {
-        return { error: 'El nombre debe tener al menos 2 caracteres.' }
+    const parsed = GuardarFichaSchema.safeParse(input)
+    if (!parsed.success) {
+        return { error: parsed.error.issues[0]?.message || 'Datos de cliente inválidos.' }
     }
 
-    const celular = (input.celular || '').replace(/\D/g, '').trim()
-    const email = (input.email || '').trim()
-    const fechaNac = (input.fecha_nacimiento || '').trim()
-    const notas = (input.notas_tecnicas || '').trim()
-    const etiqueta = input.etiqueta || 'auto'
+    const nombre = parsed.data.nombre
+    const celular = (parsed.data.celular || '').replace(/\D/g, '').trim()
+    const email = (parsed.data.email || '').trim()
+    const fechaNac = (parsed.data.fecha_nacimiento || '').trim()
+    const notas = (parsed.data.notas_tecnicas || '').trim()
+    const etiqueta = parsed.data.etiqueta || 'auto'
 
     const fichas = await obtenerFichasCRM()
     const celNorm = normalizarCelular(celular)
@@ -45,7 +63,7 @@ export async function guardarFichaClienteAction(input: {
         (celNorm ? celNorm : `nombre:${nombre.toLowerCase()}`)
 
     const prev = fichas[finalKey]
-    fichas[finalKey] = {
+    const fichaNueva = {
         ...(prev || {}),
         key: finalKey,
         nombre,
@@ -57,9 +75,7 @@ export async function guardarFichaClienteAction(input: {
         oculto: false
     }
 
-    await guardarKvConfig([
-        { clave: 'clientes_crm', valor: JSON.stringify(fichas) }
-    ])
+    await guardarFichaCRMAtomica(finalKey, fichaNueva)
 
     // Si la clienta ya tenía turnos en la tabla reservas, actualizamos también sus datos allí
     if (Array.isArray(input.reservaIds) && input.reservaIds.length > 0) {
@@ -75,7 +91,7 @@ export async function guardarFichaClienteAction(input: {
             .in('id', input.reservaIds)
     }
 
-    notificarCambioServidor('all', { clienteKey: finalKey }).catch(() => {})
+    await notificarCambioServidor('all')
     revalidatePath('/admin/dashboard/clientes')
     revalidatePath('/admin/dashboard')
     return { success: true }
@@ -90,9 +106,13 @@ export async function cambiarEtiquetaClienteAction(input: {
     const { authorized } = await requireAdminUser()
     if (!authorized) return { error: 'No autorizado' }
 
+    if (!ClienteKeySchema.safeParse(input.key).success || !EtiquetaSchema.safeParse(input.etiqueta).success) {
+        return { error: 'Datos de etiqueta inválidos.' }
+    }
+
     const fichas = await obtenerFichasCRM()
     const prev = fichas[input.key]
-    fichas[input.key] = {
+    const fichaEtiqueta = {
         ...(prev || {
             key: input.key,
             nombre: input.nombre,
@@ -105,11 +125,9 @@ export async function cambiarEtiquetaClienteAction(input: {
         oculto: false
     }
 
-    await guardarKvConfig([
-        { clave: 'clientes_crm', valor: JSON.stringify(fichas) }
-    ])
+    await guardarFichaCRMAtomica(input.key, fichaEtiqueta)
 
-    notificarCambioServidor('all', { clienteKey: input.key }).catch(() => {})
+    await notificarCambioServidor('all')
     revalidatePath('/admin/dashboard/clientes')
     revalidatePath('/admin/dashboard')
     return { success: true }
@@ -123,15 +141,41 @@ export async function eliminarFichaClienteAction(input: {
     const { authorized } = await requireAdminUser()
     if (!authorized) return { error: 'No autorizado' }
 
+    if (!ClienteKeySchema.safeParse(input.key).success) {
+        return { error: 'Clave de cliente inválida.' }
+    }
+
     const fichas = await obtenerFichasCRM()
 
     if (input.borrarReservas) {
-        if (Array.isArray(input.reservaIds) && input.reservaIds.length > 0) {
+        const idsValidos = z.array(z.number().int().positive()).max(500).safeParse(input.reservaIds || [])
+        if (idsValidos.success && idsValidos.data.length > 0) {
             const supabaseAdmin = createServiceClient()
-            await supabaseAdmin
+            // Verificar pertenencia al cliente y proteger reservas con pagos registrados (AUD-14)
+            const { data: rows } = await supabaseAdmin
                 .from('reservas')
-                .delete()
-                .in('id', input.reservaIds)
+                .select('id, nombre, celular, estado_pago, monto_sena')
+                .in('id', idsValidos.data)
+
+            const idsBorrables = (rows || [])
+                .filter(r => {
+                    const tienePago =
+                        r.estado_pago === 'pagado_sena' ||
+                        r.estado_pago === 'pagado_total' ||
+                        Number(r.monto_sena || 0) > 0
+                    if (tienePago) return false
+                    const norm = normalizarCelular(r.celular)
+                    const rowKey = norm || `nombre:${(r.nombre || '').toLowerCase().trim()}`
+                    return rowKey === input.key || input.key.startsWith(`${norm}_`)
+                })
+                .map(r => r.id)
+
+            if (idsBorrables.length > 0) {
+                await supabaseAdmin
+                    .from('reservas')
+                    .delete()
+                    .in('id', idsBorrables)
+            }
         }
         delete fichas[input.key]
 
@@ -186,12 +230,10 @@ export async function marcarNovedadesSaludLeidasAction(key: string) {
     const planilla = planillas[key]
     if (!planilla) return { error: 'Ficha de salud no encontrada' }
 
-    planillas[key] = {
+    await guardarPlanillaSaludAtomica(key, {
         ...planilla,
         novedades: (planilla.novedades || []).map(n => ({ ...n, leidaPorAdmin: true }))
-    }
-
-    await guardarPlanillasSalud(planillas)
+    })
     await notificarCambioServidor()
 
     revalidatePath('/admin/dashboard/clientes')
@@ -212,7 +254,7 @@ export async function guardarPlanillaSaludAdminAction(input: {
     const ahoraIso = new Date().toISOString()
     const existente = planillas[input.key]
 
-    planillas[input.key] = {
+    await guardarPlanillaSaludAtomica(input.key, {
         key: input.key,
         nombre: input.nombre || existente?.nombre,
         celular: input.celular || existente?.celular,
@@ -223,9 +265,7 @@ export async function guardarPlanillaSaludAdminAction(input: {
         declaracionVeracidad: true,
         respuestas: input.respuestas,
         novedades: existente?.novedades || []
-    }
-
-    await guardarPlanillasSalud(planillas)
+    })
     await notificarCambioServidor()
 
     revalidatePath('/admin/dashboard/clientes')

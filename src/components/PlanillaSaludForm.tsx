@@ -350,6 +350,7 @@ export default function PlanillaSaludForm({
                                 </label>
                                 <textarea
                                     rows={3}
+                                    maxLength={500}
                                     value={descripcionNovedad}
                                     onChange={e => setDescripcionNovedad(e.target.value)}
                                     placeholder="Ej: Me lastimé una uña, tuve reacción alérgica, estoy tomando medicación nueva..."
@@ -469,6 +470,7 @@ export default function PlanillaSaludForm({
                                                 <input
                                                     type="text"
                                                     required
+                                                    maxLength={200}
                                                     value={resp.detalle || ''}
                                                     onChange={e =>
                                                         setRespuestaDetalle(def.id, e.target.value)
@@ -530,6 +532,7 @@ export default function PlanillaSaludForm({
                                                 <input
                                                     type="text"
                                                     required
+                                                    maxLength={200}
                                                     value={resp.detalle || ''}
                                                     onChange={e =>
                                                         setRespuestaDetalle(def.id, e.target.value)

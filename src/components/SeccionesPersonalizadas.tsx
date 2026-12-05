@@ -22,6 +22,7 @@ import type {
     AnimacionPremiumCMS,
     EstiloFondoCMS
 } from '@/lib/cms-types'
+import { sanitizarUrlSegura } from '@/lib/utils'
 
 export function IconoAnimadoRenderer({
     icono,
@@ -251,7 +252,7 @@ export default function SeccionesPersonalizadas({
 
                                     {sec.boton_texto && (
                                         <a
-                                            href={sec.boton_link || '#reserva'}
+                                            href={sanitizarUrlSegura(sec.boton_link, '#reserva')}
                                             className={`inline-flex items-center gap-2 font-bold text-xs uppercase tracking-[0.18em] px-7 py-3.5 rounded-full shadow-lg transition-all duration-300 transform hover:-translate-y-0.5 ${tema.btn}`}
                                         >
                                             <IconoAnimadoRenderer

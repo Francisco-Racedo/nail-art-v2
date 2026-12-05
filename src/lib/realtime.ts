@@ -1,18 +1,16 @@
 import { createClient } from '@/lib/supabase/client'
 
 export type RealtimeSyncEvent = {
-    tipo: 'reservas' | 'config' | 'reserva_nueva' | 'reserva_actualizada' | 'media_actualizado' | 'all' | string
-    detalle?: any
+    tipo: 'reservas' | 'config' | 'reserva_nueva' | 'reserva_actualizada' | 'media_actualizado' | 'gift_card_actualizada' | 'all' | string
+    detalle?: unknown
     ts: number
 }
 
-// Canal único global para la aplicación
 const REALTIME_CHANNEL_NAME = 'nail_art_live'
 const LOCAL_BC_NAME = 'nail_art_sync'
 
-// Registro centralizado de suscriptores para evitar suscribir el canal de Supabase más de una vez
 const subscribers = new Set<(evento: RealtimeSyncEvent) => void>()
-let sharedChannel: any = null
+let sharedChannel: ReturnType<ReturnType<typeof createClient>['channel']> | null = null
 let sharedBc: BroadcastChannel | null = null
 let isConnected = false
 
@@ -42,31 +40,29 @@ function initSharedConnection() {
         }
     } catch {}
 
-    // 2. Canal Supabase Realtime (se crea y suscribe UNA SOLA VEZ)
+    // 2. Canal Supabase Realtime (SOLO LECTURA desde el navegador; solo el servidor publica broadcasts)
     try {
         const supabase = createClient()
         sharedChannel = supabase.channel(REALTIME_CHANNEL_NAME)
 
         sharedChannel
-            .on('broadcast', { event: 'cambio_datos' }, ({ payload }: any) => {
+            .on('broadcast', { event: 'cambio_datos' }, ({ payload }) => {
                 if (payload) {
                     notifySubscribers(payload as RealtimeSyncEvent)
                 }
             })
-            .subscribe((status: string) => {
-                if (status === 'SUBSCRIBED') {
-                    // Conexión exitosa sin exponer filas de base de datos por postgres_changes
-                }
-            })
+            .subscribe()
     } catch (err) {
         console.warn('Error inicializando canal Realtime compartido:', err)
     }
 }
 
 /**
- * Emite un evento en tiempo real a todas las pestañas locales y dispositivos remotos.
+ * Emite un evento de sincronización ÚNICAMENTE entre pestañas locales del mismo navegador.
+ * Los broadcasts remotos hacia otros dispositivos se emiten exclusivamente desde el servidor
+ * (realtime-server.ts) para evitar spoofing o tormentas de invalidación desde clientes anónimos.
  */
-export async function emitirCambioRealtime(tipo: string = 'reservas', detalle?: any) {
+export async function emitirCambioRealtime(tipo: string = 'reservas', detalle?: unknown) {
     if (typeof window === 'undefined') return
 
     const payload: RealtimeSyncEvent = {
@@ -75,7 +71,6 @@ export async function emitirCambioRealtime(tipo: string = 'reservas', detalle?: 
         ts: Date.now()
     }
 
-    // 1. Notificar localmente
     try {
         if ('BroadcastChannel' in window) {
             const bc = new BroadcastChannel(LOCAL_BC_NAME)
@@ -83,24 +78,10 @@ export async function emitirCambioRealtime(tipo: string = 'reservas', detalle?: 
             bc.close()
         }
     } catch {}
-
-    // 2. Notificar remotamente vía Supabase Realtime Broadcast
-    try {
-        const supabase = createClient()
-        const channel = sharedChannel || supabase.channel(REALTIME_CHANNEL_NAME)
-        await channel.send({
-            type: 'broadcast',
-            event: 'cambio_datos',
-            payload
-        })
-    } catch (e) {
-        // Silencioso si no hay conexión o soporte
-    }
 }
 
 /**
  * Suscribe un callback a cambios en tiempo real.
- * Reutiliza una única conexión para evitar el error "cannot add postgres_changes callbacks after subscribe()".
  */
 export function suscribirCambiosRealtime(callback: (evento: RealtimeSyncEvent) => void) {
     if (typeof window === 'undefined') return () => {}

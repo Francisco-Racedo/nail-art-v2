@@ -21,7 +21,8 @@ export default function LoginPage() {
             setError(result.error)
             setLoading(false)
         } else if (result?.success) {
-            // Redirección controlada en el cliente para garantizar la navegación
+            // Refrescar estado del router y navegar al dashboard
+            router.refresh()
             router.push('/admin/dashboard')
         }
     }

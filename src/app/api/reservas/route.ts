@@ -14,7 +14,8 @@ import {
     getEstadoEfectivo,
     ADICIONALES_CATALOGO,
     calcularTotalAdicionales,
-    obtenerLabelsAdicionales
+    obtenerLabelsAdicionales,
+    esFechaCalendarioValida
 } from '@/lib/utils'
 import {
     getConfigCompleta,
@@ -22,7 +23,7 @@ import {
     calcularDisponibilidadParaFecha
 } from '@/lib/reservas-server'
 import { crearPreferenciaMercadoPago } from '@/lib/payments/mercadopago'
-import { checkMemoryRateLimit } from '@/lib/rate-limit'
+import { checkRateLimit } from '@/lib/rate-limit'
 
 const ReservaSchema = z.object({
     nombre: z.string().min(2, 'El nombre es requerido').max(60),
@@ -30,7 +31,7 @@ const ReservaSchema = z.object({
     email: z.string().email('Email inválido').optional().or(z.literal('')),
     fecha_nacimiento: z
         .string()
-        .regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha de nacimiento inválida')
+        .refine(v => !v || esFechaCalendarioValida(v), 'Fecha de nacimiento inválida')
         .optional()
         .or(z.literal('')),
     servicio: z.string().min(1, 'El servicio es requerido'),
@@ -38,14 +39,16 @@ const ReservaSchema = z.object({
     fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida (YYYY-MM-DD)'),
     horario: z.string().regex(/^([01]\d|2[0-3]):([0-5]\d)$/, 'Horario inválido'),
     metodo_pago: z.enum(['mp', 'transferencia', 'local']).optional().default('local'),
-    acepto_politica: z.boolean().optional()
+    acepto_politica: z.boolean().optional(),
+    tiene_voucher: z.boolean().optional(),
+    detalle_voucher: z.string().max(200).optional()
 })
 
 export async function POST(request: Request) {
     try {
         const ip = extractClientIp(request)
 
-        if (!checkMemoryRateLimit('reservas-post', ip, 15, 10 * 60_000)) {
+        if (!(await checkRateLimit('reservas-post', ip, 15, 10 * 60_000))) {
             return NextResponse.json(
                 { error: 'Demasiados intentos seguidos. Por favor aguardá unos minutos.' },
                 { status: 429 }
@@ -68,7 +71,9 @@ export async function POST(request: Request) {
             email,
             fecha_nacimiento,
             metodo_pago,
-            acepto_politica
+            acepto_politica,
+            tiene_voucher,
+            detalle_voucher
         } = parsed.data
 
         const adicionalesValidos = Array.isArray(adicionales)
@@ -218,6 +223,9 @@ export async function POST(request: Request) {
 
         const labelsAdic = obtenerLabelsAdicionales(adicionalesValidos)
         const sufijoPolitica = acepto_politica ? ' • Política de Reserva y Seña aceptada' : ''
+        const notaVoucher = tiene_voucher
+            ? `🎁 Gift Card / Voucher${detalle_voucher?.trim() ? `: ${detalle_voucher.trim()}` : ''}`
+            : undefined
         const metaPayload = serializeReservaMeta({
             v: 1,
             codigo: codigoPublico,
@@ -228,6 +236,7 @@ export async function POST(request: Request) {
             ...(adicionalesValidos.length > 0
                 ? { adicionalesSeleccionados: adicionalesValidos }
                 : {}),
+            ...(notaVoucher ? { notasTurno: notaVoucher } : {}),
             ...(mpPreferenceId ? { mpPreferenceId } : {}),
             historial: [
                 {
@@ -238,6 +247,7 @@ export async function POST(request: Request) {
                         (labelsAdic.length > 0
                             ? `Reserva creada desde la web con adicionales: ${labelsAdic.join(', ')}`
                             : 'Reserva creada desde la web en estado PENDIENTE') +
+                        (notaVoucher ? ` • ${notaVoucher}` : '') +
                         sufijoPolitica
                 }
             ]
@@ -266,9 +276,11 @@ export async function POST(request: Request) {
             ...(fecha_nacimiento ? { fecha_nacimiento } : {}),
             ...(email ? { email: email.trim() } : {}),
             estado: 'pendiente',
-            metodo_pago: cfg.pagos_habilitados ? metodo_pago : null,
-            monto_sena: cfg.pagos_habilitados ? montoSena : 0,
+            metodo_pago: tiene_voucher ? 'voucher' : cfg.pagos_habilitados ? metodo_pago : null,
+            monto_sena: cfg.pagos_habilitados && !tiene_voucher ? montoSena : 0,
             mp_preference_id: metaPayload,
+            codigo_seguimiento: codigoPublico,
+            ...(mpPreferenceId ? { mp_preference_id_raw: mpPreferenceId } : {}),
             estado_pago: 'pendiente'
         }
 
@@ -292,13 +304,8 @@ export async function POST(request: Request) {
             )
         }
 
-        // Notificar en tiempo real a todos los dispositivos (admin y clientes)
-        notificarCambioServidor('reserva_nueva', {
-            id: inserted.id,
-            cliente: nombre,
-            fecha,
-            horario
-        }).catch(err => console.error('Fallo en Realtime (reserva_nueva):', err))
+        // Notificar en tiempo real (con await para no ser abortado en Vercel Serverless)
+        await notificarCambioServidor('reserva_nueva')
 
         return NextResponse.json({
             success: true,

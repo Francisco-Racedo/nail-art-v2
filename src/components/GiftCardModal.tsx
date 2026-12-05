@@ -658,16 +658,23 @@ export default function GiftCardModal({
     }
 
     const eliminarCard = async (id: string) => {
+        const ok = window.confirm(
+            '¿Segura que deseás eliminar esta solicitud de Gift Card del historial?'
+        )
+        if (!ok) return
         try {
             const res = await fetch(`/api/admin/gift-cards?id=${encodeURIComponent(id)}`, {
                 method: 'DELETE'
             })
-            if (!res.ok) throw new Error()
+            const data = await res.json().catch(() => ({}))
+            if (!res.ok) {
+                throw new Error(data.error || 'No se pudo eliminar')
+            }
             setHistorialCards(prev => prev.filter(c => c.id !== id))
             onUpdated?.()
             toast.success('Gift Card eliminada del historial')
-        } catch {
-            toast.error('No se pudo eliminar')
+        } catch (err: any) {
+            toast.error(err?.message || 'No se pudo eliminar')
         }
     }
 

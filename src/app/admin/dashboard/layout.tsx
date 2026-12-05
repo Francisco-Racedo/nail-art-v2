@@ -4,6 +4,8 @@ import AdminNav from '@/components/AdminNav'
 import RealtimeAdminListener from '@/components/admin/RealtimeAdminListener'
 import { requireAdminUser } from '@/lib/auth-admin'
 
+export const dynamic = 'force-dynamic'
+
 export default async function AdminDashboardLayout({
     children
 }: {

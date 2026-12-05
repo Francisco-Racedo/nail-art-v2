@@ -24,11 +24,12 @@ import {
     obtenerLabelsAdicionales,
     esServicioPrincipal,
     formatearOpcionServicio,
-    formatearMilesARS
+    formatearMilesARS,
+    esFechaCalendarioValida
 } from '../lib/utils'
 import { CMSContenido, DEFAULT_CMS_CONTENIDO, mergeCMSContenido } from '../lib/cms-types'
 import type { DisponibilidadDia } from '../lib/reservas-server'
-import { emitirCambioRealtime, suscribirCambiosRealtime } from '@/lib/realtime'
+import { suscribirCambiosRealtime } from '@/lib/realtime'
 
 const FormVisitanteSchema = z.object({
     nombre: z
@@ -39,7 +40,10 @@ const FormVisitanteSchema = z.object({
     celular: z.string().min(8, 'El número de WhatsApp es muy corto'),
     fechaNacimiento: z
         .string()
-        .regex(/^\d{4}-\d{2}-\d{2}$/, 'Completá tu fecha de nacimiento (día, mes y año)'),
+        .refine(
+            v => esFechaCalendarioValida(v),
+            'Completá una fecha de nacimiento válida (día, mes y año)'
+        ),
     servicio: z.string().min(1, 'El servicio es requerido'),
     metodoPago: z.enum(['mp', 'transferencia', 'local']).optional()
 })
@@ -201,12 +205,20 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
     const disponibilidadPorDia = rangoData?.dias || {}
     const infoDiaSeleccionado = fecha ? disponibilidadPorDia[fecha] : undefined
 
-    // Escuchar cambios en tiempo real desde el panel administrador (turnos manuales, bloqueos, cancelaciones)
+    // Escuchar cambios en tiempo real desde el servidor (turnos, bloqueos, cancelaciones)
     useEffect(() => {
         const unsub = suscribirCambiosRealtime(evento => {
-            if (evento.tipo === 'reservas' || evento.tipo === 'all') {
+            if (
+                [
+                    'reservas',
+                    'reserva_nueva',
+                    'reserva_actualizada',
+                    'reserva_eliminada',
+                    'all'
+                ].includes(evento.tipo)
+            ) {
                 queryClient.invalidateQueries({ queryKey: ['disponibilidad-rango'] })
-                queryClient.invalidateQueries({ queryKey: ['horarios-dia'] })
+                queryClient.invalidateQueries({ queryKey: ['ocupados'] })
             }
             if (evento.tipo === 'config' || evento.tipo === 'all') {
                 queryClient.invalidateQueries({ queryKey: ['config'] })
@@ -294,7 +306,9 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
                     celular: data.celular,
                     fecha_nacimiento: data.fechaNacimiento,
                     metodo_pago: config.pagos_habilitados ? data.metodoPago || 'mp' : 'local',
-                    acepto_politica: aceptoPolitica
+                    acepto_politica: aceptoPolitica,
+                    tiene_voucher: tieneVoucher,
+                    detalle_voucher: tieneVoucher ? detalleVoucher.trim().slice(0, 200) : undefined
                 })
             })
             const result = await res.json()
@@ -302,8 +316,19 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
 
             if (res.ok) {
                 if (config.pagos_habilitados && result.initPoint) {
-                    window.location.href = result.initPoint
-                    return
+                    try {
+                        const mpUrl = new URL(result.initPoint)
+                        if (
+                            mpUrl.protocol === 'https:' &&
+                            (mpUrl.hostname.endsWith('.mercadopago.com.ar') ||
+                                mpUrl.hostname.endsWith('.mercadopago.com'))
+                        ) {
+                            window.location.href = mpUrl.toString()
+                            return
+                        }
+                    } catch {
+                        // URL de pago inválida
+                    }
                 }
                 setSubmitted(true)
                 setReservaId(result.id ?? null)
@@ -317,7 +342,6 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
                 if (result.montoSena) setMontoAbonar(result.montoSena)
                 queryClient.invalidateQueries({ queryKey: ['disponibilidad-rango'] })
                 queryClient.invalidateQueries({ queryKey: ['ocupados', fecha] })
-                emitirCambioRealtime('reserva_nueva', { id: result.id, fecha, horario })
                 toast.success('¡Solicitud de turno registrada!')
             } else {
                 if (result.codigoExistente) {

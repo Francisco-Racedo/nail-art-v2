@@ -7,10 +7,10 @@ import {
     RespuestasPlanillaSalud,
     resolverClaveCliente
 } from '@/lib/ficha-salud'
-import { checkMemoryRateLimit } from '@/lib/rate-limit'
+import { checkRateLimit } from '@/lib/rate-limit'
 import {
     buscarReservaPorCodigo,
-    guardarPlanillasSalud,
+    guardarPlanillaSaludAtomica,
     obtenerPlanillasSalud
 } from '@/lib/reservas-server'
 import { normalizarCelular } from '@/lib/utils'
@@ -52,7 +52,7 @@ const PayloadSchema = z.discriminatedUnion('modo', [
 export async function POST(request: Request) {
     try {
         const ip = extractClientIp(request)
-        if (!checkMemoryRateLimit('ficha-salud-post', ip, 15, 10 * 60_000)) {
+        if (!(await checkRateLimit('ficha-salud-post', ip, 15, 10 * 60_000))) {
             return NextResponse.json(
                 { error: 'Demasiados envíos seguidos. Aguardá unos minutos.' },
                 { status: 429 }
@@ -165,9 +165,8 @@ export async function POST(request: Request) {
                 novedades: existente?.novedades || []
             }
 
-            planillas[key] = nuevaPlanilla
-            await guardarPlanillasSalud(planillas)
-            await notificarCambioServidor()
+            await guardarPlanillaSaludAtomica(key, nuevaPlanilla)
+            await notificarCambioServidor('reservas')
 
             return NextResponse.json({
                 ok: true,
@@ -214,6 +213,28 @@ export async function POST(request: Request) {
             )
         }
 
+        // Exigir código de turno válido perteneciente a la clienta para inyectar novedades médicas (evita suplantación por teléfono)
+        const normReservaNov = normalizarCelular(reservaCodigoValido?.celular)
+        const keyReservaNov = reservaCodigoValido
+            ? resolverClaveCliente(
+                  reservaCodigoValido.celular,
+                  reservaCodigoValido.nombre
+              )
+            : ''
+        const perteneceNovedad =
+            Boolean(reservaCodigoValido) &&
+            (keyReservaNov === targetKey ||
+                (normReservaNov && (normReservaNov === norm || normReservaNov === targetKey)))
+
+        if (!perteneceNovedad) {
+            return NextResponse.json(
+                {
+                    error: 'Para informar novedades en tu ficha, ingresá desde el enlace personal de tu turno (/mi-turno).'
+                },
+                { status: 403 }
+            )
+        }
+
         const actual = planillas[targetKey]
         const novedadesPrevias = Array.isArray(actual.novedades) ? actual.novedades : []
         const nuevaNovedad = {
@@ -224,14 +245,14 @@ export async function POST(request: Request) {
             leidaPorAdmin: false
         }
 
-        planillas[targetKey] = {
+        const planillaActualizada: PlanillaSaludCliente = {
             ...actual,
             ultimaActualizacionEn: ahoraIso,
             novedades: [nuevaNovedad, ...novedadesPrevias].slice(0, 30)
         }
 
-        await guardarPlanillasSalud(planillas)
-        await notificarCambioServidor()
+        await guardarPlanillaSaludAtomica(targetKey, planillaActualizada)
+        await notificarCambioServidor('reservas')
 
         return NextResponse.json({
             ok: true,

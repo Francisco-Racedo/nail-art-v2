@@ -20,7 +20,7 @@ export async function GET() {
             }
         })
     } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'Error desconocido'
-        return NextResponse.json({ error: msg }, { status: 500 })
+        console.error('GET /api/servicios error:', err)
+        return NextResponse.json({ error: 'No se pudieron cargar los servicios' }, { status: 500 })
     }
 }

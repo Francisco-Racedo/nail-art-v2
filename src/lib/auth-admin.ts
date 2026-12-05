@@ -117,24 +117,10 @@ export async function esUsuarioAdminAutorizado(
     }
 
     const emailNorm = user.email.trim().toLowerCase()
-    const supabaseAdmin = createServiceClient()
-
-    const { data: row } = await supabaseAdmin
-        .from('configuracion')
-        .select('valor')
-        .eq('clave', 'admins_autorizados')
-        .maybeSingle()
-
     const lista = await obtenerAdminsAutorizados()
     const encontrado = lista.find(a => a.email === emailNorm)
 
     if (encontrado) {
-        // Si aún no estaba persistido en la tabla configuracion, lo persistimos
-        if (!row?.valor) {
-            await guardarAdminsAutorizados(lista).catch(err =>
-                console.error('Error guardando admins_autorizados:', err)
-            )
-        }
         return { autorizado: true, adminInfo: encontrado }
     }
 
@@ -192,5 +178,5 @@ export function extractClientIp(request: Request): string {
         }
     }
 
-    return '127.0.0.1'
+    return process.env.NODE_ENV === 'production' ? 'unknown-ip' : '127.0.0.1'
 }

@@ -2,13 +2,14 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { createServiceClient } from '@/lib/supabase/service'
 import { extractClientIp } from '@/lib/auth-admin'
-import { checkMemoryRateLimit } from '@/lib/rate-limit'
+import { checkRateLimit } from '@/lib/rate-limit'
 import {
     GiftCardEmitida,
     obtenerGiftCardsEmitidas,
     guardarGiftCardsEmitidas
 } from '@/lib/reservas-server'
 import { notificarCambioServidor } from '@/lib/realtime-server'
+import { generarCodigoGiftCard } from '@/lib/utils'
 
 const SolicitarGiftCardSchema = z.object({
     para_nombre: z.string().min(2).max(80),
@@ -21,7 +22,7 @@ const SolicitarGiftCardSchema = z.object({
 export async function POST(request: Request) {
     try {
         const ip = extractClientIp(request)
-        if (!checkMemoryRateLimit('gift-cards-post', ip, 8, 10 * 60_000)) {
+        if (!(await checkRateLimit('gift-cards-post', ip, 8, 10 * 60_000))) {
             return NextResponse.json(
                 { error: 'Demasiadas solicitudes. Esperá unos minutos antes de enviar otra Gift Card.' },
                 { status: 429 }
@@ -53,13 +54,15 @@ export async function POST(request: Request) {
         const validoHasta = ahoraArg.toISOString().split('T')[0]
 
         const actuales = await obtenerGiftCardsEmitidas()
-        let codigo = `GC-${Math.floor(1000 + Math.random() * 9000)}`
-        while (actuales.some(c => c.codigo === codigo)) {
-            codigo = `GC-${Math.floor(1000 + Math.random() * 9000)}`
+        let codigo = generarCodigoGiftCard()
+        let intentos = 0
+        while (actuales.some(c => c.codigo === codigo) && intentos < 10) {
+            codigo = generarCodigoGiftCard()
+            intentos++
         }
 
         const nueva: GiftCardEmitida = {
-            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            id: `${Date.now()}-${generarCodigoGiftCard().slice(3)}`,
             codigo,
             para_nombre: d.para_nombre.trim(),
             de_parte_de: d.de_parte_de.trim(),
@@ -75,15 +78,21 @@ export async function POST(request: Request) {
             origen: 'web'
         }
 
-        await guardarGiftCardsEmitidas([nueva, ...actuales].slice(0, 300))
+        // Nunca truncar Gift Cards pagadas, activas o canjeadas: solo acotar solicitudes pendientes de pago
+        const protegidas = actuales.filter(
+            c => c.pagado === true || c.estado === 'activa' || c.estado === 'canjeada'
+        )
+        const pendientes = [
+            nueva,
+            ...actuales.filter(
+                c => c.pagado !== true && c.estado === 'pendiente_pago'
+            )
+        ].slice(0, 100)
 
-        notificarCambioServidor('gift_card_nueva', {
-            codigo: nueva.codigo,
-            para_nombre: nueva.para_nombre,
-            de_parte_de: nueva.de_parte_de,
-            servicio: nueva.servicio,
-            monto: nueva.monto
-        }).catch(() => {})
+        await guardarGiftCardsEmitidas([...pendientes, ...protegidas])
+
+        // No emitir PII ni código de Gift Card por el canal broadcast público
+        await notificarCambioServidor('gift_card_actualizada')
 
         return NextResponse.json({ giftCard: nueva }, { status: 201 })
     } catch (e) {

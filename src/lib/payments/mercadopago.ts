@@ -31,7 +31,14 @@ export function validarOrigenSeguro(origin?: string | null): string {
             'pintaditas-nails.vercel.app'
         ])
         try {
-            allowedHosts.add(new URL(defaultUrl).hostname)
+            const defHost = new URL(defaultUrl).hostname
+            allowedHosts.add(defHost)
+            // Soportar automáticamente variantes con y sin www. para el dominio propio
+            if (defHost.startsWith('www.')) {
+                allowedHosts.add(defHost.slice(4))
+            } else if (defHost !== 'localhost' && defHost !== '127.0.0.1') {
+                allowedHosts.add(`www.${defHost}`)
+            }
         } catch {}
 
         if (

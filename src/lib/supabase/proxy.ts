@@ -7,9 +7,16 @@ export async function updateSession(request: NextRequest) {
         request
     })
 
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+    if (!supabaseUrl || !supabaseAnonKey) {
+        throw new Error('Faltan variables de entorno públicas de Supabase.')
+    }
+    const isProd = process.env.NODE_ENV === 'production'
+
     const supabase = createServerClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+        supabaseUrl,
+        supabaseAnonKey,
         {
             cookies: {
                 getAll() {
@@ -21,7 +28,12 @@ export async function updateSession(request: NextRequest) {
                         request
                     })
                     cookiesToSet.forEach(({ name, value, options }) =>
-                        supabaseResponse.cookies.set(name, value, options)
+                        supabaseResponse.cookies.set(name, value, {
+                            ...options,
+                            sameSite: options?.sameSite ?? 'lax',
+                            secure: isProd ? true : options?.secure,
+                            path: options?.path ?? '/'
+                        })
                     )
                 }
             }

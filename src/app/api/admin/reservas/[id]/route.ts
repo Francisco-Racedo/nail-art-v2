@@ -15,7 +15,7 @@ import {
     calcularDesgloseReserva,
     getHorariosDelDia
 } from '@/lib/utils'
-import { obtenerFichasCRM, guardarKvConfig, getConfigCompleta } from '@/lib/reservas-server'
+import { obtenerFichasCRM, guardarFichaCRMAtomica, getConfigCompleta } from '@/lib/reservas-server'
 
 const UpdateReservaSchema = z.object({
     estado: z
@@ -34,9 +34,12 @@ const UpdateReservaSchema = z.object({
     fecha_nacimiento: z.string().max(20).optional().nullable(),
     servicio: z.string().min(2).max(240).optional(),
     fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-    horario: z.string().regex(/^\d{2}:\d{2}$/).optional(),
-    metodo_pago: z.string().max(40).optional().nullable(),
-    estado_pago: z.string().max(40).optional().nullable(),
+    horario: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Horario inválido').optional(),
+    metodo_pago: z
+        .enum(['Mercado Pago', 'Transferencia', 'Efectivo', 'Voucher', 'mp', 'transferencia', 'local'])
+        .optional()
+        .nullable(),
+    estado_pago: z.enum(['pendiente', 'pagado_sena', 'pagado_total']).optional().nullable(),
     notificacion_enviada: z.boolean().optional(),
     descuento_aplicado: z.number().min(0).max(100).optional(),
     descuento_motivo: z.string().max(80).optional(),
@@ -66,11 +69,34 @@ export async function DELETE(
         }
 
         const supabaseAdmin = createServiceClient()
+        const { data: existente } = await supabaseAdmin
+            .from('reservas')
+            .select('id, estado_pago, monto_sena')
+            .eq('id', id)
+            .maybeSingle()
+
+        if (!existente) {
+            return NextResponse.json({ error: 'Reserva no encontrada' }, { status: 404 })
+        }
+
+        if (
+            existente.estado_pago === 'pagado_sena' ||
+            existente.estado_pago === 'pagado_total' ||
+            Number(existente.monto_sena) > 0
+        ) {
+            return NextResponse.json(
+                {
+                    error: 'No se puede eliminar físicamente un turno con seña o pago registrado. Cambiá su estado a "Cancelado" para liberar el horario preservando la contabilidad.'
+                },
+                { status: 400 }
+            )
+        }
+
         const { error } = await supabaseAdmin.from('reservas').delete().eq('id', id)
 
         if (error) throw error
 
-        notificarCambioServidor('reserva_eliminada', { id }).catch(() => {})
+        await notificarCambioServidor('reserva_eliminada')
 
         revalidatePath('/', 'layout')
         return NextResponse.json({ success: true, message: 'Turno liberado.' })
@@ -364,9 +390,17 @@ export async function PATCH(
             .update(updatePayload)
             .eq('id', id)
 
-        if (error) throw error
+        if (error) {
+            if (error.code === '23505') {
+                return NextResponse.json(
+                    { error: 'Ese horario acaba de ser ocupado por otra reserva.' },
+                    { status: 409 }
+                )
+            }
+            throw error
+        }
 
-        notificarCambioServidor('reserva_actualizada', { id, estado: d.estado }).catch(() => {})
+        await notificarCambioServidor('reserva_actualizada')
 
         // Sincronizar también con la ficha CRM del cliente si se actualizó recordatorio, notas o datos de contacto
         if (
@@ -397,7 +431,7 @@ export async function PATCH(
                     celular: celFinal
                 }
 
-                fichas[crmKey] = {
+                const fichaActualizada = {
                     ...prevCrm,
                     key: crmKey,
                     nombre: nomFinal,
@@ -418,9 +452,7 @@ export async function PATCH(
                         : {})
                 }
 
-                await guardarKvConfig([
-                    { clave: 'clientes_crm', valor: JSON.stringify(fichas) }
-                ])
+                await guardarFichaCRMAtomica(crmKey, fichaActualizada)
             } catch (crmErr) {
                 console.error('Error sincronizando CRM desde reserva:', crmErr)
             }

@@ -61,10 +61,18 @@ export default function RealtimeAdminListener() {
                 const now = Date.now()
                 if (now - lastToastRef.current > 3000) {
                     lastToastRef.current = now
-                    const cliente = evento.detalle?.cliente || 'Una clienta'
-                    const horario = evento.detalle?.horario
-                        ? ` (${evento.detalle.horario.substring(0, 5)} hs)`
-                        : ''
+                    const det =
+                        evento.detalle && typeof evento.detalle === 'object'
+                            ? (evento.detalle as Record<string, unknown>)
+                            : null
+                    const cliente =
+                        typeof det?.cliente === 'string' && det.cliente
+                            ? det.cliente
+                            : 'Una clienta'
+                    const horario =
+                        typeof det?.horario === 'string' && det.horario
+                            ? ` (${det.horario.substring(0, 5)} hs)`
+                            : ''
                     toast.info(`🔔 ¡Nueva reserva online!`, {
                         description: `${cliente} acaba de solicitar un turno${horario}.`,
                         duration: 6000

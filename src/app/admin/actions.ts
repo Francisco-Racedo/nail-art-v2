@@ -2,12 +2,15 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
+import { headers } from 'next/headers'
+import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import {
     esUsuarioAdminAutorizado,
     requireAdminUser
 } from '@/lib/auth-admin'
+import { checkRateLimit } from '@/lib/rate-limit'
 import {
     parseReservaMeta,
     serializeReservaMeta,
@@ -23,7 +26,7 @@ import {
     guardarKvConfig,
     JornadaEspecial,
     obtenerPlanillasSalud,
-    guardarPlanillasSalud
+    guardarPlanillaSaludAtomica
 } from '@/lib/reservas-server'
 import {
     PREGUNTAS_PLANILLA_SALUD,
@@ -33,7 +36,8 @@ import {
 } from '@/lib/ficha-salud'
 import { notificarCambioServidor } from '@/lib/realtime-server'
 
-const loginAttemptMap = new Map<string, { fails: number; lockUntil: number }>()
+const FechaIsoSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida (YYYY-MM-DD)')
+const HoraIsoSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Horario inválido (HH:MM)')
 
 export async function login(formData: FormData) {
     const emailRaw = ((formData.get('email') as string) || '').trim().toLowerCase()
@@ -43,12 +47,19 @@ export async function login(formData: FormData) {
         return { error: 'Ingresá tu email y contraseña.' }
     }
 
-    const now = Date.now()
-    const attempt = loginAttemptMap.get(emailRaw)
-    if (attempt && now < attempt.lockUntil) {
-        const secs = Math.ceil((attempt.lockUntil - now) / 1000)
+    // Rate limiting distribuido (Upstash Redis / fallback acotado) por IP y por email
+    const hdrs = await headers()
+    const clientIp =
+        hdrs.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() ||
+        hdrs.get('x-real-ip')?.trim() ||
+        hdrs.get('x-forwarded-for')?.split(',').pop()?.trim() ||
+        (process.env.NODE_ENV === 'production' ? 'unknown-ip' : '127.0.0.1')
+
+    const allowedIp = await checkRateLimit('admin-login-ip', clientIp, 15, 10 * 60_000)
+    const allowedEmail = await checkRateLimit('admin-login-email', `${clientIp}:${emailRaw}`, 5, 5 * 60_000)
+    if (!allowedIp || !allowedEmail) {
         return {
-            error: `Demasiados intentos fallidos. Por seguridad, aguardá ${secs} segundos antes de reintentar.`
+            error: 'Demasiados intentos de inicio de sesión. Por seguridad, aguardá unos minutos antes de reintentar.'
         }
     }
 
@@ -60,10 +71,6 @@ export async function login(formData: FormData) {
     })
 
     if (error || !data?.user) {
-        const fails = (attempt?.fails || 0) + 1
-        // Bloqueo progresivo tras 5 intentos fallidos (2 minutos)
-        const lockUntil = fails >= 5 ? now + 2 * 60 * 1000 : 0
-        loginAttemptMap.set(emailRaw, { fails, lockUntil })
         return { error: 'Credenciales incorrectas. Verificá tu email y contraseña.' }
     }
 
@@ -76,7 +83,6 @@ export async function login(formData: FormData) {
         }
     }
 
-    loginAttemptMap.delete(emailRaw)
     revalidatePath('/', 'layout')
     return { success: true }
 }
@@ -100,8 +106,16 @@ export async function reprogramarTurno(
         }
 
         const supabaseAdmin = createServiceClient()
-        const fechaStrict = nuevaFecha.substring(0, 10)
-        const horaNorm = nuevaHora.substring(0, 5)
+        const fechaStrict = (nuevaFecha || '').substring(0, 10)
+        const horaNorm = (nuevaHora || '').substring(0, 5)
+
+        if (
+            !z.number().int().positive().safeParse(turnoId).success ||
+            !FechaIsoSchema.safeParse(fechaStrict).success ||
+            !HoraIsoSchema.safeParse(horaNorm).success
+        ) {
+            return { error: 'Datos de reprogramación inválidos.' }
+        }
 
         const { data: actual } = await supabaseAdmin
             .from('reservas')
@@ -189,10 +203,14 @@ export async function reprogramarTurno(
             .eq('id', turnoId)
 
         if (error) {
+            if (error.code === '23505') {
+                return { error: 'Ese horario acaba de ser ocupado por otra reserva.' }
+            }
             console.error('SUPABASE UPDATE ERROR:', error)
             return { error: 'No se pudo actualizar el turno en la base de datos.' }
         }
 
+        await notificarCambioServidor('reservas')
         revalidatePath('/', 'layout')
         return { success: true, codigo: nuevoMeta.codigo }
     } catch (e: unknown) {
@@ -306,6 +324,13 @@ export async function reprogramarMasivoImprevisto(input: {
                 }
             }
 
+            const batchUpdates: {
+                id: number
+                fecha: string
+                horario: string
+                mp_preference_id: string
+            }[] = []
+
             for (const r of afectados) {
                 const meta = parseReservaMeta(r.mp_preference_id, r.id)
                 const hCorto = (r.horario || '').substring(0, 5)
@@ -326,15 +351,12 @@ export async function reprogramarMasivoImprevisto(input: {
                     ]
                 }
 
-                await supabaseAdmin
-                    .from('reservas')
-                    .update({
-                        fecha: destino,
-                        reprogramado: true,
-                        notificacion_enviada: false,
-                        mp_preference_id: serializeReservaMeta(nuevoMeta)
-                    })
-                    .eq('id', r.id)
+                batchUpdates.push({
+                    id: r.id,
+                    fecha: destino,
+                    horario: hCorto,
+                    mp_preference_id: serializeReservaMeta(nuevoMeta)
+                })
 
                 avisos.push({
                     id: r.id,
@@ -348,6 +370,15 @@ export async function reprogramarMasivoImprevisto(input: {
                     nuevoHorario: hCorto,
                     codigo: nuevoMeta.codigo
                 })
+            }
+
+            // Ejecutar actualización masiva dentro de una sola transacción SQL atómica (ML-4)
+            const { error: txError } = await supabaseAdmin.rpc('reprogramar_masivo_tx', {
+                p_updates: batchUpdates
+            })
+            if (txError) {
+                console.error('Error en RPC reprogramar_masivo_tx:', txError)
+                return { error: 'No se pudo completar el traslado masivo de turnos.' }
             }
         } else {
             // modo === 'cliente_elige': libera el horario y pasa cada turno a 'reprogramar'
@@ -402,6 +433,7 @@ export async function reprogramarMasivoImprevisto(input: {
             })
         }
 
+        await notificarCambioServidor('reservas')
         revalidatePath('/', 'layout')
         return { success: true, avisos }
     } catch (e: unknown) {
@@ -414,12 +446,16 @@ export async function guardarJornadaEspecialAction(jornada: JornadaEspecial) {
     const { authorized } = await requireAdminUser()
     if (!authorized) return { error: 'No autorizado' }
 
+    if (!FechaIsoSchema.safeParse(jornada?.fecha).success) {
+        return { error: 'Fecha de jornada especial inválida.' }
+    }
+
     const cfg = await getConfigCompleta()
     const resto = cfg.jornadas_especiales.filter(j => j.fecha !== jornada.fecha)
     const nuevas = [...resto, jornada].sort((a, b) => a.fecha.localeCompare(b.fecha))
 
     await guardarKvConfig([{ clave: 'jornadas_especiales', valor: JSON.stringify(nuevas) }])
-    notificarCambioServidor('config', { fecha: jornada.fecha }).catch(() => {})
+    await notificarCambioServidor('config')
     revalidatePath('/', 'layout')
     revalidatePath('/admin/dashboard')
     return { success: true, jornadas: nuevas }
@@ -432,7 +468,7 @@ export async function eliminarJornadaEspecialAction(fecha: string) {
     const cfg = await getConfigCompleta()
     const nuevas = cfg.jornadas_especiales.filter(j => j.fecha !== fecha)
     await guardarKvConfig([{ clave: 'jornadas_especiales', valor: JSON.stringify(nuevas) }])
-    notificarCambioServidor('config', { fecha }).catch(() => {})
+    await notificarCambioServidor('config')
     revalidatePath('/', 'layout')
     revalidatePath('/admin/dashboard')
     return { success: true, jornadas: nuevas }
@@ -445,6 +481,9 @@ export async function toggleTurnoNocturnoAction(fecha: string, habilitar?: boole
     const cfg = await getConfigCompleta()
     const current = new Set(cfg.fechas_nocturno_habilitado || [])
     const fNorm = (fecha || '').substring(0, 10)
+    if (!FechaIsoSchema.safeParse(fNorm).success) {
+        return { error: 'Fecha inválida.' }
+    }
 
     const shouldEnable = habilitar !== undefined ? habilitar : !current.has(fNorm)
     if (shouldEnable) {
@@ -458,7 +497,7 @@ export async function toggleTurnoNocturnoAction(fecha: string, habilitar?: boole
         { clave: 'fechas_nocturno_habilitado', valor: JSON.stringify(nuevaLista) }
     ])
 
-    notificarCambioServidor('config', { fecha: fNorm, nocturno: shouldEnable }).catch(() => {})
+    await notificarCambioServidor('config')
     revalidatePath('/', 'layout')
     revalidatePath('/admin/dashboard')
 
@@ -471,7 +510,7 @@ export async function actualizarMesesVisiblesAction(meses: number) {
 
     const valorLimpio = Math.max(1, Math.min(12, Number(meses) || 3))
     await guardarKvConfig([{ clave: 'meses_visibles_cliente', valor: String(valorLimpio) }])
-    notificarCambioServidor('config', { meses: valorLimpio }).catch(() => {})
+    await notificarCambioServidor('config')
     revalidatePath('/', 'layout')
     revalidatePath('/admin/dashboard')
     revalidatePath('/admin/dashboard/ajustes')
@@ -520,8 +559,13 @@ export async function crearTurnoManualAdmin(input: {
         const ocupaBloqueSiguiente = Boolean(input.ocupaBloqueSiguiente)
         const notasTurno = (input.notas_turno || '').trim()
 
-        if (nombre.length < 2 || !servicio || !fecha || !horario) {
-            return { error: 'Completá nombre, servicio, fecha y horario.' }
+        if (
+            nombre.length < 2 ||
+            !servicio ||
+            !FechaIsoSchema.safeParse(fecha).success ||
+            !HoraIsoSchema.safeParse(horario).success
+        ) {
+            return { error: 'Completá nombre, servicio, fecha (YYYY-MM-DD) y horario (HH:MM) válidos.' }
         }
 
         // Si se envió Planilla Pre-Turno, validar las 13 respuestas antes de insertar
@@ -632,6 +676,7 @@ export async function crearTurnoManualAdmin(input: {
                     estado,
                     descuento_aplicado: descuento,
                     mp_preference_id: meta,
+                    codigo_seguimiento: codigo,
                     estado_pago: estadoPago,
                     metodo_pago: metodoPago,
                     monto_sena: montoSena
@@ -641,6 +686,9 @@ export async function crearTurnoManualAdmin(input: {
             .single()
 
         if (error) {
+            if (error.code === '23505') {
+                return { error: 'Ese horario acaba de ser reservado por otra operación concurrente.' }
+            }
             console.error('Error crearTurnoManualAdmin:', error)
             return { error: 'No se pudo guardar el turno.' }
         }
@@ -662,8 +710,7 @@ export async function crearTurnoManualAdmin(input: {
                 respuestas: input.respuestasSalud,
                 novedades: existente?.novedades || []
             }
-            planillas[key] = planillaGuardada
-            await guardarPlanillasSalud(planillas)
+            await guardarPlanillaSaludAtomica(key, planillaGuardada)
         }
 
         await notificarCambioServidor('reservas', { id: insertada?.id, fecha })

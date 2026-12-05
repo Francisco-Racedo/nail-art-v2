@@ -79,7 +79,22 @@ export const FERIADOS_ARGENTINA: Record<string, string> = {
     '2026-11-20': 'Día de la Soberanía Nacional',
     '2026-11-23': 'Feriado puente turístico',
     '2026-12-08': 'Inmaculada Concepción',
-    '2026-12-25': 'Navidad'
+    '2026-12-25': 'Navidad',
+    '2027-01-01': 'Año Nuevo',
+    '2027-02-08': 'Carnaval',
+    '2027-02-09': 'Carnaval',
+    '2027-03-24': 'Día de la Memoria',
+    '2027-03-26': 'Viernes Santo',
+    '2027-04-02': 'Día de Malvinas',
+    '2027-05-01': 'Día del Trabajador',
+    '2027-05-25': 'Revolución de Mayo',
+    '2027-06-20': 'Paso a la Inmortalidad de Belgrano',
+    '2027-07-09': 'Día de la Independencia',
+    '2027-08-16': 'Paso a la Inmortalidad de San Martín',
+    '2027-10-11': 'Diversidad Cultural',
+    '2027-11-22': 'Soberanía Nacional',
+    '2027-12-08': 'Inmaculada Concepción',
+    '2027-12-25': 'Navidad'
 }
 
 export async function getConfigCompleta(): Promise<ConfigCompleta> {
@@ -166,10 +181,13 @@ let lastAutoConfirmTimestamp = 0
  * de confirmación (por defecto 10 minutos).
  * Optimizado con un throttle en memoria (máximo 1 ejecución cada 60s) para evitar consultas redundantes a la BD.
  */
-export async function autoConfirmarPendientesVencidos(minutosMax = 10): Promise<number> {
+export async function autoConfirmarPendientesVencidos(
+    minutosMax = 10,
+    forzarSinThrottle = false
+): Promise<number> {
     try {
         const nowMs = Date.now()
-        if (nowMs - lastAutoConfirmTimestamp < 2_000) {
+        if (!forzarSinThrottle && nowMs - lastAutoConfirmTimestamp < 60_000) {
             return 0
         }
         lastAutoConfirmTimestamp = nowMs
@@ -228,9 +246,7 @@ export async function autoConfirmarPendientesVencidos(minutosMax = 10): Promise<
         }
 
         if (confirmadosCount > 0) {
-            notificarCambioServidor('reserva_actualizada', {
-                autoConfirmados: confirmadosCount
-            }).catch(() => {})
+            await notificarCambioServidor('reserva_actualizada')
         }
 
         return confirmadosCount
@@ -512,6 +528,49 @@ export async function guardarPlanillasSalud(
     await guardarKvConfig([{ clave: 'clientes_salud', valor: JSON.stringify(planillas) }])
 }
 
+/**
+ * Actualiza una única entrada en `clientes_salud` usando bloqueo atómico FOR UPDATE (RPC kv_merge_json_key),
+ * eliminando condiciones de carrera Lost Update entre escrituras concurrentes.
+ */
+export async function guardarPlanillaSaludAtomica(
+    key: string,
+    planilla: PlanillaSaludCliente
+): Promise<void> {
+    const supabase = createServiceClient()
+    const { error } = await supabase.rpc('kv_merge_json_key', {
+        p_clave: 'clientes_salud',
+        p_entry_key: key,
+        p_entry_value: planilla
+    })
+    if (error) {
+        console.error('Fallback guardarPlanillaSaludAtomica:', error.message)
+        const actuales = await obtenerPlanillasSalud()
+        actuales[key] = planilla
+        await guardarPlanillasSalud(actuales)
+    }
+}
+
+/**
+ * Actualiza una única ficha CRM en `clientes_crm` con bloqueo atómico FOR UPDATE.
+ */
+export async function guardarFichaCRMAtomica(
+    key: string,
+    ficha: FichaCRMManual
+): Promise<void> {
+    const supabase = createServiceClient()
+    const { error } = await supabase.rpc('kv_merge_json_key', {
+        p_clave: 'clientes_crm',
+        p_entry_key: key,
+        p_entry_value: ficha
+    })
+    if (error) {
+        console.error('Fallback guardarFichaCRMAtomica:', error.message)
+        const actuales = await obtenerFichasCRM()
+        actuales[key] = ficha
+        await guardarKvConfig([{ clave: 'clientes_crm', valor: JSON.stringify(actuales) }])
+    }
+}
+
 export interface GiftCardEmitida {
     id: string
     codigo: string
@@ -777,42 +836,37 @@ export async function buscarReservaPorCodigo(codigo: string) {
     const supabase = createServiceClient()
     const codigoLimpio = (codigo || '').trim()
 
-    // Validación estricta alfanumérica: impide inyección de comodines (%, _) o sintaxis PostgREST
-    if (!/^[A-Za-z0-9]{2,28}$/.test(codigoLimpio)) {
+    // Validación estricta alfanumérica (mín. 6 caracteres; rechaza IDs secuenciales legacy T<id> por seguridad IDOR)
+    if (!/^[A-Za-z0-9]{6,28}$/.test(codigoLimpio)) {
         return null
     }
 
-    if (codigoLimpio.length >= 6) {
-        const { data: directa } = await supabase
-            .from('reservas')
-            .select('*')
-            .ilike('mp_preference_id', `%"codigo":"${codigoLimpio}"%`)
-            .order('id', { ascending: false })
-            .limit(1)
-            .maybeSingle()
+    // 1. Búsqueda indexada O(log n) en columna nativa codigo_seguimiento
+    const { data: indexada } = await supabase
+        .from('reservas')
+        .select('*')
+        .eq('codigo_seguimiento', codigoLimpio)
+        .limit(1)
+        .maybeSingle()
 
-        if (directa) {
-            const meta = parseReservaMeta(directa.mp_preference_id, directa.id)
-            if (meta.codigo === codigoLimpio) {
-                return { reserva: directa, meta }
-            }
-        }
+    if (indexada) {
+        const meta = parseReservaMeta(indexada.mp_preference_id, indexada.id)
+        return { reserva: indexada, meta }
     }
 
-    // Fallback exclusivo para registros históricos sin código aleatorio asignado
-    if (/^T\d+$/.test(codigoLimpio)) {
-        const legacyId = parseInt(codigoLimpio.slice(1), 10)
-        if (!isNaN(legacyId) && legacyId > 0) {
-            const { data: porId } = await supabase
-                .from('reservas')
-                .select('*')
-                .eq('id', legacyId)
-                .maybeSingle()
+    // 2. Fallback para registros históricos previos al backfill
+    const { data: directa } = await supabase
+        .from('reservas')
+        .select('*')
+        .ilike('mp_preference_id', `%"codigo":"${codigoLimpio}"%`)
+        .order('id', { ascending: false })
+        .limit(1)
+        .maybeSingle()
 
-            if (porId && (!porId.mp_preference_id || !porId.mp_preference_id.includes('"codigo":'))) {
-                const meta = parseReservaMeta(porId.mp_preference_id, porId.id)
-                return { reserva: porId, meta }
-            }
+    if (directa) {
+        const meta = parseReservaMeta(directa.mp_preference_id, directa.id)
+        if (meta.codigo === codigoLimpio) {
+            return { reserva: directa, meta }
         }
     }
 

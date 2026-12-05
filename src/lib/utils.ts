@@ -568,7 +568,10 @@ export function validarTransicionEstado(
     }
     const regla = TRANSICIONES_ESTADO[estadoActual]
     if (!regla) {
-        return { permitida: true }
+        return {
+            permitida: false,
+            motivo: `Estado actual desconocido o no modificable: ${estadoActual}.`
+        }
     }
     if (regla.permitidos.includes(nuevoEstado)) {
         return { permitida: true }
@@ -611,11 +614,53 @@ export interface ReservaMeta {
 
 export function generarCodigoPublico(idFallback?: number): string {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
+    const bytes = new Uint8Array(12)
+    globalThis.crypto.getRandomValues(bytes)
     let out = ''
-    for (let i = 0; i < 10; i++) {
-        out += chars.charAt(Math.floor(Math.random() * chars.length))
+    for (let i = 0; i < bytes.length; i++) {
+        out += chars[bytes[i] % chars.length]
     }
     return idFallback ? `${out}${idFallback}` : out
+}
+
+export function generarCodigoGiftCard(): string {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+    const bytes = new Uint8Array(6)
+    globalThis.crypto.getRandomValues(bytes)
+    let out = ''
+    for (let i = 0; i < bytes.length; i++) {
+        out += chars[bytes[i] % chars.length]
+    }
+    return `GC-${out}`
+}
+
+export function sanitizarUrlSegura(url?: string | null, fallback = '#reserva'): string {
+    const raw = (url || '').trim()
+    if (!raw) return fallback
+    if (raw.startsWith('#') || (raw.startsWith('/') && !raw.startsWith('//'))) {
+        return raw
+    }
+    try {
+        const parsed = new URL(raw)
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+            return parsed.toString()
+        }
+    } catch {
+        // URL malformada o protocolo peligroso (javascript:, data:, etc.)
+    }
+    return fallback
+}
+
+export function esFechaCalendarioValida(fechaStr?: string | null): boolean {
+    if (!fechaStr || !/^\d{4}-\d{2}-\d{2}$/.test(fechaStr)) return false
+    const [y, m, d] = fechaStr.split('-').map(Number)
+    if (m < 1 || m > 12 || d < 1 || d > 31) return false
+    const dt = new Date(Date.UTC(y, m - 1, d))
+    return (
+        dt.getUTCFullYear() === y &&
+        dt.getUTCMonth() === m - 1 &&
+        dt.getUTCDate() === d
+    )
 }
 
 export function parseReservaMeta(mp_preference_id?: string | null, id?: number): ReservaMeta {

@@ -63,6 +63,7 @@ export default function TabServicios({
     const [busqueda, setBusqueda] = useState('')
     const [serviceToDelete, setServiceToDelete] = useState<Servicio | null>(null)
     const [deleting, setDeleting] = useState(false)
+    const [savingService, setSavingService] = useState(false)
 
     // Ajuste masivo de precios (%)
     const [bulkModalOpen, setBulkModalOpen] = useState(false)
@@ -121,19 +122,31 @@ export default function TabServicios({
     const [previewIcono, setPreviewIcono] = useState('💅')
     const [previewExpanded, setPreviewExpanded] = useState(false)
 
-    // Al abrir el modal para editar, inicializamos el preview con los datos del servicio
+    // Al abrir el modal para añadir, iniciamos los campos limpios (placeholders guían la carga)
     const openAddModal = () => {
         setEditingService(null)
-        setPreviewNombre('Kapping Gel con Francesitas')
-        setPreviewSubtitulo('Refuerzo de uña natural con deco delicada')
-        setPreviewPrecio('24000')
-        setPreviewCategoria('Con 2 Decos Simples')
-        setPreviewDescripcion(
-            'Incluye nivelación de uña natural, esmaltado semipermanente y francesitas en 2 uñas.'
-        )
-        setPreviewDestacado(true)
+        setPreviewNombre('')
+        setPreviewSubtitulo('')
+        setPreviewPrecio('')
+        setPreviewCategoria('Servicios Base (Lisas)')
+        setPreviewDescripcion('')
+        setPreviewDestacado(false)
         setPreviewIcono('💅')
+        setPreviewExpanded(false)
         setIsModalOpen(true)
+    }
+
+    const handleFormSubmitSafe = async (e: React.FormEvent<HTMLFormElement>) => {
+        if (savingService) {
+            e.preventDefault()
+            return
+        }
+        setSavingService(true)
+        try {
+            await onSaveService(e)
+        } finally {
+            setSavingService(false)
+        }
     }
 
     const openEditModal = (s: Servicio) => {
@@ -379,9 +392,14 @@ export default function TabServicios({
                         <button
                             type="submit"
                             form="form-servicio-catalogo"
-                            className="flex-1 sm:flex-initial px-6 py-3 rounded-xl text-xs sm:text-sm font-black uppercase tracking-wider text-white bg-gradient-to-r from-rose-500 via-pink-500 to-amber-500 hover:from-rose-600 hover:to-amber-600 shadow-md shadow-rose-500/20 transition cursor-pointer"
+                            disabled={savingService}
+                            className="flex-1 sm:flex-initial px-6 py-3 rounded-xl text-xs sm:text-sm font-black uppercase tracking-wider text-white bg-gradient-to-r from-rose-500 via-pink-500 to-amber-500 hover:from-rose-600 hover:to-amber-600 shadow-md shadow-rose-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
                         >
-                            {editingService ? 'Guardar Cambios' : 'Añadir al Catálogo'}
+                            {savingService
+                                ? 'Guardando...'
+                                : editingService
+                                  ? 'Guardar Cambios'
+                                  : 'Añadir al Catálogo'}
                         </button>
                     </div>
                 }
@@ -457,7 +475,7 @@ export default function TabServicios({
                     <form
                         id="form-servicio-catalogo"
                         ref={formRef}
-                        onSubmit={onSaveService}
+                        onSubmit={handleFormSubmitSafe}
                         className="space-y-4"
                     >
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -480,6 +498,9 @@ export default function TabServicios({
                                     <option value="Adicionales & Nail Art">
                                         Adicionales &amp; Nail Art
                                     </option>
+                                    <option value="Manos">Manos</option>
+                                    <option value="Pies & Extras">Pies &amp; Extras</option>
+                                    <option value="Promos">Promos</option>
                                 </select>
                             </div>
 
@@ -487,16 +508,41 @@ export default function TabServicios({
                                 <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1.5">
                                     Emoji / Icono
                                 </label>
-                                <input
-                                    type="text"
-                                    name="icono"
-                                    value={previewIcono}
-                                    onChange={e => setPreviewIcono(e.target.value)}
-                                    placeholder="💅"
-                                    className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3.5 py-2.5 text-xs font-medium text-stone-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-                                />
+                                <div className="flex items-center gap-1.5">
+                                    <input
+                                        type="text"
+                                        name="icono"
+                                        maxLength={10}
+                                        value={previewIcono}
+                                        onChange={e => setPreviewIcono(e.target.value)}
+                                        placeholder="💅"
+                                        className="w-16 text-center bg-stone-50 border border-stone-200 rounded-xl px-2 py-2.5 text-sm font-medium text-stone-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                                    />
+                                    <div className="flex flex-wrap gap-1 flex-1">
+                                        {['💅', '✨', '💎', '🌸', '🦋', '🎀', '⭐'].map(em => (
+                                            <button
+                                                key={em}
+                                                type="button"
+                                                onClick={() => setPreviewIcono(em)}
+                                                className={`w-7 h-7 rounded-lg text-sm flex items-center justify-center border transition cursor-pointer ${
+                                                    previewIcono === em
+                                                        ? 'bg-rose-100 border-rose-300'
+                                                        : 'bg-stone-50 border-stone-200 hover:bg-stone-100'
+                                                }`}
+                                            >
+                                                {em}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
                             </div>
                         </div>
+
+                        {previewCategoria === 'Adicionales & Nail Art' && (
+                            <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 font-medium">
+                                ℹ️ Esta categoría se muestra en la Lista de Precios pública bajo &ldquo;Adicionales &amp; Nail Art&rdquo;.
+                            </p>
+                        )}
 
                         <div>
                             <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1.5">
@@ -505,6 +551,7 @@ export default function TabServicios({
                             <input
                                 type="text"
                                 name="nombre"
+                                maxLength={100}
                                 value={previewNombre}
                                 onChange={e => setPreviewNombre(e.target.value)}
                                 placeholder="Ej: Kapping Gel con 2 Decos Simples"
@@ -521,6 +568,7 @@ export default function TabServicios({
                                 <input
                                     type="text"
                                     name="subtitulo"
+                                    maxLength={150}
                                     value={previewSubtitulo}
                                     onChange={e => setPreviewSubtitulo(e.target.value)}
                                     placeholder="Ej: Incluye nivelación y francesitas"
@@ -541,7 +589,8 @@ export default function TabServicios({
                                         onChange={e => setPreviewPrecio(e.target.value)}
                                         placeholder="24000"
                                         required
-                                        min="0"
+                                        min="1"
+                                        max="1000000"
                                         className="w-full pl-9 pr-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs font-bold text-stone-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
                                     />
                                 </div>
@@ -554,6 +603,7 @@ export default function TabServicios({
                             </label>
                             <textarea
                                 name="descripcion"
+                                maxLength={500}
                                 value={previewDescripcion}
                                 onChange={e => setPreviewDescripcion(e.target.value)}
                                 rows={2}

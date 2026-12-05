@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { revalidatePath } from 'next/cache'
 import { createServiceClient } from '@/lib/supabase/service'
 import { requireAdminUser } from '@/lib/auth-admin'
 import { notificarCambioServidor } from '@/lib/realtime-server'
@@ -139,6 +140,8 @@ export async function POST(request: Request) {
         const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
         const publicUrl = `${supabaseUrl}/storage/v1/object/public/carousel/${fileName}`
 
+        revalidatePath('/')
+        revalidatePath('/admin/dashboard/carrusel')
         await notificarCambioServidor('media_actualizado')
         return NextResponse.json({ success: true, url: publicUrl, fileName })
     } catch (e) {
@@ -182,6 +185,8 @@ export async function DELETE(request: Request) {
             )
         }
 
+        revalidatePath('/')
+        revalidatePath('/admin/dashboard/carrusel')
         await notificarCambioServidor('media_actualizado')
         return NextResponse.json({ success: true, deleted: fileName })
     } catch (e) {

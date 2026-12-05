@@ -13,7 +13,7 @@ import 'swiper/css/effect-coverflow'
 import 'swiper/css/pagination'
 
 async function fetchCarousel(): Promise<string[]> {
-    const res = await fetch('/api/carousel')
+    const res = await fetch('/api/carousel', { cache: 'no-store' })
     if (!res.ok) throw new Error('Error al cargar galería')
     return res.json()
 }

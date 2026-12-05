@@ -190,6 +190,7 @@ export default function ClientesPanel({
         intervalo_minutos?: number
         nombre_negocio?: string
         whatsapp?: string
+        whatsapp_numero?: string
         direccion?: string
         pagos_habilitados?: boolean
     }
@@ -1940,7 +1941,7 @@ export default function ClientesPanel({
                 }}
                 config={{
                     nombre_negocio: config?.nombre_negocio || nombreNegocio,
-                    whatsapp: config?.whatsapp,
+                    whatsapp: config?.whatsapp_numero || config?.whatsapp,
                     direccion: config?.direccion,
                     pagos_habilitados: config?.pagos_habilitados
                 }}

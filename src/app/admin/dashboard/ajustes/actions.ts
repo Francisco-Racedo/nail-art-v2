@@ -8,6 +8,7 @@ import {
     getConfigCompleta,
     obtenerFichasCRM,
     obtenerGiftCardsEmitidas,
+    guardarGiftCardsEmitidas,
     obtenerPlanillasSalud,
     guardarPlanillasSalud
 } from '@/lib/reservas-server'
@@ -523,13 +524,17 @@ export async function obtenerResumenMantenimientoAction() {
     if (!authorized) return { error: 'No autorizado' }
 
     const supabaseAdmin = createServiceClient()
-    const [reservasRes, fichasCRM, planillasSalud, giftCards, mediaRes] = await Promise.all([
-        supabaseAdmin.from('reservas').select('id, estado, estado_pago, monto_sena, mp_preference_id'),
-        obtenerFichasCRM(),
-        obtenerPlanillasSalud(),
-        obtenerGiftCardsEmitidas(),
-        supabaseAdmin.storage.from('carousel').list('', { limit: 100 })
-    ])
+    const [reservasRes, fichasCRM, planillasSalud, giftCards, configActual, mediaRes] =
+        await Promise.all([
+            supabaseAdmin
+                .from('reservas')
+                .select('id, estado, estado_pago, monto_sena, mp_preference_id'),
+            obtenerFichasCRM(),
+            obtenerPlanillasSalud(),
+            obtenerGiftCardsEmitidas(),
+            getConfigCompleta(),
+            supabaseAdmin.storage.from('carousel').list('', { limit: 100 })
+        ])
 
     const reservas = reservasRes.data || []
     // Contar únicamente cancelados/ausentes depurables (sin pagos registrados)
@@ -544,6 +549,9 @@ export async function obtenerResumenMantenimientoAction() {
 
     const fichasOcultas = Object.values(fichasCRM).filter(f => f?.oculto).length
     const giftCardsPendientes = giftCards.filter(g => g.estado === 'pendiente_pago').length
+    const giftCardsDepurables = giftCardsPendientes
+    const jornadasEspeciales = (configActual.jornadas_especiales || []).length
+    const fechasNocturno = (configActual.fechas_nocturno_habilitado || []).length
     const archivosMedia = (mediaRes.data || []).filter(
         f => f.name !== '.emptyFolderPlaceholder' && !f.name.startsWith('cms-')
     ).length
@@ -558,6 +566,9 @@ export async function obtenerResumenMantenimientoAction() {
             planillasSalud: Object.keys(planillasSalud).length,
             giftCardsTotal: giftCards.length,
             giftCardsPendientes,
+            giftCardsDepurables,
+            jornadasEspeciales,
+            fechasNocturno,
             archivosMedia
         }
     }
@@ -666,20 +677,34 @@ export async function limpiarFichasOcultasAction() {
     return { success: true, eliminadas }
 }
 
-export async function reiniciarDatosPruebaAction(confirmacionTexto: string) {
-    const { authorized, adminInfo } = await requireAdminUser()
+export async function limpiarGiftCardsPruebaAction() {
+    const { authorized } = await requireAdminUser()
+    if (!authorized) return { error: 'No autorizado' }
+
+    const actuales = await obtenerGiftCardsEmitidas()
+    const restantes = actuales.filter(g => g.estado !== 'pendiente_pago')
+    const eliminadas = actuales.length - restantes.length
+
+    if (eliminadas > 0) {
+        await guardarGiftCardsEmitidas(restantes)
+        await notificarCambioServidor('gift_card_actualizada')
+    }
+
+    revalidatePath('/admin/dashboard')
+    revalidatePath('/admin/dashboard/clientes')
+    revalidatePath('/admin/dashboard/rendimiento')
+    revalidatePath('/admin/dashboard/ajustes')
+    return { success: true, eliminadas }
+}
+
+export async function reiniciarDatosPruebaAction(
+    confirmacionTexto: string,
+    opciones?: { incluirJornadasEspeciales?: boolean }
+) {
+    const { authorized, user, adminInfo } = await requireAdminUser()
     if (!authorized || adminInfo?.rol !== 'soporte') {
         return {
             error: 'Acción reservada exclusivamente al Administrador de Soporte Técnico.'
-        }
-    }
-
-    if (
-        process.env.NODE_ENV === 'production' &&
-        process.env.ALLOW_DANGEROUS_RESET !== 'true'
-    ) {
-        return {
-            error: 'El reinicio total de base de datos está deshabilitado en producción por seguridad.'
         }
     }
 
@@ -687,7 +712,31 @@ export async function reiniciarDatosPruebaAction(confirmacionTexto: string) {
         return { error: 'Escribí la palabra ELIMINAR para confirmar el reinicio.' }
     }
 
+    const incluirJornadas = opciones?.incluirJornadasEspeciales !== false
     const supabaseAdmin = createServiceClient()
+
+    // Capturar conteos previos para devolver un reporte exacto
+    const [reservasPrev, fichasCRMPrev, planillasPrev, giftCardsPrev, configPrev] =
+        await Promise.all([
+            supabaseAdmin.from('reservas').select('id', { count: 'exact', head: true }),
+            obtenerFichasCRM(),
+            obtenerPlanillasSalud(),
+            obtenerGiftCardsEmitidas(),
+            getConfigCompleta()
+        ])
+
+    const eliminados = {
+        reservas: reservasPrev.count || 0,
+        fichasCRM: Object.keys(fichasCRMPrev).length,
+        planillasSalud: Object.keys(planillasPrev).length,
+        giftCards: giftCardsPrev.length,
+        jornadasEspeciales: incluirJornadas ? (configPrev.jornadas_especiales || []).length : 0,
+        fechasNocturno: incluirJornadas
+            ? (configPrev.fechas_nocturno_habilitado || []).length
+            : 0
+    }
+
+    // 1. Vaciar tabla reservas completa
     const { error: delReservasErr } = await supabaseAdmin
         .from('reservas')
         .delete()
@@ -697,14 +746,36 @@ export async function reiniciarDatosPruebaAction(confirmacionTexto: string) {
         return { error: `No se pudieron limpiar los turnos: ${delReservasErr.message}` }
     }
 
-    await guardarKvConfig([{ clave: 'clientes_crm', valor: '{}' }])
-    await guardarPlanillasSalud({})
-    await notificarCambioServidor()
+    // 2. Vaciar Fichas CRM, Planillas de Salud, Gift Cards y (si corresponde) Jornadas Especiales / Nocturnos
+    const kvResetEntries: { clave: string; valor: string }[] = [
+        { clave: 'clientes_crm', valor: '{}' }
+    ]
+    if (incluirJornadas) {
+        kvResetEntries.push(
+            { clave: 'jornadas_especiales', valor: '[]' },
+            { clave: 'fechas_nocturno_habilitado', valor: '[]' }
+        )
+    }
 
-    revalidatePath('/admin/dashboard')
+    await Promise.all([
+        guardarKvConfig(kvResetEntries),
+        guardarPlanillasSalud({}),
+        guardarGiftCardsEmitidas([])
+    ])
+
+    console.info('[SOPORTE_RESET_DATOS_PRUEBA]', {
+        by: user?.email || 'soporte',
+        eliminados,
+        at: new Date().toISOString()
+    })
+
+    await notificarCambioServidor('all')
+
+    revalidatePath('/', 'layout')
+    revalidatePath('/admin/dashboard', 'layout')
     revalidatePath('/admin/dashboard/clientes')
     revalidatePath('/admin/dashboard/rendimiento')
     revalidatePath('/admin/dashboard/ajustes')
-    return { success: true }
+    return { success: true, eliminados }
 }
 

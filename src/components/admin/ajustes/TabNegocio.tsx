@@ -31,6 +31,7 @@ import {
     obtenerResumenMantenimientoAction,
     limpiarTurnosPorCriterioAction,
     limpiarFichasOcultasAction,
+    limpiarGiftCardsPruebaAction,
     reiniciarDatosPruebaAction
 } from '@/app/admin/dashboard/ajustes/actions'
 import type { AdminAutorizado } from '@/lib/auth-admin'
@@ -124,18 +125,27 @@ export default function TabNegocio({
         fichasCRM: number
         fichasOcultas: number
         planillasSalud: number
-        giftCardsTotal?: number
-        giftCardsPendientes?: number
-        archivosMedia?: number
+        giftCardsTotal: number
+        giftCardsPendientes: number
+        giftCardsDepurables: number
+        jornadasEspeciales: number
+        fechasNocturno: number
+        archivosMedia: number
     } | null>(null)
     const [fechaCorteLimpieza, setFechaCorteLimpieza] = useState(() => getHoyArgentina())
     const [ejecutandoLimpieza, setEjecutandoLimpieza] = useState(false)
     const [modalConfirmLimpieza, setModalConfirmLimpieza] = useState<{
-        tipo: 'cancelados_ausentes' | 'anteriores_fecha' | 'fichas_ocultas'
+        tipo:
+            | 'cancelados_ausentes'
+            | 'anteriores_fecha'
+            | 'fichas_ocultas'
+            | 'gift_cards_prueba'
+            | 'reinicio_total'
         titulo: string
         descripcion: string
     } | null>(null)
     const [textoConfirmReset, setTextoConfirmReset] = useState('')
+    const [incluirJornadasEnReset, setIncluirJornadasEnReset] = useState(true)
 
     const recargarResumenMantenimiento = async () => {
         try {
@@ -1164,49 +1174,72 @@ export default function TabNegocio({
             />
 
             {/* ZONA DE MANTENIMIENTO Y LIMPIEZA SEGURA DE DATOS */}
-            <div className="bg-white border border-stone-200/90 rounded-3xl p-6 sm:p-8 shadow-sm space-y-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-stone-100 pb-4">
-                    <div>
-                        <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-widest text-rose-600 mb-1">
-                            <Trash2 className="w-3.5 h-3.5" /> Mantenimiento y Depuración
-                        </span>
-                        <h3 className="text-lg font-black text-stone-900">
-                            Limpieza Segura de Datos y Turnos
-                        </h3>
-                        <p className="text-xs text-stone-500 mt-0.5">
-                            Eliminá turnos cancelados, historial antiguo o datos de prueba sin
-                            afectar tus servicios, precios, horarios, diseño visual ni cuentas.
-                        </p>
+            <div className="bg-white border border-stone-200/90 rounded-3xl p-6 sm:p-8 shadow-sm space-y-6">
+                <div className="flex flex-col gap-3 border-b border-stone-100 pb-4">
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                        <div>
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-widest text-rose-600 mb-1">
+                                <Trash2 className="w-3.5 h-3.5" /> Mantenimiento y Depuración
+                            </span>
+                            <h3 className="text-lg font-black text-stone-900">
+                                Limpieza Segura de Datos y Turnos
+                            </h3>
+                            <p className="text-xs text-stone-500 mt-0.5">
+                                Depurá registros parciales o vaciá por completo los datos de prueba
+                                sin afectar servicios, precios, horarios base, diseño CMS, plantillas
+                                WhatsApp, galería ni cuentas admin.
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            disabled={ejecutandoLimpieza}
+                            onClick={recargarResumenMantenimiento}
+                            className="self-start text-[11px] font-bold px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 transition cursor-pointer shrink-0"
+                        >
+                            ↻ Actualizar conteos
+                        </button>
                     </div>
+
                     {resumenMant && (
-                        <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
-                            <span className="px-2.5 py-1 rounded-xl bg-stone-100 text-stone-700">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                            <span className="px-2.5 py-1 rounded-xl bg-stone-100 text-stone-800 border border-stone-200">
                                 Turnos: {resumenMant.totalReservas}
                             </span>
                             <span className="px-2.5 py-1 rounded-xl bg-amber-50 text-amber-800 border border-amber-200">
                                 Cancel./Aus.: {resumenMant.canceladosOAusentes}
                             </span>
-                            <span className="px-2.5 py-1 rounded-xl bg-rose-50 text-rose-700 border border-rose-200">
-                                Fichas Salud: {resumenMant.planillasSalud}
+                            <span className="px-2.5 py-1 rounded-xl bg-sky-50 text-sky-800 border border-sky-200">
+                                Fichas CRM: {resumenMant.fichasCRM}
                             </span>
-                            {resumenMant.giftCardsTotal !== undefined && (
-                                <span className="px-2.5 py-1 rounded-xl bg-pink-50 text-pink-700 border border-pink-200">
-                                    Gift Cards: {resumenMant.giftCardsTotal}
-                                    {resumenMant.giftCardsPendientes
-                                        ? ` (${resumenMant.giftCardsPendientes} pend.)`
-                                        : ''}
-                                </span>
-                            )}
-                            {resumenMant.archivosMedia !== undefined && (
-                                <span className="px-2.5 py-1 rounded-xl bg-purple-50 text-purple-700 border border-purple-200">
-                                    Galería/Reels: {resumenMant.archivosMedia}
-                                </span>
-                            )}
+                            <span className="px-2.5 py-1 rounded-xl bg-rose-50 text-rose-700 border border-rose-200">
+                                Planillas Salud: {resumenMant.planillasSalud}
+                            </span>
+                            <span className="px-2.5 py-1 rounded-xl bg-pink-50 text-pink-700 border border-pink-200">
+                                Gift Cards: {resumenMant.giftCardsTotal}
+                                {resumenMant.giftCardsPendientes > 0
+                                    ? ` (${resumenMant.giftCardsPendientes} pend.)`
+                                    : ''}
+                            </span>
+                            <span className="px-2.5 py-1 rounded-xl bg-orange-50 text-orange-800 border border-orange-200">
+                                Jornadas Esp.:{' '}
+                                {resumenMant.jornadasEspeciales + resumenMant.fechasNocturno}
+                            </span>
+                            <span
+                                title="Los archivos de Galería y Reels nunca se borran desde esta sección"
+                                className="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1"
+                            >
+                                <ShieldCheck className="w-3 h-3" />
+                                Galería/Reels: {resumenMant.archivosMedia} (conservado)
+                            </span>
                         </div>
                     )}
                 </div>
 
-                <div className={`grid grid-cols-1 ${esSoporteTecnico ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-4`}>
+                <div
+                    className={`grid grid-cols-1 sm:grid-cols-2 ${
+                        esSoporteTecnico ? 'lg:grid-cols-4' : 'lg:grid-cols-3'
+                    } gap-4`}
+                >
                     {/* 1. Cancelados y ausentes */}
                     <div className="rounded-2xl border border-stone-200 bg-stone-50/70 p-4 flex flex-col justify-between gap-3">
                         <div>
@@ -1215,12 +1248,14 @@ export default function TabNegocio({
                             </h4>
                             <p className="text-[11px] text-stone-500 mt-1 leading-relaxed">
                                 Borra únicamente turnos en estado cancelado o ausente sin cobros
-                                registrados. No modifica tus ingresos reales ni fichas activas.
+                                registrados. No modifica ingresos reales ni fichas activas.
                             </p>
                         </div>
                         <button
                             type="button"
-                            disabled={ejecutandoLimpieza || (resumenMant?.canceladosOAusentes ?? 0) === 0}
+                            disabled={
+                                ejecutandoLimpieza || (resumenMant?.canceladosOAusentes ?? 0) === 0
+                            }
                             onClick={() =>
                                 setModalConfirmLimpieza({
                                     tipo: 'cancelados_ausentes',
@@ -1259,7 +1294,7 @@ export default function TabNegocio({
                                         tipo: 'anteriores_fecha',
                                         titulo: `¿Eliminar turnos anteriores al ${fechaCorteLimpieza.split('-').reverse().join('/')}?`,
                                         descripcion:
-                                            'Los turnos sin pagos con fecha anterior a la indicada se borrarán de la base de datos.'
+                                            'Los turnos sin pagos con fecha anterior a la indicada se borrarán definitivamente de la base de datos.'
                                     })
                                 }
                                 className="w-full py-2.5 px-3 rounded-xl bg-white hover:bg-rose-50 border border-rose-300 text-rose-800 font-bold text-xs disabled:opacity-50 transition cursor-pointer"
@@ -1276,8 +1311,8 @@ export default function TabNegocio({
                                 {esSoporteTecnico ? '3.' : '2.'} Fichas Ocultas del CRM
                             </h4>
                             <p className="text-[11px] text-stone-500 mt-1 leading-relaxed">
-                                Elimina definitivamente las fichas que habías ocultado del listado de
-                                clientas.
+                                Elimina definitivamente las fichas que habías ocultado del listado
+                                de clientas.
                             </p>
                         </div>
                         <button
@@ -1286,8 +1321,8 @@ export default function TabNegocio({
                             onClick={() =>
                                 setModalConfirmLimpieza({
                                     tipo: 'fichas_ocultas',
-                                    titulo: '¿Eliminar fichas ocultas?',
-                                    descripcion: `Se borrarán ${resumenMant?.fichasOcultas ?? 0} ficha(s) ocultas de clientes_crm.`
+                                    titulo: '¿Eliminar fichas ocultas del CRM?',
+                                    descripcion: `Se borrarán definitivamente ${resumenMant?.fichasOcultas ?? 0} ficha(s) ocultas de clientes_crm.`
                                 })
                             }
                             className="w-full py-2.5 px-3 rounded-xl bg-white hover:bg-stone-100 border border-stone-300 text-stone-800 font-bold text-xs disabled:opacity-50 transition cursor-pointer"
@@ -1295,63 +1330,167 @@ export default function TabNegocio({
                             Depurar ocultas ({resumenMant?.fichasOcultas ?? 0})
                         </button>
                     </div>
-                </div>
 
-                {/* 4. Reinicio completo de datos de prueba — EXCLUSIVO SOPORTE TÉCNICO */}
-                {esSoporteTecnico && (
-                <div className="rounded-2xl border-2 border-red-200 bg-red-50/60 p-4 sm:p-5 space-y-3">
-                    <div className="flex items-start gap-3">
-                        <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+                    {/* 4. Gift Cards pendientes / canceladas / vencidas */}
+                    <div className="rounded-2xl border border-stone-200 bg-stone-50/70 p-4 flex flex-col justify-between gap-3">
                         <div>
-                            <h4 className="text-xs sm:text-sm font-black text-red-900 uppercase tracking-wider">
-                                Reiniciar Datos de Prueba (Exclusivo Soporte Técnico)
+                            <h4 className="text-xs font-black text-stone-900 uppercase tracking-wider">
+                                {esSoporteTecnico ? '4.' : '3.'} Gift Cards Sin Activar
                             </h4>
-                            <p className="text-xs text-red-800/90 mt-1 leading-relaxed">
-                                Borra <strong>todos los turnos</strong>,{' '}
-                                <strong>todas las fichas CRM de clientas</strong> y{' '}
-                                <strong>todas las Planillas Pre-Turno</strong>. Conserva intactos tus{' '}
-                                <strong>servicios, precios, horarios, diseño CMS, fotos/reels y cuentas admin</strong>.
+                            <p className="text-[11px] text-stone-500 mt-1 leading-relaxed">
+                                Depura solicitudes de Gift Cards pendientes de pago (sin activar).
+                                Conserva intactas las Gift Cards activas y canjeadas.
                             </p>
                         </div>
-                    </div>
-                    <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
-                        <input
-                            type="text"
-                            value={textoConfirmReset}
-                            onChange={e => setTextoConfirmReset(e.target.value)}
-                            placeholder="Escribí ELIMINAR para habilitar el reinicio"
-                            className="flex-1 rounded-xl border border-red-300 bg-white px-3.5 py-2.5 text-xs font-bold text-stone-900 placeholder:font-normal"
-                        />
                         <button
                             type="button"
                             disabled={
                                 ejecutandoLimpieza ||
-                                textoConfirmReset.trim().toUpperCase() !== 'ELIMINAR'
+                                (resumenMant?.giftCardsDepurables ?? 0) === 0
                             }
-                            onClick={async () => {
-                                setEjecutandoLimpieza(true)
-                                const tid = toast.loading('Reiniciando datos de prueba...')
-                                try {
-                                    const res = await reiniciarDatosPruebaAction(textoConfirmReset)
-                                    if (res?.error) throw new Error(res.error)
-                                    setTextoConfirmReset('')
-                                    toast.success('¡Datos de prueba eliminados! Sistema limpio.', {
-                                        id: tid
-                                    })
-                                    await recargarResumenMantenimiento()
-                                    router.refresh()
-                                } catch (err: any) {
-                                    toast.error(err.message || 'No se pudo reiniciar', { id: tid })
-                                } finally {
-                                    setEjecutandoLimpieza(false)
-                                }
-                            }}
-                            className="bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white font-black text-xs px-5 py-2.5 rounded-xl shadow-sm transition cursor-pointer shrink-0"
+                            onClick={() =>
+                                setModalConfirmLimpieza({
+                                    tipo: 'gift_cards_prueba',
+                                    titulo: '¿Depurar Gift Cards sin activar?',
+                                    descripcion: `Se eliminarán ${resumenMant?.giftCardsDepurables ?? 0} solicitud(es) de Gift Card en estado pendiente de pago. Las Gift Cards activas o canjeadas se conservarán intactas.`
+                                })
+                            }
+                            className="w-full py-2.5 px-3 rounded-xl bg-white hover:bg-pink-50 border border-pink-300 text-pink-800 font-bold text-xs disabled:opacity-50 transition cursor-pointer"
                         >
-                            Reiniciar Datos de Prueba
+                            Depurar ({resumenMant?.giftCardsDepurables ?? 0})
                         </button>
                     </div>
                 </div>
+
+                {/* 5. Reinicio completo de datos de prueba — EXCLUSIVO SOPORTE TÉCNICO */}
+                {esSoporteTecnico && (
+                    <div className="rounded-2xl border-2 border-red-200 bg-red-50/60 p-4 sm:p-5 space-y-4">
+                        <div className="flex items-start gap-3">
+                            <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+                            <div className="space-y-2 flex-1">
+                                <h4 className="text-xs sm:text-sm font-black text-red-900 uppercase tracking-wider">
+                                    Reiniciar Todos los Datos de Prueba (Exclusivo Soporte Técnico)
+                                </h4>
+                                <p className="text-xs text-red-900/90 leading-relaxed">
+                                    Deja el sistema completamente vacío y listo para comenzar a
+                                    operar con clientas reales.
+                                </p>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                                    <div className="rounded-xl bg-white/90 border border-red-200/80 p-3 text-[11px] space-y-1">
+                                        <p className="font-black text-red-800 uppercase tracking-wider text-[10px]">
+                                            ✕ Se eliminará por completo:
+                                        </p>
+                                        <ul className="text-stone-700 space-y-0.5 list-disc list-inside">
+                                            <li>
+                                                <strong>{resumenMant?.totalReservas ?? 0}</strong>{' '}
+                                                turnos registrados en Agenda y Rendimiento
+                                            </li>
+                                            <li>
+                                                <strong>{resumenMant?.giftCardsTotal ?? 0}</strong>{' '}
+                                                Gift Cards (pendientes, activas, canjeadas)
+                                            </li>
+                                            <li>
+                                                <strong>{resumenMant?.fichasCRM ?? 0}</strong>{' '}
+                                                fichas CRM de clientas
+                                            </li>
+                                            <li>
+                                                <strong>{resumenMant?.planillasSalud ?? 0}</strong>{' '}
+                                                Planillas Pre-Turno de Salud
+                                            </li>
+                                            {incluirJornadasEnReset && (
+                                                <li>
+                                                    <strong>
+                                                        {(resumenMant?.jornadasEspeciales ?? 0) +
+                                                            (resumenMant?.fechasNocturno ?? 0)}
+                                                    </strong>{' '}
+                                                    jornadas especiales / nocturnos de prueba
+                                                </li>
+                                            )}
+                                        </ul>
+                                    </div>
+
+                                    <div className="rounded-xl bg-emerald-50/80 border border-emerald-200/80 p-3 text-[11px] space-y-1">
+                                        <p className="font-black text-emerald-800 uppercase tracking-wider text-[10px]">
+                                            ✓ Se conservará intacto:
+                                        </p>
+                                        <ul className="text-stone-700 space-y-0.5 list-disc list-inside">
+                                            <li>Catálogo de servicios y precios</li>
+                                            <li>Días y horarios semanales habituales</li>
+                                            <li>Textos, diseño visual CMS y nuevas secciones</li>
+                                            <li>Plantillas personalizadas de WhatsApp</li>
+                                            <li>
+                                                Galería / Reels (
+                                                <strong>{resumenMant?.archivosMedia ?? 0}</strong>{' '}
+                                                archivos) y cuentas admin
+                                            </li>
+                                        </ul>
+                                    </div>
+                                </div>
+
+                                <label className="inline-flex items-center gap-2 text-xs font-semibold text-red-950 pt-1 cursor-pointer select-none">
+                                    <input
+                                        type="checkbox"
+                                        checked={incluirJornadasEnReset}
+                                        onChange={e => setIncluirJornadasEnReset(e.target.checked)}
+                                        className="w-4 h-4 accent-red-600 rounded"
+                                    />
+                                    <span>
+                                        También limpiar jornadas especiales y turnos nocturnos de
+                                        prueba (
+                                        {(resumenMant?.jornadasEspeciales ?? 0) +
+                                            (resumenMant?.fechasNocturno ?? 0)}
+                                        )
+                                    </span>
+                                </label>
+                            </div>
+                        </div>
+
+                        {resumenMant &&
+                        resumenMant.totalReservas === 0 &&
+                        resumenMant.giftCardsTotal === 0 &&
+                        resumenMant.fichasCRM === 0 &&
+                        resumenMant.planillasSalud === 0 &&
+                        (!incluirJornadasEnReset ||
+                            resumenMant.jornadasEspeciales + resumenMant.fechasNocturno === 0) ? (
+                            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-bold text-emerald-800 flex items-center gap-2">
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                                El sistema ya se encuentra completamente vacío de datos de prueba y
+                                listo para operar.
+                            </div>
+                        ) : (
+                            <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
+                                <input
+                                    type="text"
+                                    value={textoConfirmReset}
+                                    onChange={e => setTextoConfirmReset(e.target.value)}
+                                    placeholder="Escribí ELIMINAR para habilitar el reinicio total"
+                                    className="flex-1 rounded-xl border border-red-300 bg-white px-3.5 py-2.5 text-xs font-bold text-stone-900 placeholder:font-normal"
+                                />
+                                <button
+                                    type="button"
+                                    disabled={
+                                        ejecutandoLimpieza ||
+                                        textoConfirmReset.trim().toUpperCase() !== 'ELIMINAR'
+                                    }
+                                    onClick={() => {
+                                        const totalJornadas = incluirJornadasEnReset
+                                            ? (resumenMant?.jornadasEspeciales ?? 0) +
+                                              (resumenMant?.fechasNocturno ?? 0)
+                                            : 0
+                                        setModalConfirmLimpieza({
+                                            tipo: 'reinicio_total',
+                                            titulo: 'Confirmación final: Vaciar todos los datos de prueba',
+                                            descripcion: `Esta acción es irreversible y eliminará definitivamente: ${resumenMant?.totalReservas ?? 0} turno(s), ${resumenMant?.giftCardsTotal ?? 0} Gift Card(s), ${resumenMant?.fichasCRM ?? 0} ficha(s) CRM, ${resumenMant?.planillasSalud ?? 0} planilla(s) de salud${incluirJornadasEnReset ? ` y ${totalJornadas} jornada(s) especial(es)` : ''}. Servicios, horarios base, diseño CMS, plantillas WhatsApp, galería y cuentas admin NO se verán afectados.`
+                                        })
+                                    }}
+                                    className="bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white font-black text-xs px-5 py-2.5 rounded-xl shadow-sm transition cursor-pointer shrink-0"
+                                >
+                                    Reiniciar Datos de Prueba
+                                </button>
+                            </div>
+                        )}
+                    </div>
                 )}
             </div>
 
@@ -1362,13 +1501,38 @@ export default function TabNegocio({
                 onConfirm={async () => {
                     if (!modalConfirmLimpieza) return
                     setEjecutandoLimpieza(true)
-                    const tid = toast.loading('Ejecutando limpieza...')
+                    const tid = toast.loading(
+                        modalConfirmLimpieza.tipo === 'reinicio_total'
+                            ? 'Vaciando todos los datos de prueba...'
+                            : 'Ejecutando limpieza...'
+                    )
                     try {
                         if (modalConfirmLimpieza.tipo === 'fichas_ocultas') {
                             const res = await limpiarFichasOcultasAction()
                             if (res?.error) throw new Error(res.error)
                             toast.success(`Se depuraron ${res.eliminadas || 0} ficha(s) ocultas.`, {
                                 id: tid
+                            })
+                        } else if (modalConfirmLimpieza.tipo === 'gift_cards_prueba') {
+                            const res = await limpiarGiftCardsPruebaAction()
+                            if (res?.error) throw new Error(res.error)
+                            toast.success(
+                                `Se depuraron ${res.eliminadas || 0} Gift Card(s) sin activar.`,
+                                { id: tid }
+                            )
+                        } else if (modalConfirmLimpieza.tipo === 'reinicio_total') {
+                            const res = await reiniciarDatosPruebaAction(textoConfirmReset, {
+                                incluirJornadasEspeciales: incluirJornadasEnReset
+                            })
+                            if (res?.error) throw new Error(res.error)
+                            setTextoConfirmReset('')
+                            const el = res.eliminados
+                            const detalle = el
+                                ? `Se eliminaron ${el.reservas} turno(s), ${el.giftCards} Gift Card(s), ${el.fichasCRM} ficha(s) CRM, ${el.planillasSalud} planilla(s) de salud${el.jornadasEspeciales + el.fechasNocturno > 0 ? ` y ${el.jornadasEspeciales + el.fechasNocturno} jornada(s) especial(es)` : ''}.`
+                                : 'Sistema limpio y listo para operar.'
+                            toast.success(`¡Reinicio completado! ${detalle}`, {
+                                id: tid,
+                                duration: 7000
                             })
                         } else {
                             const res = await limpiarTurnosPorCriterioAction({
@@ -1391,7 +1555,11 @@ export default function TabNegocio({
                 }}
                 title={modalConfirmLimpieza?.titulo || ''}
                 description={modalConfirmLimpieza?.descripcion || ''}
-                confirmLabel="Sí, Eliminar"
+                confirmLabel={
+                    modalConfirmLimpieza?.tipo === 'reinicio_total'
+                        ? 'Sí, Vaciar Todo'
+                        : 'Sí, Eliminar'
+                }
                 cancelLabel="Cancelar"
                 variant="danger"
             />

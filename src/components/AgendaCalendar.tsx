@@ -966,19 +966,6 @@ export default function AgendaCalendar({
 
     const selectedDateLabel = `${dayNamesLong[selectedDate.getDay()]}, ${selectedDate.getDate()} de ${monthNames[selectedDate.getMonth()]}`
 
-    if (!mounted) {
-        return (
-            <div className="w-full flex justify-center items-center py-20 min-h-[400px] bg-white/90 backdrop-blur-sm rounded-[2rem] border border-orange-200/50">
-                <div className="flex flex-col items-center gap-3">
-                    <div className="w-8 h-8 border-4 border-rose-300 border-t-transparent rounded-full animate-spin" />
-                    <span className="text-stone-500 font-medium text-sm">
-                        Sincronizando agenda...
-                    </span>
-                </div>
-            </div>
-        )
-    }
-
     const cargarGiftCardsActivas = () => {
         fetch('/api/admin/gift-cards', { cache: 'no-store' })
             .then(r => (r.ok ? r.json() : null))
@@ -1018,6 +1005,19 @@ export default function AgendaCalendar({
                   : `nombre:${nom}`
         return historialPorCliente.get(key)
     })()
+
+    if (!mounted) {
+        return (
+            <div className="w-full flex justify-center items-center py-20 min-h-[400px] bg-white/90 backdrop-blur-sm rounded-[2rem] border border-orange-200/50">
+                <div className="flex flex-col items-center gap-3">
+                    <div className="w-8 h-8 border-4 border-rose-300 border-t-transparent rounded-full animate-spin" />
+                    <span className="text-stone-500 font-medium text-sm">
+                        Sincronizando agenda...
+                    </span>
+                </div>
+            </div>
+        )
+    }
 
     return (
         <div className="w-full">

@@ -112,6 +112,15 @@ function sumarDiasFecha(fechaYYYYMMDD: string, dias: number): string {
     return `${da}/${mo}/${yr}`
 }
 
+function normalizarMetodoPagoSelect(raw?: string | null): string {
+    const v = (raw || '').trim().toLowerCase()
+    if (!v || v === 'efectivo' || v === 'local' || v === 'salón' || v === 'salon') return 'local'
+    if (v === 'transferencia') return 'transferencia'
+    if (v === 'voucher' || v.includes('gift')) return 'voucher'
+    if (v === 'mp' || v.includes('mercado')) return 'mp'
+    return raw || 'local'
+}
+
 export default function TurnoModal({
     modalData,
     setModalData,
@@ -144,7 +153,7 @@ export default function TurnoModal({
                 : 'Clienta frecuente ⭐')
     )
     const [metodoPago, setMetodoPago] = useState<string>(
-        modalData.metodo_pago || 'local'
+        normalizarMetodoPagoSelect(modalData.metodo_pago)
     )
     const [estadoPago, setEstadoPago] = useState<string>(
         modalData.estado_pago || 'pendiente'
@@ -187,7 +196,7 @@ export default function TurnoModal({
     const [notasTurno, setNotasTurno] = useState(modalData.notas_turno || '')
     const [guardandoFicha, setGuardandoFicha] = useState(false)
     const [wppPendiente, setWppPendiente] = useState<{
-        tipo: 'confirmacion' | 'reprogramar' | 'recordatorio_24h' | 'proximo_service'
+        tipo: 'confirmacion' | 'reprogramar' | 'recordatorio_24h' | 'proximo_service' | 'cumple'
         titulo: string
         url: string
         texto: string
@@ -211,7 +220,7 @@ export default function TurnoModal({
                     ? 'Cumpleaños 🎂'
                     : 'Clienta frecuente ⭐')
         )
-        setMetodoPago(modalData.metodo_pago || 'local')
+        setMetodoPago(normalizarMetodoPagoSelect(modalData.metodo_pago))
         setEstadoPago(modalData.estado_pago || 'pendiente')
         setOcupaSiguiente(!!modalData.ocupa_bloque_siguiente)
         setNuevaFecha(modalData.fecha)
@@ -353,7 +362,8 @@ export default function TurnoModal({
         const totalFinal = Math.max(0, subtotalBase - montoDescuento)
         const sena50 = Math.round(totalFinal * 0.5)
         const senaMpGuardada =
-            modalData.metodo_pago === 'Mercado Pago' && Number(modalData.monto_sena) > 0
+            (modalData.metodo_pago === 'Mercado Pago' || modalData.metodo_pago === 'mp') &&
+            Number(modalData.monto_sena) > 0
                 ? Number(modalData.monto_sena)
                 : 0
         const montoAbonado =
@@ -421,9 +431,11 @@ export default function TurnoModal({
             descuento !== (modalData.descuento_aplicado || 0) ||
             (manualActual !== null && !isNaN(manualActual) ? manualActual : null) !==
                 manualGuardado ||
-            metodoPago !== (modalData.metodo_pago || 'local') ||
+            metodoPago !== normalizarMetodoPagoSelect(modalData.metodo_pago) ||
             estadoPago !== (modalData.estado_pago || 'pendiente') ||
-            ocupaSiguiente !== Boolean(modalData.ocupa_bloque_siguiente)
+            ocupaSiguiente !== Boolean(modalData.ocupa_bloque_siguiente) ||
+            (descuento > 0 &&
+                motivoDescuento.trim() !== (modalData.descuento_motivo || '').trim())
         )
     }, [
         servicioElegido,
@@ -489,12 +501,11 @@ export default function TurnoModal({
             config?.cms?.footer?.direccion || config?.direccion || DIRECCION_SALON_DEFAULT
         const firma = obtenerFirmaSalon(nombreNegocio)
         const urlReserva = getOrigin() || 'https://pintaditas-nails.vercel.app'
-        const saldoPendienteCalc = Math.max(0, calculoPrecio.totalFinal - calculoPrecio.sena50)
         const pagoInfo =
             estadoPago === 'pagado_total'
                 ? '\n✅ *Estado de pago:* Abonado en su totalidad'
                 : estadoPago === 'pagado_sena'
-                  ? `\n💳 *Estado de pago:* Seña abonada ($${calculoPrecio.sena50.toLocaleString('es-AR')}) · Saldo en salón: $${saldoPendienteCalc.toLocaleString('es-AR')}`
+                  ? `\n💳 *Estado de pago:* Seña abonada ($${calculoPrecio.montoAbonado.toLocaleString('es-AR')}) · Saldo en salón: $${calculoPrecio.saldoRestante.toLocaleString('es-AR')}`
                   : metodoPago === 'voucher'
                     ? '\n🎁 *Medio de pago:* Gift Card / Voucher de Regalo'
                     : ''
@@ -608,7 +619,7 @@ export default function TurnoModal({
     }
 
     const iniciarAccionWpp = (
-        tipo: 'confirmacion' | 'reprogramar' | 'recordatorio_24h' | 'proximo_service',
+        tipo: 'confirmacion' | 'reprogramar' | 'recordatorio_24h' | 'proximo_service' | 'cumple',
         titulo: string
     ) => {
         const { url, texto } = getWppPayload(tipo)
@@ -617,6 +628,13 @@ export default function TurnoModal({
             return
         }
         const { bloqueado } = abrirWhatsAppSeguro(url)
+        if (tipo === 'cumple') {
+            if (bloqueado) {
+                navigator.clipboard?.writeText(texto).catch(() => {})
+                toast.info('Saludo de cumpleaños copiado al portapapeles para enviar por WhatsApp.')
+            }
+            return
+        }
         setWppPendiente({ tipo, titulo, url, texto, bloqueado })
     }
 
@@ -724,16 +742,22 @@ export default function TurnoModal({
                           metodo_pago: metodoPago,
                           estado_pago: estadoPago,
                           monto_sena:
-                              estadoPago === 'pendiente'
-                                  ? 0
-                                  : estadoPago === 'pagado_sena'
-                                    ? prev.metodo_pago === 'Mercado Pago' &&
-                                      Number(prev.monto_sena) > 0
-                                        ? prev.monto_sena
-                                        : calculoPrecio.sena50
-                                    : prev.monto_sena,
+                              typeof data.monto_sena === 'number'
+                                  ? data.monto_sena
+                                  : estadoPago === 'pendiente'
+                                    ? 0
+                                    : estadoPago === 'pagado_sena'
+                                      ? (prev.metodo_pago === 'Mercado Pago' ||
+                                            prev.metodo_pago === 'mp') &&
+                                        Number(prev.monto_sena) > 0
+                                          ? prev.monto_sena
+                                          : calculoPrecio.sena50
+                                      : prev.monto_sena,
                           ocupa_bloque_siguiente: ocupaSiguiente,
-                          mp_preference_id: data.mp_preference_id || prev.mp_preference_id
+                          mp_preference_id: data.mp_preference_id || prev.mp_preference_id,
+                          historial_eventos: Array.isArray(data.historial_eventos)
+                              ? data.historial_eventos
+                              : prev.historial_eventos
                       }
                     : null
             )
@@ -932,14 +956,17 @@ export default function TurnoModal({
             const res = await fetch(`/api/admin/reservas/${idToDelete}`, {
                 method: 'DELETE'
             })
-            if (!res.ok) throw new Error('Falló servidor')
+            const data = await res.json().catch(() => ({}))
+            if (!res.ok) {
+                throw new Error(data?.error || 'No se pudo eliminar el turno.')
+            }
             toast.success('Turno eliminado y horario liberado', { id: toastId })
             setModalData(null)
             router.refresh()
             notificarCambioEnTiempoReal('reservas')
             onUpdated?.()
-        } catch {
-            toast.error('Error al liberar turno', { id: toastId })
+        } catch (err: any) {
+            toast.error(err?.message || 'Error al liberar turno', { id: toastId })
         }
     }
 
@@ -982,7 +1009,13 @@ export default function TurnoModal({
     }
 
     const handleVolverGrilla = () => {
-        if (hayCambiosCobroSinGuardar || hayCambiosDatosSinGuardar) {
+        const hayCambioService = diasService !== (modalData.dias_recordatorio_service || 18)
+        if (
+            hayCambiosCobroSinGuardar ||
+            hayCambiosDatosSinGuardar ||
+            huboCambioFechaHora ||
+            hayCambioService
+        ) {
             setConfirmSalirSinGuardar(true)
             return
         }
@@ -1397,6 +1430,20 @@ export default function TurnoModal({
                                             Recordar Service ({diasService} d)
                                         </button>
                                     ))}
+
+                                {/* 5. SALUDO CUMPLEAÑOS: Visible cuando la clienta está en su semana de cumpleaños */}
+                                {esCumple && (
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            iniciarAccionWpp('cumple', 'Saludo de Cumpleaños')
+                                        }
+                                        className="flex-1 min-w-[180px] flex items-center justify-center gap-2 bg-gradient-to-r from-pink-500 to-amber-500 hover:from-pink-600 hover:to-amber-600 text-white font-bold py-2.5 px-4 rounded-xl text-xs shadow-sm transition cursor-pointer"
+                                    >
+                                        <span>🎂</span>
+                                        Saludar por Cumpleaños
+                                    </button>
+                                )}
                             </div>
 
                             <WhatsAppActionPrompt
@@ -1863,15 +1910,43 @@ export default function TurnoModal({
                                     </div>
                                 ) : (
                                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                                        {grillaHorariosVista.map(t => {
+                                        {grillaHorariosVista.map((t, idxT) => {
                                             const ocupadoInfo = ocupadosDelDia.find(
                                                 o => o.horario === t
                                             )
                                             const esHorarioActualDeEsteTurno =
                                                 t === modalData.hora &&
                                                 nuevaFecha === modalData.fecha
+                                            const idxActualTurno =
+                                                nuevaFecha === modalData.fecha
+                                                    ? grillaHorariosVista.indexOf(modalData.hora)
+                                                    : -1
+                                            const esBloquePropioSiguiente =
+                                                Boolean(modalData.ocupa_bloque_siguiente) &&
+                                                idxActualTurno >= 0 &&
+                                                grillaHorariosVista[idxActualTurno + 1] === t
                                             const ocupadoPorOtro =
-                                                !!ocupadoInfo && !esHorarioActualDeEsteTurno
+                                                !!ocupadoInfo &&
+                                                !esHorarioActualDeEsteTurno &&
+                                                !esBloquePropioSiguiente
+                                            const sigSlot = grillaHorariosVista[idxT + 1]
+                                            const sigOcupadoPorOtro =
+                                                !!sigSlot &&
+                                                ocupadosDelDia.some(o => o.horario === sigSlot) &&
+                                                !(
+                                                    nuevaFecha === modalData.fecha &&
+                                                    (sigSlot === modalData.hora ||
+                                                        (Boolean(modalData.ocupa_bloque_siguiente) &&
+                                                            idxActualTurno >= 0 &&
+                                                            grillaHorariosVista[
+                                                                idxActualTurno + 1
+                                                            ] === sigSlot))
+                                                )
+                                            const faltaBloqueLargo =
+                                                ocupaSiguiente &&
+                                                (!sigSlot || sigOcupadoPorOtro) &&
+                                                !esHorarioActualDeEsteTurno
+                                            const bloqueado = ocupadoPorOtro || faltaBloqueLargo
                                             const isSelected = nuevoHorario === t
 
                                             let cardStyle =
@@ -1882,6 +1957,10 @@ export default function TurnoModal({
                                                 cardStyle =
                                                     'bg-stone-100 text-stone-400 border-stone-200 cursor-not-allowed opacity-75'
                                                 subLabel = '🔒 Ocupado'
+                                            } else if (faltaBloqueLargo) {
+                                                cardStyle =
+                                                    'bg-amber-50/70 text-amber-700 border-amber-200 cursor-not-allowed opacity-80'
+                                                subLabel = '⚠️ Sin 2° bloque'
                                             } else if (esHorarioActualDeEsteTurno && isSelected) {
                                                 cardStyle =
                                                     'bg-indigo-600 text-white border-indigo-700 shadow-md ring-2 ring-indigo-300'
@@ -1900,7 +1979,7 @@ export default function TurnoModal({
                                                 <button
                                                     key={t}
                                                     type="button"
-                                                    disabled={ocupadoPorOtro}
+                                                    disabled={bloqueado}
                                                     onClick={() => setNuevoHorario(t)}
                                                     className={`p-3 rounded-2xl border text-left transition flex flex-col justify-between cursor-pointer ${cardStyle}`}
                                                 >

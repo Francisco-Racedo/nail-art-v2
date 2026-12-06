@@ -64,6 +64,8 @@ import {
     ADICIONALES_CATALOGO,
     calcularDesgloseReserva,
     calcularTotalAdicionales,
+    esTurnoActivoEnGrilla,
+    obtenerLabelsAdicionales,
     parsePrecioServicioBase
 } from '@/lib/utils'
 import {
@@ -121,10 +123,22 @@ export default function AgendaCalendar({
     const [selectedDate, setSelectedDate] = useState(() => getAhoraArgentina())
     const selectedDayStr = formatDateStr(selectedDate)
 
+    const [localNocturnos, setLocalNocturnos] = useState<string[]>(
+        Array.isArray(config?.fechas_nocturno_habilitado)
+            ? config.fechas_nocturno_habilitado
+            : []
+    )
+    useEffect(() => {
+        setLocalNocturnos(
+            Array.isArray(config?.fechas_nocturno_habilitado)
+                ? config.fechas_nocturno_habilitado
+                : []
+        )
+    }, [config?.fechas_nocturno_habilitado])
+
     const isNocturnoHabilitado = useMemo(() => {
-        const fechas = config?.fechas_nocturno_habilitado
-        return Array.isArray(fechas) && fechas.includes(selectedDayStr)
-    }, [config?.fechas_nocturno_habilitado, selectedDayStr])
+        return localNocturnos.includes(selectedDayStr)
+    }, [localNocturnos, selectedDayStr])
 
     const [togglingNocturno, setTogglingNocturno] = useState(false)
 
@@ -137,8 +151,8 @@ export default function AgendaCalendar({
                 toast.error(res.error)
                 return
             }
-            if (config) {
-                config.fechas_nocturno_habilitado = res.fechas
+            if (Array.isArray(res.fechas)) {
+                setLocalNocturnos(res.fechas)
             }
             notificarCambioEnTiempoReal('config', { fecha: selectedDayStr, nocturno: nuevoEstado })
             toast.success(
@@ -740,15 +754,28 @@ export default function AgendaCalendar({
                     }))
                 }
                 if (giftCardIdSel) {
-                    fetch('/api/admin/gift-cards', {
-                        method: 'PATCH',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            id: giftCardIdSel,
-                            estado: 'canjeada',
-                            servicio: nuevoServicio.split('(')[0].trim()
+                    try {
+                        const gcRes = await fetch('/api/admin/gift-cards', {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                id: giftCardIdSel,
+                                estado: 'canjeada',
+                                servicio: nuevoServicio.split('(')[0].trim()
+                            })
                         })
-                    }).catch(() => {})
+                        if (!gcRes.ok) {
+                            toast.warning(
+                                'El turno se creó, pero no se pudo marcar la Gift Card como canjeada. Verificala en Gift Cards.'
+                            )
+                        } else {
+                            setGiftCardsActivas(prev => prev.filter(g => g.id !== giftCardIdSel))
+                        }
+                    } catch {
+                        toast.warning(
+                            'El turno se creó, pero falló la conexión al canjear la Gift Card.'
+                        )
+                    }
                 }
                 setGiftCardIdSel('')
                 setSlotLibreElegido(null)
@@ -769,6 +796,12 @@ export default function AgendaCalendar({
             const { guardarJornadaEspecialAction } = await import('@/app/admin/actions')
             const tipoFinal = horariosConfigSel.length === 0 ? 'cerrado' : 'reducido'
             const horariosOrdenados = [...horariosConfigSel].sort()
+            const activosAfectados = dayReservas.filter(r => {
+                if (!esTurnoActivoEnGrilla(r)) return false
+                if (tipoFinal === 'cerrado') return true
+                const hClean = (r.horario || '').replace(/^~/, '').split('#')[0].substring(0, 5)
+                return !horariosOrdenados.includes(hClean)
+            })
             const motivoFinal =
                 motivoConfigDia ||
                 (tipoFinal === 'cerrado'
@@ -799,12 +832,19 @@ export default function AgendaCalendar({
                         }
                     ]
                 })
-                toast.success(
-                    tipoFinal === 'cerrado'
-                        ? 'Día configurado como CERRADO'
-                        : `Horarios guardados: ${horariosOrdenados.length} turnos habilitados`,
-                    { id: toastId }
-                )
+                if (activosAfectados.length > 0) {
+                    toast.warning(
+                        `Atención: guardamos el cambio, pero hay ${activosAfectados.length} turno(s) activo(s) fuera del nuevo horario. Usá "Reprogramar por Imprevisto" para avisar a las clientas.`,
+                        { id: toastId, duration: 7000 }
+                    )
+                } else {
+                    toast.success(
+                        tipoFinal === 'cerrado'
+                            ? 'Día configurado como CERRADO'
+                            : `Horarios guardados: ${horariosOrdenados.length} turnos habilitados`,
+                        { id: toastId }
+                    )
+                }
                 setShowConfigHorarios(false)
                 router.refresh()
                 notificarCambioEnTiempoReal('config')
@@ -939,12 +979,45 @@ export default function AgendaCalendar({
         )
     }
 
-    const clienteHistModal = modalData
-        ? historialPorCliente.get(
-              normalizarCelular(modalData.celular) ||
-                  `nombre:${(modalData.cliente || '').toLowerCase().trim()}`
-          )
-        : undefined
+    const cargarGiftCardsActivas = () => {
+        fetch('/api/admin/gift-cards', { cache: 'no-store' })
+            .then(r => (r.ok ? r.json() : null))
+            .then(d => {
+                if (Array.isArray(d?.giftCards)) {
+                    setGiftCardsActivas(
+                        d.giftCards.filter((g: any) => g.estado === 'activa')
+                    )
+                }
+            })
+            .catch(() => {})
+    }
+
+    const dayReservasActivas = useMemo(
+        () => dayReservas.filter(r => esTurnoActivoEnGrilla(r)),
+        [dayReservas]
+    )
+
+    const horasActivasUnicasDia = useMemo(() => {
+        const set = new Set<string>()
+        for (const r of dayReservasActivas) {
+            const h = (r.horario || '').replace(/^~/, '').split('#')[0].substring(0, 5)
+            if (h) set.add(h)
+        }
+        return Array.from(set).sort()
+    }, [dayReservasActivas])
+
+    const clienteHistModal = (() => {
+        if (!modalData) return undefined
+        const norm = normalizarCelular(modalData.celular)
+        const nom = (modalData.cliente || '').toLowerCase().trim()
+        const key =
+            norm && norm !== '3813013850'
+                ? norm
+                : norm === '3813013850'
+                  ? `${norm}_${nom}`
+                  : `nombre:${nom}`
+        return historialPorCliente.get(key)
+    })()
 
     return (
         <div className="w-full">
@@ -1191,6 +1264,13 @@ export default function AgendaCalendar({
                                     : p.estado_pago === 'pagado_sena'
                                       ? `\n💳 *Estado de pago:* Seña abonada ($${desglosePend.montoAbonado.toLocaleString('es-AR')}) · Saldo en salón: $${desglosePend.saldoRestante.toLocaleString('es-AR')}`
                                       : ''
+                            const labelsAdicPend = obtenerLabelsAdicionales(
+                                desglosePend.adicionalesIds
+                            )
+                            const adicPendTxt =
+                                labelsAdicPend.length > 0
+                                    ? `\n✨ *Adicionales:* ${labelsAdicPend.join(', ')}`
+                                    : ''
                             const msgConfirmPend = renderizarPlantillaWhatsApp(
                                 'confirmacion_turno',
                                 {
@@ -1199,7 +1279,7 @@ export default function AgendaCalendar({
                                     fecha: p.fecha.split('-').reverse().join('/'),
                                     horario: p.horario.substring(0, 5),
                                     servicio: p.servicio.split('(')[0].trim(),
-                                    adicionales: '',
+                                    adicionales: adicPendTxt,
                                     total: `$${desglosePend.totalFinal.toLocaleString('es-AR')}`,
                                     pago_info: pagoInfoPend,
                                     direccion: direccionSalon,
@@ -1231,10 +1311,12 @@ export default function AgendaCalendar({
                                     <div className="flex items-center gap-2">
                                         <button
                                             type="button"
+                                            disabled={confirmandoId === p.id}
                                             onClick={() => confirmarRapido(p)}
-                                            className="bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold px-3 py-2 rounded-xl flex items-center gap-1 shadow-sm"
+                                            className="bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-white text-xs font-bold px-3 py-2 rounded-xl flex items-center gap-1 shadow-sm cursor-pointer"
                                         >
-                                            <CheckCircle2 className="w-3.5 h-3.5" /> Confirmar
+                                            <CheckCircle2 className="w-3.5 h-3.5" />{' '}
+                                            {confirmandoId === p.id ? 'Confirmando...' : 'Confirmar'}
                                         </button>
                                         {p.celular && (
                                             <a
@@ -1339,19 +1421,30 @@ export default function AgendaCalendar({
                             setShowReprogramarImprevisto(!showReprogramarImprevisto)
                             setShowConfigHorarios(false)
                             setAvisosCola([])
+                            setAvisadosSet({})
                         }}
-                        className={`text-xs font-bold px-3.5 py-2 rounded-xl transition-all flex items-center gap-1.5 border shadow-sm ${
+                        className={`text-xs font-bold px-3.5 py-2 rounded-xl transition-all flex items-center gap-1.5 border shadow-sm cursor-pointer ${
                             showReprogramarImprevisto
                                 ? 'bg-indigo-600 text-white border-indigo-700'
                                 : 'bg-white hover:bg-stone-50 text-indigo-700 border-indigo-200'
                         }`}
                         title="Reprogramación masiva en caso de imprevistos con clientas agendadas"
                     >
-                        <RefreshCw className="w-3.5 h-3.5 text-indigo-600" />
+                        <RefreshCw
+                            className={`w-3.5 h-3.5 ${
+                                showReprogramarImprevisto ? 'text-white' : 'text-indigo-600'
+                            }`}
+                        />
                         <span>Reprogramar por Imprevisto</span>
-                        {dayReservas.length > 0 && (
-                            <span className="bg-indigo-100 text-indigo-800 text-[10px] px-1.5 py-0.2 rounded-full font-black">
-                                {dayReservas.length}
+                        {dayReservasActivas.length > 0 && (
+                            <span
+                                className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${
+                                    showReprogramarImprevisto
+                                        ? 'bg-white/20 text-white'
+                                        : 'bg-indigo-100 text-indigo-800'
+                                }`}
+                            >
+                                {dayReservasActivas.length}
                             </span>
                         )}
                     </button>
@@ -1732,7 +1825,7 @@ export default function AgendaCalendar({
                         >
                             Cerrar
                         </button>
-                        {dayReservas.length > 0 && (
+                        {dayReservasActivas.length > 0 && (
                             <button
                                 type="button"
                                 disabled={procesandoMasivo}
@@ -1746,11 +1839,11 @@ export default function AgendaCalendar({
                 }
             >
                 <div className="space-y-4">
-                    {dayReservas.length === 0 ? (
+                    {dayReservasActivas.length === 0 ? (
                         <div className="bg-indigo-50/60 border border-indigo-100 rounded-2xl p-6 text-center">
                             <AlertCircle className="w-8 h-8 text-indigo-400 mx-auto mb-2" />
                             <p className="text-xs font-bold text-indigo-900 mb-1">
-                                No hay turnos registrados en este día
+                                No hay turnos activos registrados en este día
                             </p>
                             <p className="text-[11px] text-stone-500 max-w-md mx-auto">
                                 No hay clientas con reservas para reprogramar. Si querés cambiar los horarios de atención o cerrar el día, utilizá el botón <b>&ldquo;Configurar Horarios del Día&rdquo;</b>.
@@ -1812,10 +1905,12 @@ export default function AgendaCalendar({
                                         onChange={e => setDesdeHoraFiltro(e.target.value)}
                                         className="w-full bg-white border border-indigo-200 rounded-xl px-3 py-2.5 text-xs text-stone-800"
                                     >
-                                        <option value="">Todo el día ({dayReservas.length} turnos)</option>
-                                        {dayReservas.map(r => (
-                                            <option key={r.id} value={(r.horario || '').substring(0, 5)}>
-                                                Desde las {(r.horario || '').substring(0, 5)} hs en adelante
+                                        <option value="">
+                                            Todo el día ({dayReservasActivas.length} turnos activos)
+                                        </option>
+                                        {horasActivasUnicasDia.map(h => (
+                                            <option key={h} value={h}>
+                                                Desde las {h} hs en adelante
                                             </option>
                                         ))}
                                     </select>
@@ -2110,6 +2205,8 @@ export default function AgendaCalendar({
                                                 if (pct === 100) {
                                                     setNuevoDescuentoMotivo('Voucher / Gift Card 🎁')
                                                     setNuevoEstadoPago('pagado_total')
+                                                    setNuevoMetodoPago('voucher')
+                                                    cargarGiftCardsActivas()
                                                 } else if (pct === 10) {
                                                     setNuevoDescuentoMotivo('Descuento Fidelidad / Cumple')
                                                 } else if (pct === 0) {
@@ -2178,19 +2275,8 @@ export default function AgendaCalendar({
                                             | 'voucher'
                                             | 'mp'
                                         setNuevoMetodoPago(val)
-                                        if (val === 'voucher' && giftCardsActivas.length === 0) {
-                                            fetch('/api/admin/gift-cards', { cache: 'no-store' })
-                                                .then(r => (r.ok ? r.json() : null))
-                                                .then(d => {
-                                                    if (Array.isArray(d?.giftCards)) {
-                                                        setGiftCardsActivas(
-                                                            d.giftCards.filter(
-                                                                (g: any) => g.estado === 'activa'
-                                                            )
-                                                        )
-                                                    }
-                                                })
-                                                .catch(() => {})
+                                        if (val === 'voucher') {
+                                            cargarGiftCardsActivas()
                                         }
                                         if (val !== 'voucher') {
                                             setGiftCardIdSel('')

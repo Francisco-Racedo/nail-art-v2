@@ -13,6 +13,7 @@ import {
     getEstadoEfectivo,
     validarTransicionEstado,
     calcularDesgloseReserva,
+    esFechaCalendarioValida,
     getHorariosDelDia
 } from '@/lib/utils'
 import { obtenerFichasCRM, guardarFichaCRMAtomica, getConfigCompleta } from '@/lib/reservas-server'
@@ -33,10 +34,23 @@ const UpdateReservaSchema = z.object({
     email: z.string().max(120).optional().nullable(),
     fecha_nacimiento: z.string().max(20).optional().nullable(),
     servicio: z.string().min(2).max(240).optional(),
-    fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    fecha: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .refine(esFechaCalendarioValida, 'Fecha calendario inválida')
+        .optional(),
     horario: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Horario inválido').optional(),
     metodo_pago: z
-        .enum(['Mercado Pago', 'Transferencia', 'Efectivo', 'Voucher', 'mp', 'transferencia', 'local'])
+        .enum([
+            'Mercado Pago',
+            'Transferencia',
+            'Efectivo',
+            'Voucher',
+            'mp',
+            'transferencia',
+            'local',
+            'voucher'
+        ])
         .optional()
         .nullable(),
     estado_pago: z.enum(['pendiente', 'pagado_sena', 'pagado_total']).optional().nullable(),
@@ -160,8 +174,12 @@ export async function PATCH(
                 : Boolean(meta.ocupaBloqueSiguiente)
         const activandoBloqueLargo =
             d.ocupa_bloque_siguiente === true && !meta.ocupaBloqueSiguiente
+        const reactivandoDesdeReprogramar =
+            meta.subEstado === 'reprogramar' &&
+            !!d.estado &&
+            ['pendiente', 'confirmado', 'completado'].includes(d.estado)
 
-        if (cambioFechaOHora || activandoBloqueLargo) {
+        if (cambioFechaOHora || activandoBloqueLargo || reactivandoDesdeReprogramar) {
             const [{ data: reservasDia }, cfg] = await Promise.all([
                 supabaseAdmin
                     .from('reservas')
@@ -187,7 +205,7 @@ export async function PATCH(
                 }
             }
 
-            if (cambioFechaOHora && ocupadosDia.has(targetHora)) {
+            if ((cambioFechaOHora || reactivandoDesdeReprogramar) && ocupadosDia.has(targetHora)) {
                 return NextResponse.json(
                     {
                         error: `El horario ${targetHora} hs del ${targetFecha.split('-').reverse().join('/')} ya está ocupado por ${ocupadosDia.get(targetHora)}.`
@@ -220,13 +238,17 @@ export async function PATCH(
             if (cambioFechaOHora) {
                 meta.fechaOriginal = meta.fechaOriginal || actual.fecha
                 meta.horarioOriginal =
-                    meta.horarioOriginal || (actual.horario || '').substring(0, 5)
+                    meta.horarioOriginal ||
+                    (actual.horario || '').replace(/^~/, '').split('#')[0].substring(0, 5)
                 updatePayload.fecha = targetFecha
                 updatePayload.horario = targetHora
                 updatePayload.reprogramado = true
                 updatePayload.notificacion_enviada = false
                 if (meta.subEstado === 'reprogramar') {
                     meta.subEstado = undefined
+                    if (!d.estado) {
+                        updatePayload.estado = 'confirmado'
+                    }
                 }
                 cambiosDetalle.push(
                     `Reprogramado a ${targetFecha.split('-').reverse().join('/')} ${targetHora} hs`
@@ -369,7 +391,7 @@ export async function PATCH(
             updatePayload.monto_sena = 0
         } else if (estadoPagoFinal === 'pagado_sena') {
             const tieneSenaMp =
-                actual.metodo_pago === 'Mercado Pago' &&
+                (actual.metodo_pago === 'Mercado Pago' || actual.metodo_pago === 'mp') &&
                 Number(actual.monto_sena) > 0
             if (!tieneSenaMp) {
                 const desglose = calcularDesgloseReserva({
@@ -464,7 +486,8 @@ export async function PATCH(
 
         return NextResponse.json({
             success: true,
-            estado: d.estado || actual.estado,
+            estado: (updatePayload.estado as string | undefined) || d.estado || actual.estado,
+            historial_eventos: meta.historial || [],
             estado_pago:
                 (updatePayload.estado_pago as string | undefined) ??
                 actual.estado_pago ??

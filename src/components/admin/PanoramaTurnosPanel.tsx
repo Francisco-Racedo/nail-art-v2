@@ -288,7 +288,9 @@ export default function PanoramaTurnosPanel({
 
             // Obtener los turnos del día (excluyendo cancelados/rechazados/ausentes del conteo de ocupación activa)
             const todasDelDia = (reservasPorFecha.get(fechaStr) || []).slice().sort((a, b) =>
-                (a.horario || '').localeCompare(b.horario || '')
+                (a.horario || '')
+                    .replace(/^~/, '')
+                    .localeCompare((b.horario || '').replace(/^~/, ''))
             )
 
             const turnosActivos = todasDelDia.filter(r => {
@@ -355,6 +357,7 @@ export default function PanoramaTurnosPanel({
                 tipoJornada,
                 horariosHabilitados,
                 horariosLibres,
+                bloquesOcupadosCount: bloquesOcupados.size,
                 turnosActivos
             }
         })
@@ -370,6 +373,7 @@ export default function PanoramaTurnosPanel({
         let recordatoriosEnviados = 0
         let recordatoriosPendientes = 0
         let totalHorariosLibres = 0
+        let totalBloquesOcupados = 0
         let totalCapacidadBloques = 0
         let diasActivosCount = 0
         let domingosActivosCount = 0
@@ -381,9 +385,10 @@ export default function PanoramaTurnosPanel({
                 diasActivosCount += 1
                 if (d.isSunday) domingosActivosCount += 1
                 totalHorariosLibres += d.horariosLibres.length
+                totalBloquesOcupados += d.bloquesOcupadosCount
                 totalCapacidadBloques += Math.max(
                     d.horariosHabilitados.length,
-                    d.turnosActivos.length
+                    d.bloquesOcupadosCount
                 )
             }
 
@@ -411,7 +416,7 @@ export default function PanoramaTurnosPanel({
 
         const porcentajeOcupacion =
             totalCapacidadBloques > 0
-                ? Math.min(100, Math.round((totalTurnos / totalCapacidadBloques) * 100))
+                ? Math.min(100, Math.round((totalBloquesOcupados / totalCapacidadBloques) * 100))
                 : 0
 
         return {

@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect } from 'react'
 import {
     Bell,
     BellRing,
@@ -22,6 +22,7 @@ import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
 import { notificarCambioEnTiempoReal } from '@/app/providers'
 import {
+    DIRECCION_SALON_DEFAULT,
     construirUrlWhatsApp,
     obtenerFirmaSalon,
     renderizarPlantillaWhatsApp
@@ -78,12 +79,12 @@ function formatearFechaLarga(fechaYYYYMMDD: string): string {
     return `${dayNamesLong[dt.getDay()]}, ${d} de ${monthNames[m - 1]}`
 }
 
-function formatearFinTurno(horaStr: string, ocupaDoble = false): string {
-    const clean = (horaStr || '08:30').substring(0, 5)
+function formatearFinTurno(horaStr: string, ocupaDoble = false, intervaloMin = 90): string {
+    const clean = (horaStr || '08:30').replace(/^~/, '').split('#')[0].substring(0, 5)
     const [h, m] = clean.split(':').map(Number)
-    const duracion = ocupaDoble ? 180 : 90
+    const duracion = ocupaDoble ? intervaloMin * 2 : intervaloMin
     const totalMin = (h || 0) * 60 + (m || 0) + duracion
-    const fh = Math.floor(totalMin / 60)
+    const fh = Math.floor(totalMin / 60) % 24
     const fm = totalMin % 60
     return `${String(fh).padStart(2, '0')}:${String(fm).padStart(2, '0')} hs`
 }
@@ -122,6 +123,10 @@ export default function RecordatoriosMananaPanel({
 }: RecordatoriosMananaPanelProps) {
     const router = useRouter()
     const [fechaObjetivo, setFechaObjetivo] = useState<string>(mananaStr)
+    useEffect(() => {
+        setFechaObjetivo(mananaStr)
+    }, [mananaStr])
+    const intervaloMin = Number(config?.intervalo_minutos || 90)
     const [filtroEstadoAviso, setFiltroEstadoAviso] = useState<
         'todos' | 'pendientes' | 'enviados'
     >('todos')
@@ -135,8 +140,7 @@ export default function RecordatoriosMananaPanel({
 
     const nombreNegocio = config?.nombre_negocio || 'Pintaditas Nails'
     const direccionSalon =
-        config?.cms?.footer?.direccion ||
-        'Bartolomé Mitre 155, B° 25 de Mayo • Lules, Tucumán'
+        config?.cms?.footer?.direccion || config?.direccion || DIRECCION_SALON_DEFAULT
 
     // Próxima fecha futura (> mananaStr) que tenga turnos activos, útil cuando mañana es domingo o feriado sin turnos
     const proximaFechaHabilConTurnos = useMemo(() => {
@@ -159,7 +163,11 @@ export default function RecordatoriosMananaPanel({
                 const ef = getEstadoEfectivo(r)
                 return ef === 'pendiente' || ef === 'confirmado' || ef === 'completado'
             })
-            .sort((a, b) => (a.horario || '').localeCompare(b.horario || ''))
+            .sort((a, b) =>
+                (a.horario || '')
+                    .replace(/^~/, '')
+                    .localeCompare((b.horario || '').replace(/^~/, ''))
+            )
     }, [reservas, fechaObjetivo])
 
     // Estadísticas operativas del día siguiente
@@ -182,7 +190,8 @@ export default function RecordatoriosMananaPanel({
         const horaFinJornada = ultimoTurno
             ? formatearFinTurno(
                   (ultimoTurno.horario || '').replace(/^~/, '').substring(0, 5),
-                  !!ultimoMeta?.ocupaBloqueSiguiente
+                  !!ultimoMeta?.ocupaBloqueSiguiente,
+                  intervaloMin
               )
             : null
 

@@ -235,12 +235,16 @@ export default function WeekNavigator({
 
                         let cardCls =
                             'bg-white border-stone-200 text-stone-800 hover:border-rose-300 hover:bg-rose-50/40'
-                        if (isClosed) {
+                        if (st && st.pendientes > 0) {
+                            cardCls = isClosed
+                                ? 'bg-amber-50/90 border-amber-400 text-stone-900 ring-1 ring-amber-300'
+                                : 'bg-amber-50/90 border-amber-300 text-stone-900 hover:bg-amber-100/70'
+                        } else if (isClosed && st && st.total > 0) {
+                            cardCls =
+                                'bg-stone-100 border-amber-300 text-stone-700 hover:border-amber-400'
+                        } else if (isClosed) {
                             cardCls =
                                 'bg-stone-100/70 border-stone-200/60 text-stone-400 hover:border-stone-300'
-                        } else if (st && st.pendientes > 0) {
-                            cardCls =
-                                'bg-amber-50/90 border-amber-300 text-stone-900 hover:bg-amber-100/70'
                         } else if (st && st.total >= 6) {
                             cardCls =
                                 'bg-rose-50 border-rose-300 text-stone-900 hover:bg-rose-100/70'

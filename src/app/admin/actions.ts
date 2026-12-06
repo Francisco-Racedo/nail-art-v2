@@ -258,7 +258,8 @@ export async function reprogramarMasivoImprevisto(input: {
         const afectados = (reservasDia || []).filter(r => {
             if (!esTurnoActivoEnGrilla(r)) return false
             if (input.desdeHora) {
-                return (r.horario || '').substring(0, 5) >= input.desdeHora.substring(0, 5)
+                const hClean = (r.horario || '').replace(/^~/, '').split('#')[0].substring(0, 5)
+                return hClean >= input.desdeHora.substring(0, 5)
             }
             return true
         })
@@ -292,7 +293,13 @@ export async function reprogramarMasivoImprevisto(input: {
                 getConfigCompleta()
             ])
 
-            const horariosDestino = getHorariosDelDia(destino, cfgDestino).horarios
+            const infoDestino = getHorariosDelDia(destino, cfgDestino)
+            if (infoDestino.cerrado || infoDestino.horarios.length === 0) {
+                return {
+                    error: `La fecha destino (${destino.split('-').reverse().join('/')}) está cerrada o sin atención. Elegí otro día hábil o usá el modo "El cliente elige desde su link".`
+                }
+            }
+            const horariosDestino = infoDestino.horarios
             const horasOcupadasDestino = new Set<string>()
             for (const r of existentesDestino || []) {
                 if (!esTurnoActivoEnGrilla(r)) continue
@@ -304,6 +311,16 @@ export async function reprogramarMasivoImprevisto(input: {
                     if (idx >= 0 && idx + 1 < horariosDestino.length) {
                         horasOcupadasDestino.add(horariosDestino[idx + 1])
                     }
+                }
+            }
+
+            const fueraDeHorario = afectados.filter(a => {
+                const h = (a.horario || '').replace(/^~/, '').split('#')[0].substring(0, 5)
+                return !horariosDestino.includes(h)
+            })
+            if (fueraDeHorario.length > 0) {
+                return {
+                    error: `La fecha destino (${destino.split('-').reverse().join('/')}) no tiene habilitados los horarios: ${fueraDeHorario.map(c => (c.horario || '').replace(/^~/, '').split('#')[0].substring(0, 5)).join(', ')}. Elegí otro día o usá "El cliente elige desde su link".`
                 }
             }
 
@@ -320,7 +337,7 @@ export async function reprogramarMasivoImprevisto(input: {
             })
             if (conflictos.length > 0) {
                 return {
-                    error: `La fecha destino (${destino.split('-').reverse().join('/')}) ya tiene ocupados los horarios: ${conflictos.map(c => (c.horario || '').substring(0, 5)).join(', ')}. Usá el modo "El cliente elige desde su link" o elegí otra fecha.`
+                    error: `La fecha destino (${destino.split('-').reverse().join('/')}) ya tiene ocupados los horarios: ${conflictos.map(c => (c.horario || '').replace(/^~/, '').split('#')[0].substring(0, 5)).join(', ')}. Usá el modo "El cliente elige desde su link" o elegí otra fecha.`
                 }
             }
 
@@ -333,7 +350,7 @@ export async function reprogramarMasivoImprevisto(input: {
 
             for (const r of afectados) {
                 const meta = parseReservaMeta(r.mp_preference_id, r.id)
-                const hCorto = (r.horario || '').substring(0, 5)
+                const hCorto = (r.horario || '').replace(/^~/, '').split('#')[0].substring(0, 5)
                 const nuevoMeta = {
                     ...meta,
                     subEstado: undefined,
@@ -384,7 +401,7 @@ export async function reprogramarMasivoImprevisto(input: {
             // modo === 'cliente_elige': libera el horario y pasa cada turno a 'reprogramar'
             for (const r of afectados) {
                 const meta = parseReservaMeta(r.mp_preference_id, r.id)
-                const hCorto = (r.horario || '').substring(0, 5)
+                const hCorto = (r.horario || '').replace(/^~/, '').split('#')[0].substring(0, 5)
                 const nuevoMeta = {
                     ...meta,
                     subEstado: 'reprogramar' as const,
@@ -404,13 +421,19 @@ export async function reprogramarMasivoImprevisto(input: {
                     ]
                 }
 
-                await supabaseAdmin
+                const { error: updErr } = await supabaseAdmin
                     .from('reservas')
                     .update({
                         reprogramado: true,
+                        notificacion_enviada: false,
                         mp_preference_id: serializeReservaMeta(nuevoMeta)
                     })
                     .eq('id', r.id)
+
+                if (updErr) {
+                    console.error('Error pasando turno a reprogramar:', r.id, updErr)
+                    return { error: `No se pudo actualizar el turno de ${r.nombre}. Reintentá.` }
+                }
 
                 avisos.push({
                     id: r.id,

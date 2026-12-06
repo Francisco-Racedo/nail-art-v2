@@ -62,7 +62,7 @@ export default function EventGrid({
         let h = parseInt(parts[0], 10)
         let m = parseInt(parts[1], 10)
         m += dobleBloque ? intervalo * 2 : intervalo
-        h += Math.floor(m / 60)
+        h = (h + Math.floor(m / 60)) % 24
         m = m % 60
         return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
     }
@@ -92,11 +92,10 @@ export default function EventGrid({
     const todosLosHorarios = resultadoDia.horarios
     const horariosGrilla = diaCerrado ? [] : todosLosHorarios
 
-    // Detectar si un turno anterior tiene ocupaBloqueSiguiente
+    // Detectar si un turno anterior activo tiene ocupaBloqueSiguiente
     const bloqueadosPorTurnoLargo = new Map<string, Reserva>()
     for (const r of dayReservas) {
-        const ef = getEstadoEfectivo(r)
-        if (ef === 'cancelado' || ef === 'reprogramar') continue
+        if (!esTurnoActivoEnGrilla(r)) continue
         const meta = parseReservaMeta(r.mp_preference_id, r.id)
         if (meta.ocupaBloqueSiguiente) {
             const hNorm = (r.horario || '')
@@ -144,7 +143,8 @@ export default function EventGrid({
                 <div className="bg-stone-50 border border-stone-200 rounded-3xl p-10 text-center flex flex-col items-center justify-center min-h-[220px]">
                     <CalendarIcon className="w-10 h-10 text-stone-300 mb-3" />
                     <p className="text-stone-700 font-bold text-base mb-1">
-                        {jornadaEspecial?.motivo || 'Domingo — Día de descanso'}
+                        {jornadaEspecial?.motivo ||
+                            (isSunday ? 'Domingo — Día de descanso' : 'Día sin atención habitual')}
                     </p>
                     <p className="text-stone-500 font-medium text-xs">
                         Este día se encuentra cerrado. Si trabajás de forma especial, podés

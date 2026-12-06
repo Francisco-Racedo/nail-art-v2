@@ -8,7 +8,11 @@ import {
     obtenerFichasCRM,
     obtenerPlanillasSalud
 } from '@/lib/reservas-server'
-import { formatearDuracionLegible, resumirDiasYHorarios } from '@/lib/utils'
+import {
+    formatearDuracionLegible,
+    getAhoraArgentina,
+    resumirDiasYHorarios
+} from '@/lib/utils'
 
 export const dynamic = 'force-dynamic'
 
@@ -24,10 +28,10 @@ export default async function AdminAgendaPage() {
     // Ejecutar auto-confirmación de turnos pendientes que hayan superado la ventana máxima (10 min)
     await autoConfirmarPendientesVencidos(configData.minutos_autoconfirmacion)
 
-    // Acotar ventana operativa SSR (últimos 90 días + futuros) para evitar carga ilimitada del histórico
-    const corteDate = new Date()
+    // Acotar ventana operativa SSR (últimos 90 días + futuros en hora Argentina)
+    const corteDate = getAhoraArgentina()
     corteDate.setDate(corteDate.getDate() - 90)
-    const fechaCorte90 = corteDate.toISOString().split('T')[0]
+    const fechaCorte90 = `${corteDate.getFullYear()}-${String(corteDate.getMonth() + 1).padStart(2, '0')}-${String(corteDate.getDate()).padStart(2, '0')}`
 
     const [reservasRes, fichasCRM, planillasSalud] = await Promise.all([
         supabase

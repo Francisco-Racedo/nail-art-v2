@@ -358,7 +358,7 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
 
     function getWhatsappPayload(): { url: string; texto: string } {
         const negocio = config.nombre_negocio || DEFAULT_CONFIG.nombre_negocio
-        const numero = config.whatsapp_numero || DEFAULT_CONFIG.whatsapp_numero
+        const numero = config.whatsapp_numero || DEFAULT_CONFIG.whatsapp_numero || ''
         const fechaLatam = fecha.split('-').reverse().join('/')
         const origin = typeof window !== 'undefined' ? window.location.origin : ''
         const linkSeguimiento = codigoTurno ? `\n*Ver o reprogramar mi turno:* ${origin}/mi-turno/${codigoTurno}` : ''

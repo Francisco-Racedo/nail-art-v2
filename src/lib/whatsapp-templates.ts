@@ -585,7 +585,10 @@ export function renderizarPlantillaWhatsApp(
  * Construye una URL de WhatsApp usando `api.whatsapp.com/send` en lugar de `wa.me`
  * para evitar el bug del redireccionador de Meta en Windows/Desktop que corrompe emojis UTF-8 (4 bytes) en ``.
  */
-export function construirUrlWhatsApp(telefono: string, texto?: string): string {
+export function construirUrlWhatsApp(
+    telefono: string | null | undefined,
+    texto?: string
+): string {
     const cleanPhone = (telefono || '').replace(/\D/g, '')
     if (!cleanPhone) return '#'
     if (!texto) {

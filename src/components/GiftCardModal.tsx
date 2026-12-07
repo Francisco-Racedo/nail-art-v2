@@ -11,9 +11,11 @@ import {
     Trash2,
     Clock,
     Sparkles,
-    Calendar
+    Calendar,
+    Link2
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { suscribirCambiosRealtime } from '@/lib/realtime'
 import BottomSheetModal from './ui/BottomSheetModal'
 import { abrirWhatsAppSeguro } from './ui/WhatsAppActionPrompt'
 import CalendarioReserva from './CalendarioReserva'
@@ -332,7 +334,7 @@ export default function GiftCardModal({
                 horario: info.horario,
                 servicio: info.servicio,
                 adicionales: adicTxt,
-                total: 'Cubierto por Gift Card 🎁',
+                total: `Cubierto por Gift Card ${info.codigoGc} 🎁`,
                 pago_info: `\n🎁 *Gift Card:* ${info.codigoGc}`,
                 direccion: direccionSalon,
                 link: `${origin}/mi-turno/${info.codigoReserva}`,
@@ -345,6 +347,86 @@ export default function GiftCardModal({
             navigator.clipboard?.writeText(msg).catch(() => {})
             toast.info('Mensaje copiado al portapapeles para enviarlo por WhatsApp.')
         }
+    }
+
+    // Suscripción en tiempo real mientras el modal de Gestión de Gift Cards está abierto
+    useEffect(() => {
+        if (!isOpen || !isAdmin) return
+        const unsub = suscribirCambiosRealtime(evento => {
+            if (
+                [
+                    'gift_card_actualizada',
+                    'reserva_nueva',
+                    'reserva_actualizada',
+                    'reserva_eliminada',
+                    'reservas'
+                ].includes(evento.tipo)
+            ) {
+                fetch('/api/admin/gift-cards', { cache: 'no-store' })
+                    .then(r => (r.ok ? r.json() : null))
+                    .then(data => {
+                        if (Array.isArray(data?.giftCards)) {
+                            setHistorialCards(data.giftCards)
+                        }
+                    })
+                    .catch(() => {})
+
+                if (agendandoCardId) {
+                    const hoyArg = new Date(Date.now() - 3 * 3600 * 1000)
+                        .toISOString()
+                        .split('T')[0]
+                    const cardAct = historialCards.find(c => c.id === agendandoCardId)
+                    const hastaFecha =
+                        cardAct?.valido_hasta && cardAct.valido_hasta >= hoyArg
+                            ? cardAct.valido_hasta
+                            : (() => {
+                                  const dFin = new Date(Date.now() - 3 * 3600 * 1000)
+                                  dFin.setDate(dFin.getDate() + 65)
+                                  return dFin.toISOString().split('T')[0]
+                              })()
+                    fetch(`/api/disponibilidad?desde=${hoyArg}&hasta=${hastaFecha}`, {
+                        cache: 'no-store'
+                    })
+                        .then(r => (r.ok ? r.json() : null))
+                        .then(d => {
+                            if (d?.dias) setAgendaDispDias(d.dias)
+                        })
+                        .catch(() => {})
+                }
+            }
+        })
+        return () => unsub()
+    }, [isOpen, isAdmin, agendandoCardId, historialCards])
+
+    const enviarLinkAgendaAgasajadaWpp = (card: GiftCardEmitida, celManual?: string) => {
+        const cel = (celManual || card.celular_destino || '').replace(/\D/g, '')
+        const num = celularParaWhatsapp(cel)
+        const origin =
+            typeof window !== 'undefined'
+                ? window.location.origin
+                : 'https://pintaditas-nails.vercel.app'
+        const linkCanje = `${origin}/canjear/${encodeURIComponent(card.codigo)}`
+        const msg = `¡Hola *${card.para_nombre}*! 🌸✨\nTe compartimos tu enlace personal para que elijas el día y horario disponible que mejor te quede para disfrutar tu *Gift Card de Regalo (${card.codigo})* en *${nombreNegocio}* 💅🎁:\n\n📲 *Elegí tu turno aquí:*\n${linkCanje}\n\n📅 *Válido hasta:* ${card.valido_hasta.split('-').reverse().join('/')}\n📍 *Salón:* ${direccionSalon}\n\n¡Te esperamos para mimarte! 💖\n\nAtentamente,\n*${obtenerFirmaSalon(nombreNegocio)}*`
+        if (!num) {
+            navigator.clipboard?.writeText(msg).catch(() => {})
+            toast.info('Ingresá el WhatsApp de la agasajada arriba o pegá el mensaje ya copiado.')
+            return
+        }
+        const { bloqueado } = abrirWhatsAppSeguro(construirUrlWhatsApp(num, msg))
+        if (bloqueado) {
+            navigator.clipboard?.writeText(msg).catch(() => {})
+            toast.info('Mensaje copiado al portapapeles para enviarlo por WhatsApp.')
+        }
+    }
+
+    const copiarLinkCanjeDirecto = (codigoGc: string) => {
+        const origin =
+            typeof window !== 'undefined'
+                ? window.location.origin
+                : 'https://pintaditas-nails.vercel.app'
+        const linkCanje = `${origin}/canjear/${encodeURIComponent(codigoGc)}`
+        navigator.clipboard?.writeText(linkCanje).catch(() => {})
+        toast.success(`Enlace directo ${linkCanje} copiado ✓`)
     }
 
     const hoyStr = new Date(Date.now() - 3 * 3600 * 1000)
@@ -1635,6 +1717,32 @@ export default function GiftCardModal({
                                                     </div>
                                                 ) : (
                                                     <div className="pt-1 border-t border-stone-200/70 space-y-2">
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    enviarLinkAgendaAgasajadaWpp(
+                                                                        card,
+                                                                        celDestVal
+                                                                    )
+                                                                }
+                                                                className="flex-1 min-w-[180px] py-2 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer"
+                                                            >
+                                                                <Send className="w-3.5 h-3.5 shrink-0" />
+                                                                Enviar link de agenda a {card.para_nombre}
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    copiarLinkCanjeDirecto(card.codigo)
+                                                                }
+                                                                title="Copiar enlace directo /canjear/GC-..."
+                                                                className="py-2 px-2.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-200 font-bold text-[11px] flex items-center gap-1 transition cursor-pointer shrink-0"
+                                                            >
+                                                                <Link2 className="w-3.5 h-3.5" />
+                                                                Copiar link
+                                                            </button>
+                                                        </div>
                                                         <button
                                                             type="button"
                                                             onClick={() => abrirAgendadorParaCard(card)}

@@ -13,6 +13,7 @@ import {
     getFinMesSiguienteArgentina
 } from '@/lib/utils'
 import { construirUrlWhatsApp } from '@/lib/whatsapp-templates'
+import { suscribirCambiosRealtime } from '@/lib/realtime'
 import type { DisponibilidadDia } from '@/lib/reservas-server'
 
 interface TurnoPublico {
@@ -28,6 +29,8 @@ interface TurnoPublico {
     horario: string
     estado: string
     estadoPago?: string
+    esGiftCard?: boolean
+    giftCardCodigo?: string
     reprogramado: boolean
     ocupaBloqueSiguiente?: boolean
     intervaloMinutos?: number
@@ -117,6 +120,22 @@ export default function MiTurnoPage() {
 
     useEffect(() => {
         cargarTurno()
+    }, [cargarTurno])
+
+    useEffect(() => {
+        const unsub = suscribirCambiosRealtime(evento => {
+            if (
+                [
+                    'reservas',
+                    'reserva_actualizada',
+                    'reserva_eliminada',
+                    'gift_card_actualizada'
+                ].includes(evento.tipo)
+            ) {
+                cargarTurno()
+            }
+        })
+        return () => unsub()
     }, [cargarTurno])
 
     useEffect(() => {
@@ -362,18 +381,36 @@ export default function MiTurnoPage() {
 
                     {/* Datos del turno */}
                     <h1 className="text-2xl font-bold text-stone-900 mb-1">{turno.nombre}</h1>
-                    <p className="text-sm font-medium text-pink-600 mb-2">{turno.servicio}</p>
+                    {turno.esGiftCard && (
+                        <div className="inline-flex items-center gap-1.5 bg-gradient-to-r from-rose-50 to-amber-50 border border-rose-200 text-rose-800 px-3 py-1 rounded-full text-xs font-black mb-2">
+                            🎁 Turno con Gift Card de Regalo
+                            {turno.giftCardCodigo ? ` · ${turno.giftCardCodigo}` : ''}
+                        </div>
+                    )}
+                    <p className="text-sm font-medium text-pink-600 mb-2">
+                        {turno.esGiftCard
+                            ? turno.servicio.replace(/\s*\(\$[\d.,]+\)\s*$/, '').trim()
+                            : turno.servicio}
+                    </p>
                     {turno.adicionales && turno.adicionales.length > 0 && (
                         <p className="text-xs font-semibold text-rose-700 mb-2">
-                            ✨ Adicionales: {turno.adicionales.join(', ')} (+$
-                            {(turno.montoAdicionales || 0).toLocaleString('es-AR')})
+                            ✨ Adicionales: {turno.adicionales.join(', ')}
+                            {!turno.esGiftCard && (turno.montoAdicionales || 0) > 0
+                                ? ` (+$${(turno.montoAdicionales || 0).toLocaleString('es-AR')})`
+                                : ''}
                         </p>
                     )}
-                    {(turno.totalFinal || 0) > 0 && (
-                        <p className="text-sm font-black text-stone-800 mb-3">
-                            Total estimado: ${(turno.totalFinal || 0).toLocaleString('es-AR')}
-                            {(turno.descuentoPct || 0) > 0 && ` (-${turno.descuentoPct}% aplicado)`}
+                    {turno.esGiftCard ? (
+                        <p className="text-sm font-black text-emerald-700 mb-3">
+                            🎁 Cubierto por tu Gift Card de Regalo
                         </p>
+                    ) : (
+                        (turno.totalFinal || 0) > 0 && (
+                            <p className="text-sm font-black text-stone-800 mb-3">
+                                Total estimado: ${(turno.totalFinal || 0).toLocaleString('es-AR')}
+                                {(turno.descuentoPct || 0) > 0 && ` (-${turno.descuentoPct}% aplicado)`}
+                            </p>
+                        )
                     )}
 
                     {turno.politicaAceptada && (

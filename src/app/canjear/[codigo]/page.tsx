@@ -33,6 +33,7 @@ import {
     construirUrlWhatsApp,
     renderizarPlantillaWhatsApp
 } from '@/lib/whatsapp-templates'
+import { suscribirCambiosRealtime } from '@/lib/realtime'
 import type { DisponibilidadDia } from '@/lib/reservas-server'
 
 interface GiftCardPublica {
@@ -205,6 +206,47 @@ export default function CanjearGiftCardPage() {
     useEffect(() => {
         cargarDatos()
     }, [cargarDatos])
+
+    // Actualizar disponibilidad de la agenda en tiempo real mientras la agasajada elige su turno
+    useEffect(() => {
+        if (!valida || turnoCreado) return
+        const unsub = suscribirCambiosRealtime(evento => {
+            if (
+                [
+                    'reservas',
+                    'reserva_nueva',
+                    'reserva_actualizada',
+                    'reserva_eliminada',
+                    'config',
+                    'gift_card_actualizada'
+                ].includes(evento.tipo)
+            ) {
+                fetch(`/api/disponibilidad?desde=${hoyArg}&hasta=${maxFechaEfectiva}`, {
+                    cache: 'no-store'
+                })
+                    .then(r => (r.ok ? r.json() : null))
+                    .then(d => {
+                        if (d?.dias) {
+                            setDisponibilidad(d.dias)
+                            if (fecha && horario && d.dias[fecha]) {
+                                const ahoraOcupado = (d.dias[fecha].ocupados || []).some(
+                                    (o: { horario: string }) =>
+                                        o.horario.substring(0, 5) === horario
+                                )
+                                if (ahoraOcupado) {
+                                    setHorario('')
+                                    toast.warning(
+                                        'Ese horario acaba de ser tomado por otra clienta. Por favor elegí otro disponible.'
+                                    )
+                                }
+                            }
+                        }
+                    })
+                    .catch(() => {})
+            }
+        })
+        return () => unsub()
+    }, [valida, turnoCreado, hoyArg, maxFechaEfectiva, fecha, horario])
 
     const infoDia = fecha ? disponibilidad[fecha] : undefined
     const adicionalesExtra = useMemo(() => {

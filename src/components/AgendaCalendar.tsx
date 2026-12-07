@@ -220,6 +220,39 @@ export default function AgendaCalendar({
         setReservasList(initialReservas)
     }, [initialReservas])
 
+    // Escuchar eventos Realtime para actualizar Gift Cards y contador de pendientes en vivo
+    useEffect(() => {
+        const onSync = (e: Event) => {
+            const detail = (e as CustomEvent)?.detail
+            const tipo = detail?.tipo
+            if (
+                !tipo ||
+                [
+                    'gift_card_actualizada',
+                    'reserva_nueva',
+                    'reserva_actualizada',
+                    'reservas',
+                    'focus'
+                ].includes(tipo)
+            ) {
+                fetch('/api/admin/gift-cards', { cache: 'no-store' })
+                    .then(r => (r.ok ? r.json() : null))
+                    .then(data => {
+                        if (Array.isArray(data?.giftCards)) {
+                            setGiftCardsLista(data.giftCards)
+                            setGiftCardsPendientes(
+                                data.giftCards.filter((c: any) => c.estado === 'pendiente_pago')
+                                    .length
+                            )
+                        }
+                    })
+                    .catch(() => {})
+            }
+        }
+        window.addEventListener('nail_art_sync_event', onSync)
+        return () => window.removeEventListener('nail_art_sync_event', onSync)
+    }, [])
+
     // Mantener la Pestaña del Turno (`modalData`) sincronizada en tiempo real cuando una reserva cambia de estado (ej. auto-confirmación a los 10 min)
     useEffect(() => {
         if (!modalData) return
@@ -2647,6 +2680,8 @@ export default function AgendaCalendar({
                             }
                         })
                         .catch(() => {})
+                    notificarCambioEnTiempoReal('reservas')
+                    router.refresh()
                 }}
             />
         </div>

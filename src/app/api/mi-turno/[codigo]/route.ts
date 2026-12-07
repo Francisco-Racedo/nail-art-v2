@@ -128,6 +128,13 @@ export async function GET(
                 horario: (reserva.horario || '').substring(0, 5),
                 estado: estadoEfectivo,
                 estadoPago: reserva.estado_pago || 'pendiente',
+                esGiftCard:
+                    (reserva.metodo_pago || '').toLowerCase() === 'voucher' ||
+                    Boolean(meta.giftCardCodigo),
+                giftCardCodigo:
+                    meta.giftCardCodigo ||
+                    (meta.notasTurno || '').match(/GC-[A-Z0-9]{4,12}/i)?.[0]?.toUpperCase() ||
+                    undefined,
                 reprogramado: !!reserva.reprogramado,
                 ocupaBloqueSiguiente: esBloqueDoble,
                 intervaloMinutos: cfg.intervalo_minutos,

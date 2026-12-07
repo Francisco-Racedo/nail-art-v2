@@ -47,6 +47,7 @@ export async function GET(request: Request) {
             id: gc.id,
             codigo: gc.codigo,
             para_nombre: gc.para_nombre,
+            de_parte_de: gc.de_parte_de || undefined,
             servicio: gc.servicio,
             es_a_eleccion: esAEleccion,
             adicionales: gc.adicionales || [],

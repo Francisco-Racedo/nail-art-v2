@@ -633,8 +633,9 @@ export default function ClientesPanel({
 
     const payloadSaludoCumple = (c: ResumenCliente) => {
         const num = celularParaWhatsapp(c.celularDisplay)
-        const urlReserva =
+        const baseOrigin =
             typeof window !== 'undefined' ? window.location.origin : 'https://pintaditas-nails.vercel.app'
+        const urlReserva = `${baseOrigin}/#reserva`
         const msg = renderizarPlantillaWhatsApp(
             'saludo_cumpleanos',
             {
@@ -650,8 +651,9 @@ export default function ClientesPanel({
 
     const payloadRecordatorioService = (c: ResumenCliente) => {
         const num = celularParaWhatsapp(c.celularDisplay)
-        const urlReserva =
+        const baseOrigin =
             typeof window !== 'undefined' ? window.location.origin : 'https://pintaditas-nails.vercel.app'
+        const urlReserva = `${baseOrigin}/#reserva`
         const turnoRealizado =
             c.turnos?.find(t => t.estado === 'completado') ||
             c.turnos?.find(t => t.estado === 'confirmado')

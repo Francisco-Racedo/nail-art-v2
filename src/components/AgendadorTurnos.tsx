@@ -273,12 +273,8 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
             const params = new URLSearchParams(window.location.search)
             const gcParam = (params.get('giftcard') || params.get('voucher') || '').trim().toUpperCase()
             if (gcParam && /^GC-[A-Z0-9]{4,12}$/.test(gcParam)) {
-                setTieneVoucher(true)
-                setCodigoGiftCard(gcParam)
-                validarCodigoGiftCard(gcParam, true)
-                setTimeout(() => {
-                    document.getElementById('reserva')?.scrollIntoView({ behavior: 'smooth' })
-                }, 350)
+                window.location.replace(`/canjear/${encodeURIComponent(gcParam)}`)
+                return
             }
         } catch {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -484,12 +480,13 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
             labelsAdicionalesElegidos.length > 0
                 ? `\n*Adicionales:* ${labelsAdicionalesElegidos.join(', ')} (+$${montoAdicionalesElegidos.toLocaleString('es-AR')})`
                 : ''
+        const esConGiftCard = Boolean(gcValidada || tieneVoucher)
         const lineaTotal =
-            totalEstimadoCliente > 0
+            !esConGiftCard && totalEstimadoCliente > 0
                 ? `\n*Total estimado:* $${totalEstimadoCliente.toLocaleString('es-AR')}`
                 : ''
-        const lineaVoucher = tieneVoucher
-            ? `\n*Pago:* 🎁 Presento Gift Card / Voucher de Regalo${detalleVoucher ? ` (${detalleVoucher})` : ''}`
+        const lineaVoucher = esConGiftCard
+            ? `\n*Modalidad:* 🎁 Gift Card ${gcValidada?.codigo || codigoGiftCard || 'Voucher de Regalo'} (Cubierto por regalo${detalleVoucher ? ` · ${detalleVoucher}` : ''})`
             : ''
 
         const msg =
@@ -583,7 +580,7 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
                     <p className="text-stone-600 max-w-lg mx-auto font-normal tracking-wide text-sm sm:text-base">
                         {cms.reserva.subtitulo}
                     </p>
-                    {ultimoCodigoGuardado && !submitted && (
+                    {ultimoCodigoGuardado && !submitted && !tieneVoucher && !gcValidada && (
                         <div className="mt-4 inline-flex items-center gap-2 bg-white/95 border border-rose-200 px-4 py-2 rounded-full shadow-sm text-xs sm:text-sm text-stone-700">
                             <span>💅 ¿Ya reservaste un turno?</span>
                             <Link

@@ -262,7 +262,10 @@ export default function RecordatoriosMananaPanel({
                 fecha: `${diaSemana} ${fechaLatam}`,
                 horario: horaLimpia,
                 servicio: `${srvLimpio}${adicTxt}${descTxt}`,
-                total: `$${desglose.totalFinal.toLocaleString('es-AR')}`,
+                total:
+                    r.metodo_pago === 'voucher'
+                        ? 'Cubierto por Gift Card 🎁'
+                        : `$${desglose.totalFinal.toLocaleString('es-AR')}`,
                 pago_info: pagoInfo,
                 direccion: direccionSalon,
                 link: linkTurno,

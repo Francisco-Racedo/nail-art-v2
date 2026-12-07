@@ -454,7 +454,10 @@ export default function DarTurnoClienteModal({
                 horario: turnoCreadoInfo.horario,
                 servicio: servNombre,
                 adicionales: `${adicTxt}${descTxt}`,
-                total: `$${turnoCreadoInfo.totalFinal.toLocaleString('es-AR')}`,
+                total:
+                    metodoPago === 'voucher'
+                        ? 'Cubierto por Gift Card 🎁'
+                        : `$${turnoCreadoInfo.totalFinal.toLocaleString('es-AR')}`,
                 pago_info: pagoInfo,
                 direccion: direccionSalon,
                 link,

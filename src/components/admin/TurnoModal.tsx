@@ -554,7 +554,10 @@ export default function TurnoModal({
                     fecha: fechaLatam,
                     horario: horaFinal,
                     servicio: `${srvLimpio}${adicRecTxt}`,
-                    total: `$${calculoPrecio.totalFinal.toLocaleString('es-AR')}`,
+                    total:
+                        metodoPago === 'voucher'
+                            ? 'Cubierto por Gift Card 🎁'
+                            : `$${calculoPrecio.totalFinal.toLocaleString('es-AR')}`,
                     pago_info: pagoInfo,
                     direccion: direccionSalon,
                     link: linkSeguimiento,
@@ -570,7 +573,7 @@ export default function TurnoModal({
                     negocio: nombreNegocio,
                     dias: diasService,
                     ultimo_servicio: srvLimpio ? ` (*${srvLimpio}*)` : '',
-                    url_reserva: urlReserva,
+                    url_reserva: `${urlReserva.replace(/\/+$/, '')}/#reserva`,
                     firma
                 },
                 plantillasCustom
@@ -581,7 +584,7 @@ export default function TurnoModal({
                 {
                     nombre: nombreCliente,
                     negocio: nombreNegocio,
-                    url_reserva: urlReserva,
+                    url_reserva: `${urlReserva.replace(/\/+$/, '')}/#reserva`,
                     firma
                 },
                 plantillasCustom
@@ -608,7 +611,10 @@ export default function TurnoModal({
                     horario: horaFinal,
                     servicio: srvLimpio,
                     adicionales: `${adicTxt}${descTxt}`,
-                    total: `$${calculoPrecio.totalFinal.toLocaleString('es-AR')}`,
+                    total:
+                        metodoPago === 'voucher'
+                            ? 'Cubierto por Gift Card 🎁'
+                            : `$${calculoPrecio.totalFinal.toLocaleString('es-AR')}`,
                     pago_info: pagoInfo,
                     direccion: direccionSalon,
                     link: linkSeguimiento,

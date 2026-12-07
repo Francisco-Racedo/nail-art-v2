@@ -16,16 +16,18 @@ import {
 import { toast } from 'sonner'
 import BottomSheetModal from './ui/BottomSheetModal'
 import { abrirWhatsAppSeguro } from './ui/WhatsAppActionPrompt'
+import CalendarioReserva from './CalendarioReserva'
 import {
     ADICIONALES_CATALOGO,
     calcularTotalAdicionales,
+    celularParaWhatsapp,
     esServicioPrincipal,
     formatMetodoPagoLabel,
     formatearOpcionServicio,
     generarCodigoGiftCard,
     obtenerLabelsAdicionales
 } from '@/lib/utils'
-import type { GiftCardEmitida } from '@/lib/reservas-server'
+import type { DisponibilidadDia, GiftCardEmitida } from '@/lib/reservas-server'
 import {
     PlantillasWhatsAppMap,
     construirUrlWhatsApp,
@@ -88,7 +90,7 @@ const construirMensajeRegalo = (params: {
     const lineaDeParte = params.deParteDe ? `• *Obsequio de:* ${params.deParteDe}\n` : ''
 
     const urlConCodigo = params.codigo
-        ? `${params.urlReserva.replace(/\/+$/, '')}/?giftcard=${encodeURIComponent(params.codigo)}#reserva`
+        ? `${params.urlReserva.replace(/\/+$/, '')}/canjear/${encodeURIComponent(params.codigo)}`
         : params.urlReserva
 
     return renderizarPlantillaWhatsApp(
@@ -161,26 +163,24 @@ export default function GiftCardModal({
     >({})
     const [celDestinoDraft, setCelDestinoDraft] = useState<Record<string, string>>({})
 
-    // Estados para agendar turno directamente desde el Historial de Gift Cards (conectado a /api/disponibilidad)
+    // Estados para agendar turno directamente desde el Historial de Gift Cards (Calendario mensual visual conectado a /api/disponibilidad)
     const [agendandoCardId, setAgendandoCardId] = useState<string | null>(null)
     const [agendaFechaSel, setAgendaFechaSel] = useState('')
     const [agendaHoraSel, setAgendaHoraSel] = useState('')
-    const [agendaServicioSel, setAgendaServicioSel] = useState('')
-    const [agendaDispDias, setAgendaDispDias] = useState<
-        Record<
-            string,
-            {
-                cerrado: boolean
-                motivo?: string
-                horariosBase: string[]
-                ocupados: { horario: string; estado: string }[]
-            }
-        >
-    >({})
+    const [agendaDispDias, setAgendaDispDias] = useState<Record<string, DisponibilidadDia>>({})
     const [cargandoDispAgenda, setCargandoDispAgenda] = useState(false)
     const [guardandoTurnoGc, setGuardandoTurnoGc] = useState(false)
+    const [turnoRecienAgendado, setTurnoRecienAgendado] = useState<{
+        cardId: string
+        codigoReserva: string
+        fecha: string
+        horario: string
+        servicio: string
+        paraNombre: string
+        celular: string
+    } | null>(null)
 
-    const abrirAgendadorParaCard = async (card: GiftCardEmitida, servicioActual: string) => {
+    const abrirAgendadorParaCard = async (card: GiftCardEmitida) => {
         if (agendandoCardId === card.id) {
             setAgendandoCardId(null)
             return
@@ -188,40 +188,41 @@ export default function GiftCardModal({
         setAgendandoCardId(card.id)
         setAgendaFechaSel('')
         setAgendaHoraSel('')
-        const esEleccion = (servicioActual || '').toLowerCase().includes('elecci')
-        setAgendaServicioSel(esEleccion ? '' : servicioActual)
 
-        if (Object.keys(agendaDispDias).length === 0) {
-            setCargandoDispAgenda(true)
-            try {
-                const desde = hoyStr
-                const dFin = new Date(Date.now() - 3 * 3600 * 1000)
-                dFin.setDate(dFin.getDate() + 65)
-                const hasta = dFin.toISOString().split('T')[0]
-                const res = await fetch(
-                    `/api/disponibilidad?desde=${desde}&hasta=${hasta}`,
-                    { cache: 'no-store' }
-                )
-                if (res.ok) {
-                    const data = await res.json()
-                    setAgendaDispDias(data.dias || {})
-                }
-            } catch {
-                toast.error('No se pudo consultar la disponibilidad de la agenda.')
-            } finally {
-                setCargandoDispAgenda(false)
+        const hastaFecha =
+            card.valido_hasta && card.valido_hasta >= hoyStr
+                ? card.valido_hasta
+                : (() => {
+                      const dFin = new Date(Date.now() - 3 * 3600 * 1000)
+                      dFin.setDate(dFin.getDate() + 65)
+                      return dFin.toISOString().split('T')[0]
+                  })()
+
+        setCargandoDispAgenda(true)
+        try {
+            const res = await fetch(
+                `/api/disponibilidad?desde=${hoyStr}&hasta=${hastaFecha}`,
+                { cache: 'no-store' }
+            )
+            if (res.ok) {
+                const data = await res.json()
+                setAgendaDispDias(data.dias || {})
             }
+        } catch {
+            toast.error('No se pudo consultar la disponibilidad de la agenda.')
+        } finally {
+            setCargandoDispAgenda(false)
         }
     }
 
-    const confirmarTurnoDesdeGiftCard = async (card: GiftCardEmitida) => {
+    const confirmarTurnoDesdeGiftCard = async (card: GiftCardEmitida, servicioActual: string) => {
         if (!agendaFechaSel || !agendaHoraSel) {
-            toast.error('Seleccioná una fecha y un horario disponible.')
+            toast.error('Seleccioná una fecha en el calendario y un horario disponible.')
             return
         }
-        const srvFinalNombre = (agendaServicioSel || '').trim()
+        const srvFinalNombre = (servicioActual || '').trim()
         if (!srvFinalNombre || srvFinalNombre.toLowerCase().includes('elecci')) {
-            toast.error('Elegí el servicio concreto a realizar antes de agendar el turno.')
+            toast.error('Primero elegí el servicio concreto arriba en "Servicio elegido por la agasajada".')
             return
         }
         const srvObj = serviciosPrincipales.find(
@@ -231,6 +232,8 @@ export default function GiftCardModal({
             ? formatearOpcionServicio(srvObj.nombre, srvObj.precio)
             : srvFinalNombre
         const gcCobrada = card.pagado !== false && !card.cobro_pendiente_eleccion
+        const celFinal =
+            celDestinoDraft[card.id] || card.celular_destino || card.celular_comprador || ''
 
         setGuardandoTurnoGc(true)
         const toastId = toast.loading('Agendando turno en la Agenda...')
@@ -238,7 +241,7 @@ export default function GiftCardModal({
             const { crearTurnoManualAdmin } = await import('@/app/admin/actions')
             const res = await crearTurnoManualAdmin({
                 nombre: card.para_nombre,
-                celular: celDestinoDraft[card.id] || card.celular_destino || card.celular_comprador || undefined,
+                celular: celFinal || undefined,
                 servicio: servicioFormateado,
                 adicionales: card.adicionales || [],
                 descuento_aplicado: gcCobrada ? 100 : 0,
@@ -259,10 +262,18 @@ export default function GiftCardModal({
                     `Turno agendado para el ${agendaFechaSel.split('-').reverse().join('/')} a las ${agendaHoraSel} hs ✓`,
                     { id: toastId }
                 )
+                setTurnoRecienAgendado({
+                    cardId: card.id,
+                    codigoReserva: res.codigo || '',
+                    fecha: agendaFechaSel,
+                    horario: agendaHoraSel,
+                    servicio: srvFinalNombre,
+                    paraNombre: card.para_nombre,
+                    celular: celFinal
+                })
                 setAgendandoCardId(null)
                 setAgendaFechaSel('')
                 setAgendaHoraSel('')
-                // Refrescar disponibilidad e historial
                 setAgendaDispDias({})
                 try {
                     const hRes = await fetch('/api/admin/gift-cards', { cache: 'no-store' })
@@ -279,6 +290,48 @@ export default function GiftCardModal({
             toast.error('No se pudo agendar el turno.', { id: toastId })
         } finally {
             setGuardandoTurnoGc(false)
+        }
+    }
+
+    const enviarConfirmacionTurnoGiftCardWpp = (info: {
+        codigoReserva: string
+        fecha: string
+        horario: string
+        servicio: string
+        paraNombre: string
+        celular: string
+        codigoGc: string
+    }) => {
+        const num = celularParaWhatsapp(info.celular)
+        if (!num) {
+            toast.error('Ingresá el WhatsApp de la agasajada para enviarle la confirmación.')
+            return
+        }
+        const origin =
+            typeof window !== 'undefined'
+                ? window.location.origin
+                : 'https://pintaditas-nails.vercel.app'
+        const msg = renderizarPlantillaWhatsApp(
+            'confirmacion_turno',
+            {
+                nombre: info.paraNombre,
+                negocio: nombreNegocio,
+                fecha: info.fecha.split('-').reverse().join('/'),
+                horario: info.horario,
+                servicio: info.servicio,
+                adicionales: '',
+                total: 'Cubierto por Gift Card 🎁',
+                pago_info: `\n🎁 *Gift Card:* ${info.codigoGc}`,
+                direccion: direccionSalon,
+                link: `${origin}/mi-turno/${info.codigoReserva}`,
+                firma: obtenerFirmaSalon(nombreNegocio)
+            },
+            config?.plantillas_whatsapp
+        )
+        const { bloqueado } = abrirWhatsAppSeguro(construirUrlWhatsApp(num, msg))
+        if (bloqueado) {
+            navigator.clipboard?.writeText(msg).catch(() => {})
+            toast.info('Mensaje copiado al portapapeles para enviarlo por WhatsApp.')
         }
     }
 
@@ -1510,135 +1563,104 @@ export default function GiftCardModal({
 
                                                 {/* Vinculación de fecha y horario real en la Agenda */}
                                                 {card.reserva_id && card.fecha_turno ? (
-                                                    <div className="rounded-xl bg-indigo-50 border border-indigo-200 px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-indigo-900">
-                                                        <span className="font-bold flex items-center gap-1.5">
-                                                            <Calendar className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                                                            Turno agendado: {card.fecha_turno.split('-').reverse().join('/')} a las {card.horario_turno || '--:--'} hs
-                                                        </span>
+                                                    <div className="space-y-2">
+                                                        <div className="rounded-xl bg-indigo-50 border border-indigo-200 px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-indigo-900">
+                                                            <span className="font-bold flex items-center gap-1.5">
+                                                                <Calendar className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                                                Turno agendado: {card.fecha_turno.split('-').reverse().join('/')} a las {card.horario_turno || '--:--'} hs
+                                                            </span>
+                                                            {card.reserva_codigo && (
+                                                                <a
+                                                                    href={`/mi-turno/${card.reserva_codigo}`}
+                                                                    target="_blank"
+                                                                    rel="noopener noreferrer"
+                                                                    className="text-[10px] font-black text-indigo-700 underline shrink-0"
+                                                                >
+                                                                    Ver turno →
+                                                                </a>
+                                                            )}
+                                                        </div>
                                                         {card.reserva_codigo && (
-                                                            <a
-                                                                href={`/mi-turno/${card.reserva_codigo}`}
-                                                                target="_blank"
-                                                                rel="noopener noreferrer"
-                                                                className="text-[10px] font-black text-indigo-700 underline shrink-0"
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    enviarConfirmacionTurnoGiftCardWpp({
+                                                                        codigoReserva:
+                                                                            turnoRecienAgendado?.cardId === card.id
+                                                                                ? turnoRecienAgendado.codigoReserva
+                                                                                : card.reserva_codigo || '',
+                                                                        fecha: card.fecha_turno || '',
+                                                                        horario: card.horario_turno || '',
+                                                                        servicio: servicioDraft || card.servicio,
+                                                                        paraNombre: card.para_nombre,
+                                                                        celular:
+                                                                            celDestVal ||
+                                                                            card.celular_destino ||
+                                                                            '',
+                                                                        codigoGc: card.codigo
+                                                                    })
+                                                                }
+                                                                className="w-full py-2 rounded-lg bg-[#25D366] hover:bg-[#20b857] text-white font-bold text-[11px] flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer"
                                                             >
-                                                                Ver turno →
-                                                            </a>
+                                                                <Send className="w-3.5 h-3.5" />
+                                                                Enviar confirmación del turno a {card.para_nombre} por WhatsApp
+                                                            </button>
                                                         )}
                                                     </div>
                                                 ) : (
                                                     <div className="pt-1 border-t border-stone-200/70 space-y-2">
                                                         <button
                                                             type="button"
-                                                            onClick={() =>
-                                                                abrirAgendadorParaCard(card, servicioDraft)
-                                                            }
+                                                            onClick={() => abrirAgendadorParaCard(card)}
                                                             className="w-full py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer"
                                                         >
                                                             <Calendar className="w-3.5 h-3.5" />
                                                             {agendandoCardId === card.id
-                                                                ? 'Cerrar selector de turno'
-                                                                : '📅 Agendar fecha y horario en Agenda'}
+                                                                ? 'Cerrar calendario de turnos'
+                                                                : 'Agendar fecha y horario en Agenda'}
                                                         </button>
 
                                                         {agendandoCardId === card.id && (
-                                                            <div className="rounded-xl bg-white border border-rose-200 p-3 space-y-2.5 shadow-sm">
-                                                                <p className="text-[11px] font-black text-rose-800 uppercase tracking-wider">
-                                                                    Seleccionar turno disponible para {card.para_nombre}
-                                                                </p>
-
-                                                                <div>
-                                                                    <label className="block text-[10px] font-bold text-stone-500 uppercase mb-0.5">
-                                                                        Servicio a realizar
-                                                                    </label>
-                                                                    <select
-                                                                        value={agendaServicioSel}
-                                                                        onChange={e =>
-                                                                            setAgendaServicioSel(e.target.value)
-                                                                        }
-                                                                        className="w-full bg-white border border-stone-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-stone-900"
-                                                                    >
-                                                                        <option value="">
-                                                                            Elegí el servicio...
-                                                                        </option>
-                                                                        {serviciosPrincipales.map(s => (
-                                                                            <option key={s.id} value={s.nombre}>
-                                                                                {s.nombre} (${s.precio.toLocaleString('es-AR')})
-                                                                            </option>
-                                                                        ))}
-                                                                    </select>
+                                                            <div className="rounded-xl bg-white border border-rose-200 p-3 space-y-3 shadow-sm">
+                                                                <div className="flex items-center justify-between gap-2">
+                                                                    <p className="text-[11px] font-black text-rose-800 uppercase tracking-wider">
+                                                                        Calendario disponible para {card.para_nombre}
+                                                                    </p>
+                                                                    <span className="text-[10px] font-bold text-stone-500">
+                                                                        Hasta {card.valido_hasta.split('-').reverse().join('/')}
+                                                                    </span>
                                                                 </div>
 
-                                                                <div>
-                                                                    <label className="block text-[10px] font-bold text-stone-500 uppercase mb-0.5">
-                                                                        Fecha disponible (vigente hasta {card.valido_hasta.split('-').reverse().join('/')})
-                                                                    </label>
-                                                                    {cargandoDispAgenda ? (
-                                                                        <p className="text-[11px] text-stone-500 py-1">
-                                                                            Consultando disponibilidad de tu agenda...
-                                                                        </p>
-                                                                    ) : (
-                                                                        <select
-                                                                            value={agendaFechaSel}
-                                                                            onChange={e => {
-                                                                                setAgendaFechaSel(e.target.value)
-                                                                                setAgendaHoraSel('')
-                                                                            }}
-                                                                            className="w-full bg-white border border-stone-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-stone-900"
-                                                                        >
-                                                                            <option value="">
-                                                                                Elegí un día con turnos libres...
-                                                                            </option>
-                                                                            {Object.entries(agendaDispDias)
-                                                                                .filter(([, info]) => {
-                                                                                    if (info.cerrado) return false
-                                                                                    const ocupSet = new Set(
-                                                                                        info.ocupados.map(o =>
-                                                                                            o.horario.substring(0, 5)
-                                                                                        )
-                                                                                    )
-                                                                                    return info.horariosBase.some(
-                                                                                        h => !ocupSet.has(h)
-                                                                                    )
-                                                                                })
-                                                                                .map(([fechaIso, info]) => {
-                                                                                    const ocupSet = new Set(
-                                                                                        info.ocupados.map(o =>
-                                                                                            o.horario.substring(0, 5)
-                                                                                        )
-                                                                                    )
-                                                                                    const libres =
-                                                                                        info.horariosBase.filter(
-                                                                                            h => !ocupSet.has(h)
-                                                                                        ).length
-                                                                                    return (
-                                                                                        <option
-                                                                                            key={fechaIso}
-                                                                                            value={fechaIso}
-                                                                                        >
-                                                                                            {fechaIso
-                                                                                                .split('-')
-                                                                                                .reverse()
-                                                                                                .join('/')}{' '}
-                                                                                            ({libres}{' '}
-                                                                                            {libres === 1
-                                                                                                ? 'horario libre'
-                                                                                                : 'horarios libres'}
-                                                                                            )
-                                                                                        </option>
-                                                                                    )
-                                                                                })}
-                                                                        </select>
-                                                                    )}
-                                                                </div>
+                                                                {(servicioDraft || '').toLowerCase().includes('elecci') && (
+                                                                    <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2">
+                                                                        ⚠️ Primero seleccioná el servicio concreto arriba en <strong>&ldquo;Servicio elegido por la agasajada&rdquo;</strong>.
+                                                                    </p>
+                                                                )}
+
+                                                                <CalendarioReserva
+                                                                    fechaSeleccionada={agendaFechaSel}
+                                                                    onSelectFecha={f => {
+                                                                        setAgendaFechaSel(f)
+                                                                        setAgendaHoraSel('')
+                                                                    }}
+                                                                    disponibilidadPorDia={agendaDispDias}
+                                                                    hoy={hoyStr}
+                                                                    maxFecha={
+                                                                        card.valido_hasta && card.valido_hasta >= hoyStr
+                                                                            ? card.valido_hasta
+                                                                            : hoyStr
+                                                                    }
+                                                                    mesesVisibles={3}
+                                                                    loading={cargandoDispAgenda}
+                                                                />
 
                                                                 {agendaFechaSel && agendaDispDias[agendaFechaSel] && (
-                                                                    <div>
-                                                                        <label className="block text-[10px] font-bold text-stone-500 uppercase mb-1">
-                                                                            Horarios libres del{' '}
+                                                                    <div className="pt-2 border-t border-stone-100">
+                                                                        <label className="block text-[10px] font-bold text-stone-500 uppercase mb-1.5">
+                                                                            Horarios disponibles del{' '}
                                                                             {agendaFechaSel.split('-').reverse().join('/')}
                                                                         </label>
-                                                                        <div className="flex flex-wrap gap-1.5">
+                                                                        <div className="grid grid-cols-3 gap-1.5">
                                                                             {agendaDispDias[agendaFechaSel].horariosBase.map(h => {
                                                                                 const ocupado = agendaDispDias[
                                                                                     agendaFechaSel
@@ -1646,19 +1668,21 @@ export default function GiftCardModal({
                                                                                     o =>
                                                                                         o.horario.substring(0, 5) === h
                                                                                 )
-                                                                                if (ocupado) return null
                                                                                 const sel = agendaHoraSel === h
                                                                                 return (
                                                                                     <button
                                                                                         key={h}
                                                                                         type="button"
+                                                                                        disabled={ocupado}
                                                                                         onClick={() =>
                                                                                             setAgendaHoraSel(h)
                                                                                         }
-                                                                                        className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
-                                                                                            sel
-                                                                                                ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
-                                                                                                : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                                                                                        className={`py-2 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                                                                                            ocupado
+                                                                                                ? 'bg-stone-100 text-stone-400 border-stone-200 line-through cursor-not-allowed'
+                                                                                                : sel
+                                                                                                  ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                                                                                                  : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
                                                                                         }`}
                                                                                     >
                                                                                         {h} hs
@@ -1675,16 +1699,23 @@ export default function GiftCardModal({
                                                                         guardandoTurnoGc ||
                                                                         !agendaFechaSel ||
                                                                         !agendaHoraSel ||
-                                                                        !agendaServicioSel
+                                                                        (servicioDraft || '')
+                                                                            .toLowerCase()
+                                                                            .includes('elecci')
                                                                     }
                                                                     onClick={() =>
-                                                                        confirmarTurnoDesdeGiftCard(card)
+                                                                        confirmarTurnoDesdeGiftCard(
+                                                                            card,
+                                                                            servicioDraft
+                                                                        )
                                                                     }
-                                                                    className="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-sm transition disabled:opacity-50 cursor-pointer"
+                                                                    className="w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-sm transition disabled:opacity-50 cursor-pointer"
                                                                 >
                                                                     {guardandoTurnoGc
                                                                         ? 'Guardando turno...'
-                                                                        : '✓ Confirmar Turno en Agenda'}
+                                                                        : agendaFechaSel && agendaHoraSel
+                                                                          ? `✓ Confirmar Turno (${agendaFechaSel.split('-').reverse().join('/')} · ${agendaHoraSel} hs)`
+                                                                          : 'Elegí día y horario para confirmar'}
                                                                 </button>
                                                             </div>
                                                         )}

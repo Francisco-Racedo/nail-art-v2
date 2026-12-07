@@ -1274,7 +1274,10 @@ export default function AgendaCalendar({
                                     horario: p.horario.substring(0, 5),
                                     servicio: p.servicio.split('(')[0].trim(),
                                     adicionales: adicPendTxt,
-                                    total: `$${desglosePend.totalFinal.toLocaleString('es-AR')}`,
+                                    total:
+                                        p.metodo_pago === 'voucher'
+                                            ? 'Cubierto por Gift Card 🎁'
+                                            : `$${desglosePend.totalFinal.toLocaleString('es-AR')}`,
                                     pago_info: pagoInfoPend,
                                     direccion: direccionSalon,
                                     link: `${origin}/mi-turno/${meta.codigo}`,

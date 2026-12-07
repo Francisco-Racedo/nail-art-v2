@@ -56,7 +56,11 @@ export default function FloatingCTA({ initialCms }: { initialCms?: CMSContenido 
         >
             <a
                 href="#reserva"
-                className="pointer-events-auto bg-gradient-to-r from-[#231C19] via-[#3A2B26] to-[#231C19] hover:from-rose-600 hover:to-amber-600 text-[#FDF8F5] tracking-[0.2em] font-bold text-xs py-4 px-9 rounded-full shadow-2xl shadow-rose-950/30 transform transition duration-300 hover:scale-[1.03] hover:-translate-y-1 flex items-center gap-2.5 border border-rose-200/30"
+                tabIndex={visible ? 0 : -1}
+                aria-hidden={!visible}
+                className={`${
+                    visible ? 'pointer-events-auto' : 'pointer-events-none'
+                } bg-gradient-to-r from-[#231C19] via-[#3A2B26] to-[#231C19] hover:from-rose-600 hover:to-amber-600 text-[#FDF8F5] tracking-[0.2em] font-bold text-xs py-4 px-9 rounded-full shadow-2xl shadow-rose-950/30 transform transition duration-300 hover:scale-[1.03] hover:-translate-y-1 flex items-center gap-2.5 border border-rose-200/30`}
             >
                 <Sparkles className="w-4 h-4 text-rose-300" />
                 <span>{cms.navbar.texto_floating_cta || 'RESERVAR TURNO AHORA'}</span>

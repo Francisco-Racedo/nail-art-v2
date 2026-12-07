@@ -2,7 +2,7 @@
   "name": "PINTADITAS NAILS | MANICURA PROFESIONAL EN LULES, TUCUMÁN",
   "short_name": "Pintaditas Nails",
   "description": "Reserva de turnos y panel de gestión de Pintaditas Nails",
-  "start_url": "/admin/dashboard",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#fff1f2",

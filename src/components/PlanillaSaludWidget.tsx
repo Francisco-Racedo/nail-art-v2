@@ -47,9 +47,12 @@ export default function PlanillaSaludWidget({
         let cancelado = false
         setLoading(true)
         const params = new URLSearchParams()
-        if (codigoTurno) params.set('codigo', codigoTurno)
-        if (celular) params.set('celular', celular)
-        if (nombre) params.set('nombre', nombre)
+        if (codigoTurno) {
+            params.set('codigo', codigoTurno)
+        } else {
+            if (celular) params.set('celular', celular)
+            if (nombre) params.set('nombre', nombre)
+        }
 
         fetch(`/api/ficha-salud/estado?${params.toString()}`, { cache: 'no-store' })
             .then(r => (r.ok ? r.json() : null))

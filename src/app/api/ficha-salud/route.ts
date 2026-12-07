@@ -102,7 +102,8 @@ export async function POST(request: Request) {
 
             const planillas = await obtenerPlanillasSalud()
             const key = resolverClaveCliente(celular, nombre)
-            const existente = planillas[key] || planillas[norm]
+            const existente =
+                planillas[key] || (norm && norm !== '3813013850' ? planillas[norm] : undefined)
 
             // Si ya existe una planilla completada, exigir un código de turno válido perteneciente a esa clienta para sobrescribirla
             if (existente?.completada) {
@@ -115,7 +116,8 @@ export async function POST(request: Request) {
                     : ''
                 const perteneceAClienta =
                     Boolean(reservaCodigoValido) &&
-                    (keyReserva === key || (normReserva && normReserva === norm))
+                    (keyReserva === key ||
+                        (normReserva && normReserva !== '3813013850' && normReserva === norm))
 
                 if (!perteneceAClienta) {
                     return NextResponse.json(
@@ -202,7 +204,11 @@ export async function POST(request: Request) {
         const norm = normalizarCelular(celular)
         const planillas = await obtenerPlanillasSalud()
         const key = resolverClaveCliente(celular, nombre)
-        const targetKey = planillas[key] ? key : norm && planillas[norm] ? norm : ''
+        const targetKey = planillas[key]
+            ? key
+            : norm && norm !== '3813013850' && planillas[norm]
+              ? norm
+              : ''
 
         if (!targetKey || !planillas[targetKey]?.completada) {
             return NextResponse.json(
@@ -224,7 +230,9 @@ export async function POST(request: Request) {
         const perteneceNovedad =
             Boolean(reservaCodigoValido) &&
             (keyReservaNov === targetKey ||
-                (normReservaNov && (normReservaNov === norm || normReservaNov === targetKey)))
+                (normReservaNov &&
+                    normReservaNov !== '3813013850' &&
+                    (normReservaNov === norm || normReservaNov === targetKey)))
 
         if (!perteneceNovedad) {
             return NextResponse.json(

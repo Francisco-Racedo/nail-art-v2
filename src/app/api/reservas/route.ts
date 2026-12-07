@@ -5,7 +5,9 @@ import { notificarCambioServidor } from '@/lib/realtime-server'
 import { z } from 'zod'
 import {
     getHoyArgentina,
+    getPartesAhoraArgentina,
     getFinMesesSiguientesArgentina,
+    formatearOpcionServicio,
     normalizarCelular,
     generarCodigoPublico,
     serializeReservaMeta,
@@ -77,7 +79,9 @@ export async function POST(request: Request) {
         } = parsed.data
 
         const adicionalesValidos = Array.isArray(adicionales)
-            ? adicionales.filter(id => ADICIONALES_CATALOGO.some(a => a.id === id))
+            ? Array.from(new Set(adicionales)).filter(id =>
+                  ADICIONALES_CATALOGO.some(a => a.id === id)
+              )
             : []
 
         const cfg = await getConfigCompleta()
@@ -115,8 +119,8 @@ export async function POST(request: Request) {
 
         const supabaseAdmin = createServiceClient()
 
-        // 2. Validar que el servicio exista en la DB y obtener precio real
-        const nombreServicioPuro = servicio.split('(')[0].trim()
+        // 2. Validar que el servicio exista en la DB y obtener precio real (soporta paréntesis en el nombre)
+        const nombreServicioPuro = servicio.replace(/\s*\(\$[\d.,]+\)\s*$/, '').trim()
         const { data: dbServicio, error: dbError } = await supabaseAdmin
             .from('servicios')
             .select('precio, nombre')
@@ -152,6 +156,19 @@ export async function POST(request: Request) {
                 { error: 'El horario seleccionado no forma parte de los turnos disponibles.' },
                 { status: 400 }
             )
+        }
+
+        if (fecha === hoyArg) {
+            const pNow = getPartesAhoraArgentina()
+            const ahoraHHMM = `${String(pNow.hour).padStart(2, '0')}:${String(pNow.minute).padStart(2, '0')}`
+            if (horarioNorm <= ahoraHHMM) {
+                return NextResponse.json(
+                    {
+                        error: 'Ese horario ya pasó en el día de hoy. Por favor elegí un horario posterior u otra fecha.'
+                    },
+                    { status: 400 }
+                )
+            }
         }
 
         const yaOcupado = disp.ocupados.some(o => o.horario.substring(0, 5) === horarioNorm)
@@ -208,9 +225,12 @@ export async function POST(request: Request) {
         let initPoint: string | null = null
         let mpPreferenceId: string | undefined = undefined
 
-        // 6. Interruptor de cobro de seña (50%) — Suspendido por defecto, reactivable sin borrar código
-        if (cfg.pagos_habilitados && metodo_pago === 'mp') {
-            const origin = request.headers.get('origin') || 'http://localhost:3000'
+        // 6. Interruptor de cobro de seña (50%) — nunca cobrar MP si presenta Voucher/Gift Card
+        if (cfg.pagos_habilitados && !tiene_voucher && metodo_pago === 'mp') {
+            const origin =
+                process.env.NEXT_PUBLIC_SITE_URL ||
+                request.headers.get('origin') ||
+                'http://localhost:3000'
             const mp = await crearPreferenciaMercadoPago({
                 tituloServicio: nombreServicioPuro,
                 montoSena,
@@ -267,9 +287,10 @@ export async function POST(request: Request) {
             )
         }
 
+        const servicioCanonico = formatearOpcionServicio(dbServicio.nombre, precioServicioNum)
         const insertPayload = {
             nombre: nombre.trim(),
-            servicio,
+            servicio: servicioCanonico,
             fecha,
             horario: horarioNorm,
             celular: celular.trim(),

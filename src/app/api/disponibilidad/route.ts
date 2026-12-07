@@ -7,7 +7,7 @@ import { checkRateLimit } from '@/lib/rate-limit'
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
 
-const MAX_DIAS_RANGO = 120
+const MAX_DIAS_RANGO = 370
 
 export async function GET(request: Request) {
     try {

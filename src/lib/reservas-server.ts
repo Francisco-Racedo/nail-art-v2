@@ -8,6 +8,7 @@ import {
     HorarioSemanal,
     getAhoraArgentina,
     getHoyArgentina,
+    getPartesAhoraArgentina,
     getEstadoEfectivo,
     esTurnoActivoEnGrilla,
     parseReservaMeta,
@@ -327,6 +328,17 @@ export function calcularDisponibilidadParaFecha(
                 if (!ocupadosMap.has(sig)) {
                     ocupadosMap.set(sig, efectivo)
                 }
+            }
+        }
+    }
+
+    // Marcar horarios ya transcurridos en el día de hoy (Hora Argentina) para impedir reservas pasadas
+    if (fecha === getHoyArgentina()) {
+        const pNow = getPartesAhoraArgentina()
+        const ahoraHHMM = `${String(pNow.hour).padStart(2, '0')}:${String(pNow.minute).padStart(2, '0')}`
+        for (const h of horariosDelDia) {
+            if (h <= ahoraHHMM && !ocupadosMap.has(h)) {
+                ocupadosMap.set(h, 'pasado')
             }
         }
     }

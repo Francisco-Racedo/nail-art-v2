@@ -37,7 +37,10 @@ const FormVisitanteSchema = z.object({
         .string()
         .min(3, 'Debe tener al menos 3 caracteres')
         .max(50, 'Máximo 50 caracteres')
-        .regex(/^[a-zA-ZáéíóúÁÉÍÓÚñÑ\s]+$/, 'Solo se permiten letras y espacios'),
+        .regex(
+            /^[a-zA-ZáéíóúÁÉÍÓÚüÜñÑ\s'-]+$/,
+            'Solo se permiten letras, espacios, apóstrofe o guion'
+        ),
     celular: z.string().min(8, 'El número de WhatsApp es muy corto'),
     fechaNacimiento: z
         .string()
@@ -267,6 +270,10 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
         setWppEstado('idle')
         setWppBloqueado(false)
         setAceptoPolitica(false)
+        setTieneVoucher(false)
+        setDetalleVoucher('')
+        setReservaId(null)
+        setCodigoTurno(null)
         reset()
     }
 
@@ -404,8 +411,9 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
     function getCalendar() {
         const [y, mo, d] = fecha.split('-')
         const [h, mi] = (horario ?? '10:00').split(':')
-        const intervalo = Number(config.intervalo_minutos) || 120
+        const intervalo = Number(config.intervalo_minutos) || 90
         const negocio = config.nombre_negocio || DEFAULT_CONFIG.nombre_negocio
+        const ubicacion = cms.footer?.ubicacion || 'Lules, Tucumán'
         const start = new Date(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi))
         const end = new Date(start.getTime() + intervalo * 60000)
         const fmt = (dt: Date) => {
@@ -417,7 +425,7 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
             const s = String(dt.getSeconds()).padStart(2, '0')
             return `${yr}${m}${dStr}T${hr}${min}${s}`
         }
-        return `https://calendar.google.com/calendar/r/eventedit?text=Turno+${encodeURIComponent(negocio!)}&dates=${fmt(start)}/${fmt(end)}&details=${encodeURIComponent('Turno para ' + watchServicio)}&location=Lules,+Tucuman`
+        return `https://calendar.google.com/calendar/r/eventedit?text=Turno+${encodeURIComponent(negocio!)}&dates=${fmt(start)}/${fmt(end)}&ctz=America/Argentina/Buenos_Aires&details=${encodeURIComponent('Turno para ' + watchServicio)}&location=${encodeURIComponent(ubicacion)}`
     }
 
     const grupos: Record<string, Servicio[]> = {}

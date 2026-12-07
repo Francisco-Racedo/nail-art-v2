@@ -19,7 +19,11 @@ import {
 const SolicitarGiftCardSchema = z.object({
     para_nombre: z.string().min(2).max(80),
     de_parte_de: z.string().min(2).max(80),
-    celular_comprador: z.string().min(6).max(30),
+    celular_comprador: z
+        .string()
+        .min(6)
+        .max(30)
+        .refine(v => v.replace(/\D/g, '').length >= 8, 'Ingresá un WhatsApp válido (mín. 8 dígitos).'),
     celular_destino: z.string().max(30).optional(),
     servicio: z.string().min(2).max(200),
     adicionales: z.array(z.string()).max(15).optional()
@@ -50,9 +54,17 @@ export async function POST(request: Request) {
             .from('servicios')
             .select('nombre, precio')
 
+        const esServicioEleccion =
+            d.servicio.trim().toLowerCase() === 'servicio de manicuría a elección'
         const servicioMatch = (servicios || []).find(
             s => s.nombre?.trim().toLowerCase() === d.servicio.trim().toLowerCase()
         )
+        if (!servicioMatch && !esServicioEleccion) {
+            return NextResponse.json(
+                { error: 'El servicio seleccionado para la Gift Card no es válido.' },
+                { status: 400 }
+            )
+        }
         const adicionalesValidos = Array.isArray(d.adicionales)
             ? Array.from(new Set(d.adicionales)).filter(id =>
                   ADICIONALES_CATALOGO.some(a => a.id === id)

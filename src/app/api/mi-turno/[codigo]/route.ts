@@ -60,7 +60,9 @@ export async function GET(
         const planillasSalud = await obtenerPlanillasSalud()
         const keyCliente = resolverClaveCliente(reserva.celular, reserva.nombre)
         const normCel = normalizarCelular(reserva.celular)
-        const planillaSalud = planillasSalud[keyCliente] || (normCel ? planillasSalud[normCel] : undefined)
+        const planillaSalud =
+            planillasSalud[keyCliente] ||
+            (normCel && normCel !== '3813013850' ? planillasSalud[normCel] : undefined)
 
         // Generar hasta 3 sugerencias inteligentes de horario libre cercanas a la fecha del turno
         const hoyArg = getHoyArgentina()
@@ -70,13 +72,26 @@ export async function GET(
 
         const sugerencias: { fecha: string; horario: string; mismoHorario: boolean }[] = []
         const horaPreferida = (reserva.horario || '10:00').substring(0, 5)
+        const esBloqueDoble = Boolean(meta.ocupaBloqueSiguiente)
+
+        const slotDisponibleParaTurno = (
+            horariosBase: string[],
+            ocupadoSet: Set<string>,
+            h: string
+        ) => {
+            if (!horariosBase.includes(h) || ocupadoSet.has(h)) return false
+            if (!esBloqueDoble) return true
+            const idx = horariosBase.indexOf(h)
+            if (idx < 0 || idx + 1 >= horariosBase.length) return false
+            return !ocupadoSet.has(horariosBase[idx + 1])
+        }
 
         // Prioridad 1: mismo horario en días cercanos posteriores
         for (const [f, info] of Object.entries(dias)) {
             if (f < baseFecha || info.cerrado) continue
             if (f === reserva.fecha && estadoEfectivo !== 'reprogramar') continue
             const ocupadoSet = new Set(info.ocupados.map(o => o.horario.substring(0, 5)))
-            if (info.horariosBase.includes(horaPreferida) && !ocupadoSet.has(horaPreferida)) {
+            if (slotDisponibleParaTurno(info.horariosBase, ocupadoSet, horaPreferida)) {
                 sugerencias.push({ fecha: f, horario: horaPreferida, mismoHorario: true })
                 if (sugerencias.length >= 2) break
             }
@@ -89,7 +104,10 @@ export async function GET(
             const ocupadoSet = new Set(info.ocupados.map(o => o.horario.substring(0, 5)))
             for (const h of info.horariosBase) {
                 if (f === reserva.fecha && h === horaPreferida) continue
-                if (!ocupadoSet.has(h) && !sugerencias.some(s => s.fecha === f && s.horario === h)) {
+                if (
+                    slotDisponibleParaTurno(info.horariosBase, ocupadoSet, h) &&
+                    !sugerencias.some(s => s.fecha === f && s.horario === h)
+                ) {
                     sugerencias.push({ fecha: f, horario: h, mismoHorario: h === horaPreferida })
                     if (sugerencias.length >= 3) break
                 }
@@ -98,7 +116,6 @@ export async function GET(
 
         return NextResponse.json({
             turno: {
-                id: reserva.id,
                 codigo: meta.codigo,
                 nombre: reserva.nombre,
                 servicio: reserva.servicio,
@@ -110,6 +127,13 @@ export async function GET(
                 horario: (reserva.horario || '').substring(0, 5),
                 estado: estadoEfectivo,
                 reprogramado: !!reserva.reprogramado,
+                ocupaBloqueSiguiente: esBloqueDoble,
+                intervaloMinutos: cfg.intervalo_minutos,
+                mesesVisibles: cfg.meses_visibles_cliente,
+                direccionSalon:
+                    cfg.cms?.footer?.mostrar_ubicacion !== false
+                        ? cfg.cms?.footer?.ubicacion || undefined
+                        : undefined,
                 createdAt: meta.createdAt,
                 confirmadoEn: meta.confirmadoEn,
                 confirmadoPor: meta.confirmadoPor,
@@ -168,41 +192,29 @@ export async function PATCH(
         const nowIso = new Date().toISOString()
 
         if (accion === 'cancelar') {
-            const tienePago =
-                reserva.estado_pago === 'pagado_sena' ||
-                reserva.estado_pago === 'pagado_total' ||
-                Number(reserva.monto_sena) > 0
-
-            if (tienePago) {
-                // Cancelación lógica para preservar el registro contable de señas/pagos (el índice único parcial libera el horario)
-                const metaCancelado = {
-                    ...meta,
-                    subEstado: 'cancelado' as const,
-                    historial: [
-                        ...(meta.historial || []),
-                        {
-                            fecha: nowIso,
-                            accion: 'cancelado_cliente',
-                            actor: 'cliente' as const,
-                            detalle: 'Cancelado por la clienta desde /mi-turno (registro de pago preservado)'
-                        }
-                    ]
-                }
-                const { error } = await supabase
-                    .from('reservas')
-                    .update({
-                        mp_preference_id: serializeReservaMeta(metaCancelado),
-                        notificacion_enviada: false
-                    })
-                    .eq('id', reserva.id)
-                if (error) throw error
-            } else {
-                const { error } = await supabase
-                    .from('reservas')
-                    .delete()
-                    .eq('id', reserva.id)
-                if (error) throw error
+            // Cancelación lógica unificada: libera el horario, preserva auditoría y evita 404 en /mi-turno/[codigo]
+            const metaCancelado = {
+                ...meta,
+                subEstado: 'cancelado' as const,
+                historial: [
+                    ...(meta.historial || []),
+                    {
+                        fecha: nowIso,
+                        accion: 'cancelado_cliente',
+                        actor: 'cliente' as const,
+                        detalle: 'Cancelado por la clienta desde /mi-turno'
+                    }
+                ]
             }
+            const { error } = await supabase
+                .from('reservas')
+                .update({
+                    estado: 'cancelado',
+                    mp_preference_id: serializeReservaMeta(metaCancelado),
+                    notificacion_enviada: false
+                })
+                .eq('id', reserva.id)
+            if (error) throw error
 
             await notificarCambioServidor('reservas')
             revalidatePath('/admin/dashboard')

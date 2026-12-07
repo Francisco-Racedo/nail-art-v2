@@ -7,11 +7,16 @@ import { toast, Toaster } from 'sonner'
 import CalendarioReserva from '@/components/CalendarioReserva'
 import WhatsAppActionPrompt, { abrirWhatsAppSeguro } from '@/components/ui/WhatsAppActionPrompt'
 import PlanillaSaludWidget from '@/components/PlanillaSaludWidget'
-import { getHoyArgentina, getFinMesSiguienteArgentina } from '@/lib/utils'
+import {
+    formatearDuracionLegible,
+    getHoyArgentina,
+    getFinMesSiguienteArgentina
+} from '@/lib/utils'
+import { construirUrlWhatsApp } from '@/lib/whatsapp-templates'
 import type { DisponibilidadDia } from '@/lib/reservas-server'
 
 interface TurnoPublico {
-    id: number
+    id?: number
     codigo: string
     nombre: string
     servicio: string
@@ -23,6 +28,10 @@ interface TurnoPublico {
     horario: string
     estado: string
     reprogramado: boolean
+    ocupaBloqueSiguiente?: boolean
+    intervaloMinutos?: number
+    mesesVisibles?: number
+    direccionSalon?: string
     createdAt: string
     confirmadoEn?: string
     confirmadoPor?: 'dueno' | 'auto' | 'cliente'
@@ -252,7 +261,7 @@ export default function MiTurnoPage() {
     const wppPayload = () => {
         const msg = `Hola! Soy *${turno.nombre}*. Te escribo por mi turno de *${turno.servicio.split('(')[0].trim()}* del día *${fechaLatam}* a las *${turno.horario} hs* (Código: ${turno.codigo}). 💅`
         return {
-            url: `https://api.whatsapp.com/send?phone=${turno.whatsappNumero || '5493813013850'}&text=${encodeURIComponent(msg)}`,
+            url: construirUrlWhatsApp(turno.whatsappNumero || '5493813013850', msg),
             texto: msg
         }
     }
@@ -314,6 +323,28 @@ export default function MiTurnoPage() {
                         </div>
                     )}
 
+                    {turno.estado === 'completado' && (
+                        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 mb-6">
+                            <p className="text-emerald-800 font-bold text-base">
+                                ✨ ¡Turno completado!
+                            </p>
+                            <p className="text-xs text-emerald-700 mt-1">
+                                Muchas gracias por elegir {turno.nombreNegocio}. ¡Esperamos volver a verte pronto!
+                            </p>
+                        </div>
+                    )}
+
+                    {turno.estado === 'ausente' && (
+                        <div className="bg-stone-100 border border-stone-200 rounded-2xl p-4 mb-6">
+                            <p className="text-stone-800 font-bold text-base">
+                                ⚠️ Turno registrado como ausente
+                            </p>
+                            <p className="text-xs text-stone-600 mt-1">
+                                Si necesitás coordinar una nueva cita, escribinos por WhatsApp o reservá un nuevo horario.
+                            </p>
+                        </div>
+                    )}
+
                     {(turno.estado === 'cancelado' || turno.estado === 'rechazado') && (
                         <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 mb-6">
                             <p className="text-rose-800 font-bold text-base">
@@ -364,11 +395,26 @@ export default function MiTurnoPage() {
                         </div>
                         <div className="bg-stone-50 border border-stone-200/80 rounded-2xl p-4">
                             <p className="text-[11px] font-bold uppercase tracking-wider text-stone-400 mb-1">
-                                ⏰ Horario (1h 30m)
+                                ⏰ Horario (
+                                {formatearDuracionLegible(
+                                    (turno.intervaloMinutos || 90) *
+                                        (turno.ocupaBloqueSiguiente ? 2 : 1)
+                                )}
+                                )
                             </p>
                             <p className="text-lg font-black text-stone-800">{turno.horario} hs</p>
                         </div>
                     </div>
+
+                    {turno.direccionSalon && (
+                        <div className="bg-rose-50/60 border border-rose-200/70 rounded-2xl px-4 py-3 mb-6 text-xs text-stone-700 flex items-center gap-2">
+                            <span>📍</span>
+                            <span>
+                                <strong className="text-stone-900">Salón:</strong>{' '}
+                                {turno.direccionSalon}
+                            </span>
+                        </div>
+                    )}
 
                     {/* Sugerencias rápidas de 1 toque cuando requiere reprogramación */}
                     {mostrarReprogramar &&
@@ -510,8 +556,7 @@ export default function MiTurnoPage() {
                             onCancel={() => setWppPromptOpen(false)}
                         />
 
-                        {turno.estado !== 'cancelado' &&
-                            turno.estado !== 'completado' &&
+                        {['pendiente', 'confirmado', 'reprogramar'].includes(turno.estado) &&
                             !mostrarReprogramar && (
                                 <button
                                     type="button"
@@ -522,7 +567,7 @@ export default function MiTurnoPage() {
                                 </button>
                             )}
 
-                        {turno.estado !== 'cancelado' && turno.estado !== 'completado' && (
+                        {['pendiente', 'confirmado', 'reprogramar'].includes(turno.estado) && (
                             <button
                                 type="button"
                                 disabled={procesando}

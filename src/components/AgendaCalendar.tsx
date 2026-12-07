@@ -724,6 +724,9 @@ export default function AgendaCalendar({
         setGuardandoManual(true)
         const toastId = toast.loading('Asignando turno...')
         try {
+            const gcSeleccionada = giftCardIdSel
+                ? giftCardsActivas.find((g: any) => g.id === giftCardIdSel)
+                : null
             const { crearTurnoManualAdmin } = await import('@/app/admin/actions')
             const res = await crearTurnoManualAdmin({
                 nombre: nuevoNombre,
@@ -741,7 +744,9 @@ export default function AgendaCalendar({
                 fecha: selectedDayStr,
                 horario: slotLibreElegido,
                 estado: 'confirmado',
-                respuestasSalud: respuestasSaludValidas
+                respuestasSalud: respuestasSaludValidas,
+                gift_card_id: gcSeleccionada?.id || undefined,
+                gift_card_codigo: gcSeleccionada?.codigo || undefined
             })
             if (res.error) {
                 toast.error(res.error, { id: toastId })
@@ -760,28 +765,7 @@ export default function AgendaCalendar({
                     }))
                 }
                 if (giftCardIdSel) {
-                    try {
-                        const gcRes = await fetch('/api/admin/gift-cards', {
-                            method: 'PATCH',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                id: giftCardIdSel,
-                                estado: 'canjeada',
-                                servicio: nuevoServicio.split('(')[0].trim()
-                            })
-                        })
-                        if (!gcRes.ok) {
-                            toast.warning(
-                                'El turno se creó, pero no se pudo marcar la Gift Card como canjeada. Verificala en Gift Cards.'
-                            )
-                        } else {
-                            setGiftCardsActivas(prev => prev.filter(g => g.id !== giftCardIdSel))
-                        }
-                    } catch {
-                        toast.warning(
-                            'El turno se creó, pero falló la conexión al canjear la Gift Card.'
-                        )
-                    }
+                    setGiftCardsActivas(prev => prev.filter(g => g.id !== giftCardIdSel))
                 }
                 setGiftCardIdSel('')
                 setSlotLibreElegido(null)
@@ -981,7 +965,7 @@ export default function AgendaCalendar({
             .then(d => {
                 if (Array.isArray(d?.giftCards)) {
                     setGiftCardsActivas(
-                        d.giftCards.filter((g: any) => g.estado === 'activa')
+                        d.giftCards.filter((g: any) => g.estado === 'activa' && !g.reserva_id)
                     )
                 }
             })
@@ -2327,7 +2311,7 @@ export default function AgendaCalendar({
                             giftCardsActivas.length > 0 && (
                                 <div className="rounded-xl bg-rose-50/70 border border-rose-200 p-3">
                                     <label className="block text-[11px] font-bold text-rose-800 uppercase mb-1">
-                                        🎁 Vincular Gift Card Activa (se marcará Canjeada al guardar)
+                                        🎁 Vincular Gift Card Activa (quedará asociada a este turno)
                                     </label>
                                     <select
                                         value={giftCardIdSel}
@@ -2344,9 +2328,14 @@ export default function AgendaCalendar({
                                                 if (!nuevoCelular.trim() && gc.celular_destino) {
                                                     setNuevoCelular(gc.celular_destino)
                                                 }
-                                                setNuevoDescuento(100)
+                                                const gcCobrada =
+                                                    gc.pagado !== false &&
+                                                    !gc.cobro_pendiente_eleccion
+                                                setNuevoDescuento(gcCobrada ? 100 : 0)
                                                 setNuevoDescuentoMotivo('Voucher / Gift Card 🎁')
-                                                setNuevoEstadoPago('pagado_total')
+                                                setNuevoEstadoPago(
+                                                    gcCobrada ? 'pagado_total' : 'pendiente'
+                                                )
                                             }
                                         }}
                                         className="w-full bg-white border border-rose-200 rounded-xl px-3 py-2 text-xs font-bold text-stone-900"

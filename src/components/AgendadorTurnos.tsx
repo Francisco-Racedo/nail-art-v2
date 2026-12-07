@@ -140,6 +140,26 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
     const [ultimoCodigoGuardado, setUltimoCodigoGuardado] = useState<string | null>(null)
     const [tieneVoucher, setTieneVoucher] = useState(false)
     const [detalleVoucher, setDetalleVoucher] = useState('')
+    const [codigoGiftCard, setCodigoGiftCard] = useState('')
+    const [validandoGc, setValidandoGc] = useState(false)
+    const [gcError, setGcError] = useState<string | null>(null)
+    const [gcTurnoExistente, setGcTurnoExistente] = useState<{
+        reserva_codigo?: string
+        fecha_turno?: string
+        horario_turno?: string
+    } | null>(null)
+    const [gcValidada, setGcValidada] = useState<{
+        id: string
+        codigo: string
+        para_nombre: string
+        servicio: string
+        es_a_eleccion: boolean
+        adicionales: string[]
+        adicionales_labels: string[]
+        valido_hasta: string
+        pagado: boolean
+        cobro_pendiente_eleccion: boolean
+    } | null>(null)
     const [aceptoPolitica, setAceptoPolitica] = useState(false)
 
     // Selectores de fecha de nacimiento compatibles 100% con iOS y Android (sin showPicker)
@@ -170,12 +190,98 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
     const watchServicio = watch('servicio')
     const watchMetodoPago = watch('metodoPago')
 
+    const validarCodigoGiftCard = async (codigoRaw: string, silencioso = false) => {
+        const cod = codigoRaw.trim().toUpperCase()
+        if (!cod) {
+            setGcValidada(null)
+            setGcError(null)
+            setGcTurnoExistente(null)
+            return
+        }
+        setValidandoGc(true)
+        setGcError(null)
+        setGcTurnoExistente(null)
+        try {
+            const res = await fetch(
+                `/api/gift-cards/validar?codigo=${encodeURIComponent(cod)}`,
+                { cache: 'no-store' }
+            )
+            const data = await res.json()
+            if (data.valida && data.giftCard) {
+                const gc = data.giftCard
+                setGcValidada(gc)
+                setCodigoGiftCard(gc.codigo)
+                setTieneVoucher(true)
+                if (!watch('nombre')?.trim() && gc.para_nombre) {
+                    setValue('nombre', gc.para_nombre, { shouldValidate: true })
+                }
+                if (!gc.es_a_eleccion && gc.servicio) {
+                    const matchSrv = servicios.find(
+                        (s: { nombre: string; precio: number }) =>
+                            s.nombre.trim().toLowerCase() ===
+                            gc.servicio.trim().toLowerCase()
+                    )
+                    if (matchSrv) {
+                        setValue(
+                            'servicio',
+                            formatearOpcionServicio(matchSrv.nombre, matchSrv.precio),
+                            { shouldValidate: true }
+                        )
+                    }
+                }
+                if (Array.isArray(gc.adicionales) && gc.adicionales.length > 0) {
+                    setAdicionalesCliente(prev =>
+                        Array.from(new Set([...prev, ...gc.adicionales]))
+                    )
+                }
+                if (gc.valido_hasta && fecha && fecha > gc.valido_hasta) {
+                    setFecha('')
+                    setHorario(null)
+                }
+                if (!silencioso) {
+                    toast.success(`Gift Card ${gc.codigo} validada correctamente 🎁`)
+                }
+            } else {
+                setGcValidada(null)
+                setGcError(data.motivo || 'No se pudo validar el código de Gift Card.')
+                if (data.ya_tiene_turno && data.giftCard) {
+                    setGcTurnoExistente({
+                        reserva_codigo: data.giftCard.reserva_codigo,
+                        fecha_turno: data.giftCard.fecha_turno,
+                        horario_turno: data.giftCard.horario_turno
+                    })
+                }
+                if (!silencioso) {
+                    toast.error(data.motivo || 'Código de Gift Card inválido')
+                }
+            }
+        } catch {
+            setGcValidada(null)
+            setGcError('Error de conexión al validar la Gift Card.')
+        } finally {
+            setValidandoGc(false)
+        }
+    }
+
     useEffect(() => {
         setHoy(getHoyArgentina())
         try {
             const saved = localStorage.getItem('ultimo_turno_codigo')
             if (saved) setUltimoCodigoGuardado(saved)
         } catch {}
+        try {
+            const params = new URLSearchParams(window.location.search)
+            const gcParam = (params.get('giftcard') || params.get('voucher') || '').trim().toUpperCase()
+            if (gcParam && /^GC-[A-Z0-9]{4,12}$/.test(gcParam)) {
+                setTieneVoucher(true)
+                setCodigoGiftCard(gcParam)
+                validarCodigoGiftCard(gcParam, true)
+                setTimeout(() => {
+                    document.getElementById('reserva')?.scrollIntoView({ behavior: 'smooth' })
+                }, 350)
+            }
+        } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
 
     useEffect(() => {
@@ -315,7 +421,12 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
                     fecha_nacimiento: data.fechaNacimiento,
                     metodo_pago: config.pagos_habilitados ? data.metodoPago || 'mp' : 'local',
                     acepto_politica: aceptoPolitica,
-                    tiene_voucher: tieneVoucher,
+                    tiene_voucher: tieneVoucher || Boolean(gcValidada),
+                    gift_card_codigo:
+                        gcValidada?.codigo ||
+                        (tieneVoucher && /^GC-[A-Z0-9]{4,12}$/i.test(codigoGiftCard.trim())
+                            ? codigoGiftCard.trim().toUpperCase()
+                            : undefined),
                     detalle_voucher: tieneVoucher ? detalleVoucher.trim().slice(0, 200) : undefined
                 })
             })
@@ -556,7 +667,11 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
                                 onSelectFecha={handleFechaChange}
                                 disponibilidadPorDia={disponibilidadPorDia}
                                 hoy={hoy}
-                                maxFecha={maxFecha}
+                                maxFecha={
+                                    gcValidada?.valido_hasta && gcValidada.valido_hasta < maxFecha
+                                        ? gcValidada.valido_hasta
+                                        : maxFecha
+                                }
                                 mesesVisibles={mesesVisibles}
                                 loading={loadingCalendario}
                             />
@@ -1088,7 +1203,16 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
                                             name="tieneVoucher"
                                             type="checkbox"
                                             checked={tieneVoucher}
-                                            onChange={e => setTieneVoucher(e.target.checked)}
+                                            onChange={e => {
+                                                const checked = e.target.checked
+                                                setTieneVoucher(checked)
+                                                if (!checked) {
+                                                    setGcValidada(null)
+                                                    setGcError(null)
+                                                    setGcTurnoExistente(null)
+                                                    setCodigoGiftCard('')
+                                                }
+                                            }}
                                             className="mt-1 w-4 h-4 text-rose-500 rounded border-rose-300 focus:ring-rose-400 cursor-pointer"
                                         />
                                         <div className="text-xs">
@@ -1096,24 +1220,87 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
                                                 🎁 Tengo una Gift Card / Voucher de Regalo
                                             </span>
                                             <span className="text-stone-500 block mt-0.5">
-                                                Marcá esta opción si vas a presentar una tarjeta de regalo para abonar tu turno.
+                                                Ingresá tu código (ej: GC-XXXXXX) para validar tu regalo y elegir fecha y horario disponible.
                                             </span>
                                         </div>
                                     </label>
                                     {tieneVoucher && (
-                                        <div className="mt-3 pl-7">
-                                            <label htmlFor="detalleVoucher" className="block text-[11px] font-bold text-stone-700 mb-1">
-                                                Detalle del voucher o regalo:
-                                            </label>
-                                            <input
-                                                id="detalleVoucher"
-                                                name="detalleVoucher"
-                                                type="text"
-                                                placeholder="Nombre de quien te lo regaló o servicio del voucher..."
-                                                value={detalleVoucher}
-                                                onChange={e => setDetalleVoucher(e.target.value)}
-                                                className="w-full bg-white border border-rose-200 rounded-xl px-3 py-2 text-xs text-stone-800 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-rose-400 font-medium"
-                                            />
+                                        <div className="mt-3 pl-7 space-y-2.5">
+                                            <div>
+                                                <label htmlFor="codigoGiftCard" className="block text-[11px] font-bold text-stone-700 mb-1">
+                                                    Código de tu Gift Card:
+                                                </label>
+                                                <div className="flex gap-2">
+                                                    <input
+                                                        id="codigoGiftCard"
+                                                        name="codigoGiftCard"
+                                                        type="text"
+                                                        placeholder="Ej: GC-A1B2C3"
+                                                        value={codigoGiftCard}
+                                                        onChange={e => {
+                                                            setCodigoGiftCard(e.target.value.toUpperCase())
+                                                            if (gcValidada) setGcValidada(null)
+                                                            if (gcError) setGcError(null)
+                                                        }}
+                                                        className="flex-1 bg-white border border-rose-200 rounded-xl px-3 py-2 text-xs text-stone-900 font-mono font-bold uppercase placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-rose-400"
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        disabled={validandoGc || !codigoGiftCard.trim()}
+                                                        onClick={() => validarCodigoGiftCard(codigoGiftCard)}
+                                                        className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-sm transition disabled:opacity-50 cursor-pointer shrink-0"
+                                                    >
+                                                        {validandoGc ? 'Validando...' : 'Validar'}
+                                                    </button>
+                                                </div>
+                                            </div>
+
+                                            {gcValidada && (
+                                                <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-950 space-y-1">
+                                                    <p className="font-black text-emerald-800">
+                                                        ✅ Gift Card {gcValidada.codigo} válida para {gcValidada.para_nombre}
+                                                    </p>
+                                                    <p className="text-[11px]">
+                                                        <strong>Vale por:</strong> {gcValidada.servicio}
+                                                        {gcValidada.es_a_eleccion && ' (elegí el servicio que prefieras arriba)'}
+                                                    </p>
+                                                    <p className="text-[11px]">
+                                                        <strong>Vigencia:</strong> hasta el {gcValidada.valido_hasta.split('-').reverse().join('/')}
+                                                    </p>
+                                                    <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-1.5">
+                                                        💡 Si querés sumar algún servicio o adicional extra fuera de tu Gift Card, el pago adicional se acuerda directamente con la profesional en el salón al momento de asistir.
+                                                    </p>
+                                                </div>
+                                            )}
+
+                                            {gcError && (
+                                                <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800 space-y-1.5">
+                                                    <p className="font-bold">⚠️ {gcError}</p>
+                                                    {gcTurnoExistente?.reserva_codigo && (
+                                                        <Link
+                                                            href={`/mi-turno/${gcTurnoExistente.reserva_codigo}`}
+                                                            className="inline-flex items-center gap-1 font-bold text-rose-700 underline"
+                                                        >
+                                                            Ver o gestionar mi turno agendado →
+                                                        </Link>
+                                                    )}
+                                                </div>
+                                            )}
+
+                                            <div>
+                                                <label htmlFor="detalleVoucher" className="block text-[11px] font-bold text-stone-600 mb-1">
+                                                    Comentario adicional del voucher (opcional):
+                                                </label>
+                                                <input
+                                                    id="detalleVoucher"
+                                                    name="detalleVoucher"
+                                                    type="text"
+                                                    placeholder="Ej: Nombre de quien te lo regaló..."
+                                                    value={detalleVoucher}
+                                                    onChange={e => setDetalleVoucher(e.target.value)}
+                                                    className="w-full bg-white border border-rose-200 rounded-xl px-3 py-2 text-xs text-stone-800 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-rose-400 font-medium"
+                                                />
+                                            </div>
                                         </div>
                                     )}
                                 </div>

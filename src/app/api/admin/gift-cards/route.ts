@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
+import { createServiceClient } from '@/lib/supabase/service'
 import { requireAdminUser } from '@/lib/auth-admin'
 import {
     GiftCardEmitida,
@@ -240,6 +241,26 @@ export async function PATCH(request: Request) {
                 : c
         )
         await guardarGiftCardsEmitidas(updated)
+
+        // Si la Gift Card tiene un turno vinculado y acaba de quedar cobrada, sincronizar el estado de pago del turno
+        const actualizada = updated.find(c => c.id === id)
+        if (
+            actualizada?.reserva_id &&
+            actualizada.pagado === true &&
+            !actualizada.cobro_pendiente_eleccion
+        ) {
+            try {
+                const supabase = createServiceClient()
+                await supabase
+                    .from('reservas')
+                    .update({ estado_pago: 'pagado_total' })
+                    .eq('id', actualizada.reserva_id)
+                await notificarCambioServidor('reserva_actualizada')
+            } catch (syncErr) {
+                console.error('Error sincronizando estado_pago de reserva desde Gift Card:', syncErr)
+            }
+        }
+
         revalidatePath('/admin/dashboard/rendimiento')
         revalidatePath('/admin/dashboard/clientes')
         revalidatePath('/admin/dashboard')

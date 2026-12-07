@@ -16,7 +16,12 @@ import {
     esFechaCalendarioValida,
     getHorariosDelDia
 } from '@/lib/utils'
-import { obtenerFichasCRM, guardarFichaCRMAtomica, getConfigCompleta } from '@/lib/reservas-server'
+import {
+    obtenerFichasCRM,
+    guardarFichaCRMAtomica,
+    getConfigCompleta,
+    sincronizarGiftCardPorEventoReserva
+} from '@/lib/reservas-server'
 
 const UpdateReservaSchema = z.object({
     estado: z
@@ -420,6 +425,35 @@ export async function PATCH(
                 )
             }
             throw error
+        }
+
+        // Sincronizar Gift Card vinculada ante cambios de estado o fecha/horario
+        try {
+            if (
+                d.estado === 'completado' ||
+                d.estado === 'cancelado' ||
+                d.estado === 'ausente'
+            ) {
+                const synced = await sincronizarGiftCardPorEventoReserva({
+                    reservaId: id,
+                    giftCardId: meta.giftCardId,
+                    giftCardCodigo: meta.giftCardCodigo,
+                    evento: d.estado
+                })
+                if (synced) await notificarCambioServidor('gift_card_actualizada')
+            } else if (d.fecha !== undefined || d.horario !== undefined) {
+                const synced = await sincronizarGiftCardPorEventoReserva({
+                    reservaId: id,
+                    giftCardId: meta.giftCardId,
+                    giftCardCodigo: meta.giftCardCodigo,
+                    evento: 'reprogramado',
+                    nuevaFecha: (updatePayload.fecha as string) || actual.fecha,
+                    nuevoHorario: (updatePayload.horario as string) || actual.horario
+                })
+                if (synced) await notificarCambioServidor('gift_card_actualizada')
+            }
+        } catch (gcErr) {
+            console.error('Error sincronizando Gift Card desde reserva:', gcErr)
         }
 
         await notificarCambioServidor('reserva_actualizada')

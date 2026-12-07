@@ -608,6 +608,8 @@ export interface ReservaMeta {
     notasTurno?: string
     precioPersonalizado?: number
     adicionalesSeleccionados?: string[]
+    giftCardId?: string
+    giftCardCodigo?: string
     mpPreferenceId?: string
     historial?: HistorialEvento[]
 }
@@ -941,6 +943,12 @@ export function esGiftCardEleccionPendienteCobro(
         Boolean(g.cobro_pendiente_eleccion) ||
         (g.pagado !== true &&
             (g.servicio || '').toLowerCase().includes('elecci'))
+
+    if (meta.giftCardCodigo) {
+        const codMeta = meta.giftCardCodigo.toUpperCase()
+        const gcMeta = giftCards.find(g => (g.codigo || '').toUpperCase() === codMeta)
+        if (gcMeta) return esGcEleccionPendiente(gcMeta)
+    }
 
     const matchCodigo = (meta.notasTurno || '').match(/GC-[A-Z0-9]{4,12}/i)
     if (matchCodigo) {

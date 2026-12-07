@@ -577,10 +577,14 @@ export default function RendimientoClient({
                     sumarArqueo(medio, desglose.montoAbonado)
                     cobradoRealRow = desglose.montoAbonado
                 }
-                saldoPendienteAgenda += desglose.saldoRestante
-                saldoPendienteRow = desglose.saldoRestante
+                const saldoAgendaTurno =
+                    medio === 'voucher' && r.estado_pago === 'pagado_total'
+                        ? 0
+                        : desglose.saldoRestante
+                saldoPendienteAgenda += saldoAgendaTurno
+                saldoPendienteRow = saldoAgendaTurno
 
-                acumularEnChart(r.fecha, horaLimpia, cobradoRealRow, desglose.saldoRestante)
+                acumularEnChart(r.fecha, horaLimpia, cobradoRealRow, saldoAgendaTurno)
             } else if (
                 estadoReal === 'ausente' ||
                 estadoReal === 'cancelado' ||

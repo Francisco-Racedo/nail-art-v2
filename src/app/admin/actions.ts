@@ -26,7 +26,9 @@ import {
     guardarKvConfig,
     JornadaEspecial,
     obtenerPlanillasSalud,
-    guardarPlanillaSaludAtomica
+    guardarPlanillaSaludAtomica,
+    vincularReservaAGiftCard,
+    sincronizarGiftCardPorEventoReserva
 } from '@/lib/reservas-server'
 import {
     PREGUNTAS_PLANILLA_SALUD,
@@ -209,6 +211,15 @@ export async function reprogramarTurno(
             console.error('SUPABASE UPDATE ERROR:', error)
             return { error: 'No se pudo actualizar el turno en la base de datos.' }
         }
+
+        await sincronizarGiftCardPorEventoReserva({
+            reservaId: turnoId,
+            giftCardId: meta.giftCardId,
+            giftCardCodigo: meta.giftCardCodigo,
+            evento: 'reprogramado',
+            nuevaFecha: fechaStrict,
+            nuevoHorario: horaNorm
+        })
 
         await notificarCambioServidor('reservas')
         revalidatePath('/', 'layout')
@@ -557,6 +568,8 @@ export async function crearTurnoManualAdmin(input: {
     horario: string
     estado?: 'pendiente' | 'confirmado'
     respuestasSalud?: RespuestasPlanillaSalud
+    gift_card_id?: string
+    gift_card_codigo?: string
 }) {
     try {
         const { authorized } = await requireAdminUser()
@@ -660,6 +673,10 @@ export async function crearTurnoManualAdmin(input: {
             ...(descuentoMotivo ? { descuentoMotivo } : {}),
             ...(ocupaBloqueSiguiente ? { ocupaBloqueSiguiente: true } : {}),
             ...(notasTurno ? { notasTurno } : {}),
+            ...(input.gift_card_id ? { giftCardId: input.gift_card_id } : {}),
+            ...(input.gift_card_codigo
+                ? { giftCardCodigo: input.gift_card_codigo.trim().toUpperCase() }
+                : {}),
             ...(politicaAceptada
                 ? { politicaAceptada: true, politicaAceptadaEn: nowIso }
                 : {}),
@@ -714,6 +731,21 @@ export async function crearTurnoManualAdmin(input: {
             }
             console.error('Error crearTurnoManualAdmin:', error)
             return { error: 'No se pudo guardar el turno.' }
+        }
+
+        if (input.gift_card_id || input.gift_card_codigo) {
+            await vincularReservaAGiftCard({
+                giftCardId: input.gift_card_id,
+                giftCardCodigo: input.gift_card_codigo,
+                reservaId: insertada.id,
+                reservaCodigo: codigo,
+                fecha,
+                horario,
+                servicioElegido: servicio.split('(')[0].trim(),
+                precioServicio: desglose.precioBaseServicio,
+                celularDestino: celular || undefined
+            })
+            await notificarCambioServidor('gift_card_actualizada')
         }
 
         let planillaGuardada: PlanillaSaludCliente | undefined

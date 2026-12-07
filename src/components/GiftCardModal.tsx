@@ -10,7 +10,8 @@ import {
     CheckCircle2,
     Trash2,
     Clock,
-    Sparkles
+    Sparkles,
+    Calendar
 } from 'lucide-react'
 import { toast } from 'sonner'
 import BottomSheetModal from './ui/BottomSheetModal'
@@ -20,6 +21,7 @@ import {
     calcularTotalAdicionales,
     esServicioPrincipal,
     formatMetodoPagoLabel,
+    formatearOpcionServicio,
     generarCodigoGiftCard,
     obtenerLabelsAdicionales
 } from '@/lib/utils'
@@ -85,6 +87,10 @@ const construirMensajeRegalo = (params: {
             : ''
     const lineaDeParte = params.deParteDe ? `• *Obsequio de:* ${params.deParteDe}\n` : ''
 
+    const urlConCodigo = params.codigo
+        ? `${params.urlReserva.replace(/\/+$/, '')}/?giftcard=${encodeURIComponent(params.codigo)}#reserva`
+        : params.urlReserva
+
     return renderizarPlantillaWhatsApp(
         'gift_card_regalo',
         {
@@ -97,7 +103,7 @@ const construirMensajeRegalo = (params: {
             adicionales: lineaAdicionales,
             valido_hasta: fechaLatam,
             direccion: params.direccionSalon,
-            url_reserva: params.urlReserva,
+            url_reserva: urlConCodigo,
             firma
         },
         params.plantillasCustom
@@ -154,6 +160,127 @@ export default function GiftCardModal({
         >
     >({})
     const [celDestinoDraft, setCelDestinoDraft] = useState<Record<string, string>>({})
+
+    // Estados para agendar turno directamente desde el Historial de Gift Cards (conectado a /api/disponibilidad)
+    const [agendandoCardId, setAgendandoCardId] = useState<string | null>(null)
+    const [agendaFechaSel, setAgendaFechaSel] = useState('')
+    const [agendaHoraSel, setAgendaHoraSel] = useState('')
+    const [agendaServicioSel, setAgendaServicioSel] = useState('')
+    const [agendaDispDias, setAgendaDispDias] = useState<
+        Record<
+            string,
+            {
+                cerrado: boolean
+                motivo?: string
+                horariosBase: string[]
+                ocupados: { horario: string; estado: string }[]
+            }
+        >
+    >({})
+    const [cargandoDispAgenda, setCargandoDispAgenda] = useState(false)
+    const [guardandoTurnoGc, setGuardandoTurnoGc] = useState(false)
+
+    const abrirAgendadorParaCard = async (card: GiftCardEmitida, servicioActual: string) => {
+        if (agendandoCardId === card.id) {
+            setAgendandoCardId(null)
+            return
+        }
+        setAgendandoCardId(card.id)
+        setAgendaFechaSel('')
+        setAgendaHoraSel('')
+        const esEleccion = (servicioActual || '').toLowerCase().includes('elecci')
+        setAgendaServicioSel(esEleccion ? '' : servicioActual)
+
+        if (Object.keys(agendaDispDias).length === 0) {
+            setCargandoDispAgenda(true)
+            try {
+                const desde = hoyStr
+                const dFin = new Date(Date.now() - 3 * 3600 * 1000)
+                dFin.setDate(dFin.getDate() + 65)
+                const hasta = dFin.toISOString().split('T')[0]
+                const res = await fetch(
+                    `/api/disponibilidad?desde=${desde}&hasta=${hasta}`,
+                    { cache: 'no-store' }
+                )
+                if (res.ok) {
+                    const data = await res.json()
+                    setAgendaDispDias(data.dias || {})
+                }
+            } catch {
+                toast.error('No se pudo consultar la disponibilidad de la agenda.')
+            } finally {
+                setCargandoDispAgenda(false)
+            }
+        }
+    }
+
+    const confirmarTurnoDesdeGiftCard = async (card: GiftCardEmitida) => {
+        if (!agendaFechaSel || !agendaHoraSel) {
+            toast.error('Seleccioná una fecha y un horario disponible.')
+            return
+        }
+        const srvFinalNombre = (agendaServicioSel || '').trim()
+        if (!srvFinalNombre || srvFinalNombre.toLowerCase().includes('elecci')) {
+            toast.error('Elegí el servicio concreto a realizar antes de agendar el turno.')
+            return
+        }
+        const srvObj = serviciosPrincipales.find(
+            s => s.nombre.trim().toLowerCase() === srvFinalNombre.toLowerCase()
+        )
+        const servicioFormateado = srvObj
+            ? formatearOpcionServicio(srvObj.nombre, srvObj.precio)
+            : srvFinalNombre
+        const gcCobrada = card.pagado !== false && !card.cobro_pendiente_eleccion
+
+        setGuardandoTurnoGc(true)
+        const toastId = toast.loading('Agendando turno en la Agenda...')
+        try {
+            const { crearTurnoManualAdmin } = await import('@/app/admin/actions')
+            const res = await crearTurnoManualAdmin({
+                nombre: card.para_nombre,
+                celular: celDestinoDraft[card.id] || card.celular_destino || card.celular_comprador || undefined,
+                servicio: servicioFormateado,
+                adicionales: card.adicionales || [],
+                descuento_aplicado: gcCobrada ? 100 : 0,
+                descuento_motivo: 'Voucher / Gift Card 🎁',
+                estado_pago: gcCobrada ? 'pagado_total' : 'pendiente',
+                metodo_pago: 'voucher',
+                notas_turno: `🎁 Gift Card ${card.codigo}${card.de_parte_de ? ` (Obsequio de ${card.de_parte_de})` : ''}`,
+                fecha: agendaFechaSel,
+                horario: agendaHoraSel,
+                estado: 'confirmado',
+                gift_card_id: card.id,
+                gift_card_codigo: card.codigo
+            })
+            if (res.error) {
+                toast.error(res.error, { id: toastId })
+            } else {
+                toast.success(
+                    `Turno agendado para el ${agendaFechaSel.split('-').reverse().join('/')} a las ${agendaHoraSel} hs ✓`,
+                    { id: toastId }
+                )
+                setAgendandoCardId(null)
+                setAgendaFechaSel('')
+                setAgendaHoraSel('')
+                // Refrescar disponibilidad e historial
+                setAgendaDispDias({})
+                try {
+                    const hRes = await fetch('/api/admin/gift-cards', { cache: 'no-store' })
+                    if (hRes.ok) {
+                        const hData = await hRes.json()
+                        if (Array.isArray(hData?.giftCards)) {
+                            setHistorialCards(hData.giftCards)
+                        }
+                    }
+                } catch {}
+                onUpdated?.()
+            }
+        } catch {
+            toast.error('No se pudo agendar el turno.', { id: toastId })
+        } finally {
+            setGuardandoTurnoGc(false)
+        }
+    }
 
     const hoyStr = new Date(Date.now() - 3 * 3600 * 1000)
         .toISOString()
@@ -1380,6 +1507,189 @@ export default function GiftCardModal({
                                                             Enviar info al comprador ({card.de_parte_de || 'WhatsApp'})
                                                         </button>
                                                     ))}
+
+                                                {/* Vinculación de fecha y horario real en la Agenda */}
+                                                {card.reserva_id && card.fecha_turno ? (
+                                                    <div className="rounded-xl bg-indigo-50 border border-indigo-200 px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-indigo-900">
+                                                        <span className="font-bold flex items-center gap-1.5">
+                                                            <Calendar className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                                            Turno agendado: {card.fecha_turno.split('-').reverse().join('/')} a las {card.horario_turno || '--:--'} hs
+                                                        </span>
+                                                        {card.reserva_codigo && (
+                                                            <a
+                                                                href={`/mi-turno/${card.reserva_codigo}`}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                className="text-[10px] font-black text-indigo-700 underline shrink-0"
+                                                            >
+                                                                Ver turno →
+                                                            </a>
+                                                        )}
+                                                    </div>
+                                                ) : (
+                                                    <div className="pt-1 border-t border-stone-200/70 space-y-2">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                abrirAgendadorParaCard(card, servicioDraft)
+                                                            }
+                                                            className="w-full py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer"
+                                                        >
+                                                            <Calendar className="w-3.5 h-3.5" />
+                                                            {agendandoCardId === card.id
+                                                                ? 'Cerrar selector de turno'
+                                                                : '📅 Agendar fecha y horario en Agenda'}
+                                                        </button>
+
+                                                        {agendandoCardId === card.id && (
+                                                            <div className="rounded-xl bg-white border border-rose-200 p-3 space-y-2.5 shadow-sm">
+                                                                <p className="text-[11px] font-black text-rose-800 uppercase tracking-wider">
+                                                                    Seleccionar turno disponible para {card.para_nombre}
+                                                                </p>
+
+                                                                <div>
+                                                                    <label className="block text-[10px] font-bold text-stone-500 uppercase mb-0.5">
+                                                                        Servicio a realizar
+                                                                    </label>
+                                                                    <select
+                                                                        value={agendaServicioSel}
+                                                                        onChange={e =>
+                                                                            setAgendaServicioSel(e.target.value)
+                                                                        }
+                                                                        className="w-full bg-white border border-stone-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-stone-900"
+                                                                    >
+                                                                        <option value="">
+                                                                            Elegí el servicio...
+                                                                        </option>
+                                                                        {serviciosPrincipales.map(s => (
+                                                                            <option key={s.id} value={s.nombre}>
+                                                                                {s.nombre} (${s.precio.toLocaleString('es-AR')})
+                                                                            </option>
+                                                                        ))}
+                                                                    </select>
+                                                                </div>
+
+                                                                <div>
+                                                                    <label className="block text-[10px] font-bold text-stone-500 uppercase mb-0.5">
+                                                                        Fecha disponible (vigente hasta {card.valido_hasta.split('-').reverse().join('/')})
+                                                                    </label>
+                                                                    {cargandoDispAgenda ? (
+                                                                        <p className="text-[11px] text-stone-500 py-1">
+                                                                            Consultando disponibilidad de tu agenda...
+                                                                        </p>
+                                                                    ) : (
+                                                                        <select
+                                                                            value={agendaFechaSel}
+                                                                            onChange={e => {
+                                                                                setAgendaFechaSel(e.target.value)
+                                                                                setAgendaHoraSel('')
+                                                                            }}
+                                                                            className="w-full bg-white border border-stone-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-stone-900"
+                                                                        >
+                                                                            <option value="">
+                                                                                Elegí un día con turnos libres...
+                                                                            </option>
+                                                                            {Object.entries(agendaDispDias)
+                                                                                .filter(([, info]) => {
+                                                                                    if (info.cerrado) return false
+                                                                                    const ocupSet = new Set(
+                                                                                        info.ocupados.map(o =>
+                                                                                            o.horario.substring(0, 5)
+                                                                                        )
+                                                                                    )
+                                                                                    return info.horariosBase.some(
+                                                                                        h => !ocupSet.has(h)
+                                                                                    )
+                                                                                })
+                                                                                .map(([fechaIso, info]) => {
+                                                                                    const ocupSet = new Set(
+                                                                                        info.ocupados.map(o =>
+                                                                                            o.horario.substring(0, 5)
+                                                                                        )
+                                                                                    )
+                                                                                    const libres =
+                                                                                        info.horariosBase.filter(
+                                                                                            h => !ocupSet.has(h)
+                                                                                        ).length
+                                                                                    return (
+                                                                                        <option
+                                                                                            key={fechaIso}
+                                                                                            value={fechaIso}
+                                                                                        >
+                                                                                            {fechaIso
+                                                                                                .split('-')
+                                                                                                .reverse()
+                                                                                                .join('/')}{' '}
+                                                                                            ({libres}{' '}
+                                                                                            {libres === 1
+                                                                                                ? 'horario libre'
+                                                                                                : 'horarios libres'}
+                                                                                            )
+                                                                                        </option>
+                                                                                    )
+                                                                                })}
+                                                                        </select>
+                                                                    )}
+                                                                </div>
+
+                                                                {agendaFechaSel && agendaDispDias[agendaFechaSel] && (
+                                                                    <div>
+                                                                        <label className="block text-[10px] font-bold text-stone-500 uppercase mb-1">
+                                                                            Horarios libres del{' '}
+                                                                            {agendaFechaSel.split('-').reverse().join('/')}
+                                                                        </label>
+                                                                        <div className="flex flex-wrap gap-1.5">
+                                                                            {agendaDispDias[agendaFechaSel].horariosBase.map(h => {
+                                                                                const ocupado = agendaDispDias[
+                                                                                    agendaFechaSel
+                                                                                ].ocupados.some(
+                                                                                    o =>
+                                                                                        o.horario.substring(0, 5) === h
+                                                                                )
+                                                                                if (ocupado) return null
+                                                                                const sel = agendaHoraSel === h
+                                                                                return (
+                                                                                    <button
+                                                                                        key={h}
+                                                                                        type="button"
+                                                                                        onClick={() =>
+                                                                                            setAgendaHoraSel(h)
+                                                                                        }
+                                                                                        className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                                                                                            sel
+                                                                                                ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                                                                                                : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                                                                                        }`}
+                                                                                    >
+                                                                                        {h} hs
+                                                                                    </button>
+                                                                                )
+                                                                            })}
+                                                                        </div>
+                                                                    </div>
+                                                                )}
+
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={
+                                                                        guardandoTurnoGc ||
+                                                                        !agendaFechaSel ||
+                                                                        !agendaHoraSel ||
+                                                                        !agendaServicioSel
+                                                                    }
+                                                                    onClick={() =>
+                                                                        confirmarTurnoDesdeGiftCard(card)
+                                                                    }
+                                                                    className="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-sm transition disabled:opacity-50 cursor-pointer"
+                                                                >
+                                                                    {guardandoTurnoGc
+                                                                        ? 'Guardando turno...'
+                                                                        : '✓ Confirmar Turno en Agenda'}
+                                                                </button>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )}
                                             </div>
                                         )}
 

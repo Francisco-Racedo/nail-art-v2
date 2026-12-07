@@ -655,6 +655,10 @@ export interface GiftCardEmitida {
     estado: 'pendiente_pago' | 'activa' | 'canjeada'
     canjeada_en?: string
     origen?: 'web' | 'admin'
+    reserva_id?: number
+    reserva_codigo?: string
+    fecha_turno?: string
+    horario_turno?: string
 }
 
 export async function obtenerGiftCardsEmitidas(): Promise<GiftCardEmitida[]> {
@@ -679,6 +683,123 @@ export async function guardarGiftCardsEmitidas(
     await guardarKvConfig([
         { clave: 'gift_cards_emitidas', valor: JSON.stringify(cards) }
     ])
+}
+
+/**
+ * Vincula una reserva agendada a una Gift Card activa.
+ * Mantiene la Gift Card en estado 'activa' (con reserva_id) hasta que el turno se marque 'completado'.
+ * Si era "Servicio de Manicuría a Elección" y aún no se informó al comprador, guarda el servicio elegido y su precio.
+ */
+export async function vincularReservaAGiftCard(params: {
+    giftCardId?: string
+    giftCardCodigo?: string
+    reservaId: number
+    reservaCodigo: string
+    fecha: string
+    horario: string
+    servicioElegido?: string
+    precioServicio?: number
+    celularDestino?: string
+}): Promise<GiftCardEmitida | null> {
+    const cards = await obtenerGiftCardsEmitidas()
+    const codigoUpper = params.giftCardCodigo?.trim().toUpperCase()
+    const idx = cards.findIndex(
+        c =>
+            (params.giftCardId && c.id === params.giftCardId) ||
+            (codigoUpper && (c.codigo || '').toUpperCase() === codigoUpper)
+    )
+    if (idx < 0) return null
+
+    const actual = cards[idx]
+    const esEleccion = (actual.servicio || '').toLowerCase().includes('elecci')
+    const puedeActualizarServicio =
+        esEleccion &&
+        !actual.info_comprador_enviada &&
+        Boolean(params.servicioElegido?.trim())
+
+    const actualizada: GiftCardEmitida = {
+        ...actual,
+        reserva_id: params.reservaId,
+        reserva_codigo: params.reservaCodigo,
+        fecha_turno: params.fecha,
+        horario_turno: params.horario.substring(0, 5),
+        ...(params.celularDestino && !actual.celular_destino
+            ? { celular_destino: params.celularDestino.replace(/\D/g, '') }
+            : {}),
+        ...(puedeActualizarServicio
+            ? {
+                  servicio: params.servicioElegido!.trim(),
+                  ...(Number(params.precioServicio) > 0 && Number(actual.monto || 0) === 0
+                      ? { monto: Math.round(Number(params.precioServicio)) }
+                      : {})
+              }
+            : {})
+    }
+
+    cards[idx] = actualizada
+    await guardarGiftCardsEmitidas(cards)
+    return actualizada
+}
+
+/**
+ * Sincroniza una Gift Card ante eventos del turno vinculado:
+ * - 'completado': marca la Gift Card como 'canjeada'
+ * - 'cancelado' | 'rechazado' | 'ausente': libera el turno para que la agasajada pueda reprogramar según disponibilidad
+ * - 'reprogramado': actualiza fecha_turno y horario_turno
+ */
+export async function sincronizarGiftCardPorEventoReserva(params: {
+    reservaId: number
+    giftCardId?: string
+    giftCardCodigo?: string
+    evento: 'completado' | 'cancelado' | 'rechazado' | 'ausente' | 'reprogramado'
+    nuevaFecha?: string
+    nuevoHorario?: string
+}): Promise<boolean> {
+    const cards = await obtenerGiftCardsEmitidas()
+    const codigoUpper = params.giftCardCodigo?.trim().toUpperCase()
+    const idx = cards.findIndex(
+        c =>
+            c.reserva_id === params.reservaId ||
+            (params.giftCardId && c.id === params.giftCardId) ||
+            (codigoUpper && (c.codigo || '').toUpperCase() === codigoUpper)
+    )
+    if (idx < 0) return false
+
+    const actual = cards[idx]
+    const nowIso = new Date().toISOString()
+
+    if (params.evento === 'completado') {
+        cards[idx] = {
+            ...actual,
+            estado: 'canjeada',
+            canjeada_en: actual.canjeada_en || nowIso,
+            reserva_id: params.reservaId
+        }
+    } else if (
+        params.evento === 'cancelado' ||
+        params.evento === 'rechazado' ||
+        params.evento === 'ausente'
+    ) {
+        // Regla de negocio: si cancela o no asiste, la Gift Card sigue disponible sujeta a nueva fecha según agenda
+        cards[idx] = {
+            ...actual,
+            estado: actual.estado === 'pendiente_pago' ? 'pendiente_pago' : 'activa',
+            canjeada_en: undefined,
+            reserva_id: undefined,
+            reserva_codigo: undefined,
+            fecha_turno: undefined,
+            horario_turno: undefined
+        }
+    } else if (params.evento === 'reprogramado') {
+        cards[idx] = {
+            ...actual,
+            ...(params.nuevaFecha ? { fecha_turno: params.nuevaFecha.substring(0, 10) } : {}),
+            ...(params.nuevoHorario ? { horario_turno: params.nuevoHorario.substring(0, 5) } : {})
+        }
+    }
+
+    await guardarGiftCardsEmitidas(cards)
+    return true
 }
 
 export function construirFichasClientes(

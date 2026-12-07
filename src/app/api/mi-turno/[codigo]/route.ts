@@ -20,7 +20,8 @@ import {
     calcularDisponibilidadParaFecha,
     obtenerDisponibilidadRango,
     obtenerPlanillasSalud,
-    buscarReservaPorCodigo
+    buscarReservaPorCodigo,
+    sincronizarGiftCardPorEventoReserva
 } from '@/lib/reservas-server'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { resolverClaveCliente } from '@/lib/ficha-salud'
@@ -227,6 +228,14 @@ export async function PATCH(
                 .eq('id', reserva.id)
             if (error) throw error
 
+            const syncedCancel = await sincronizarGiftCardPorEventoReserva({
+                reservaId: reserva.id,
+                giftCardId: meta.giftCardId,
+                giftCardCodigo: meta.giftCardCodigo,
+                evento: 'cancelado'
+            })
+            if (syncedCancel) await notificarCambioServidor('gift_card_actualizada')
+
             await notificarCambioServidor('reservas')
             revalidatePath('/admin/dashboard')
             return NextResponse.json({ success: true, estado: 'cancelado' })
@@ -371,6 +380,16 @@ export async function PATCH(
                 }
                 throw error
             }
+
+            const syncedReprog = await sincronizarGiftCardPorEventoReserva({
+                reservaId: reserva.id,
+                giftCardId: meta.giftCardId,
+                giftCardCodigo: meta.giftCardCodigo,
+                evento: 'reprogramado',
+                nuevaFecha,
+                nuevoHorario
+            })
+            if (syncedReprog) await notificarCambioServidor('gift_card_actualizada')
 
             await notificarCambioServidor('reservas')
             revalidatePath('/admin/dashboard')

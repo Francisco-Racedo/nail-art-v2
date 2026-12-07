@@ -22,7 +22,10 @@ import {
 import {
     getConfigCompleta,
     autoConfirmarPendientesVencidos,
-    calcularDisponibilidadParaFecha
+    calcularDisponibilidadParaFecha,
+    obtenerGiftCardsEmitidas,
+    vincularReservaAGiftCard,
+    GiftCardEmitida
 } from '@/lib/reservas-server'
 import { crearPreferenciaMercadoPago } from '@/lib/payments/mercadopago'
 import { checkRateLimit } from '@/lib/rate-limit'
@@ -43,7 +46,8 @@ const ReservaSchema = z.object({
     metodo_pago: z.enum(['mp', 'transferencia', 'local']).optional().default('local'),
     acepto_politica: z.boolean().optional(),
     tiene_voucher: z.boolean().optional(),
-    detalle_voucher: z.string().max(200).optional()
+    detalle_voucher: z.string().max(200).optional(),
+    gift_card_codigo: z.string().max(24).optional()
 })
 
 export async function POST(request: Request) {
@@ -75,7 +79,8 @@ export async function POST(request: Request) {
             metodo_pago,
             acepto_politica,
             tiene_voucher,
-            detalle_voucher
+            detalle_voucher,
+            gift_card_codigo
         } = parsed.data
 
         const adicionalesValidos = Array.isArray(adicionales)
@@ -118,6 +123,65 @@ export async function POST(request: Request) {
         }
 
         const supabaseAdmin = createServiceClient()
+
+        // 1b. Validación estricta de Gift Card si se proporcionó código (directo o dentro de detalle_voucher)
+        const codigoGcMatch =
+            (gift_card_codigo || '').trim().toUpperCase() ||
+            ((detalle_voucher || '').match(/GC-[A-Z0-9]{4,12}/i)?.[0] || '').toUpperCase()
+        let gcValidada: GiftCardEmitida | null = null
+
+        if (codigoGcMatch) {
+            const todasGc = await obtenerGiftCardsEmitidas()
+            const gc = todasGc.find(c => (c.codigo || '').toUpperCase() === codigoGcMatch)
+            if (!gc) {
+                return NextResponse.json(
+                    { error: `No encontramos una Gift Card con el código ${codigoGcMatch}. Verificá que esté bien escrito.` },
+                    { status: 400 }
+                )
+            }
+            if (gc.estado === 'pendiente_pago') {
+                return NextResponse.json(
+                    { error: 'Esta Gift Card todavía está pendiente de activación por el salón.' },
+                    { status: 400 }
+                )
+            }
+            if (gc.estado === 'canjeada') {
+                return NextResponse.json(
+                    { error: 'Esta Gift Card ya fue canjeada y utilizada.' },
+                    { status: 409 }
+                )
+            }
+            if (gc.valido_hasta && gc.valido_hasta < hoyArg) {
+                return NextResponse.json(
+                    { error: `Esta Gift Card venció el ${gc.valido_hasta.split('-').reverse().join('/')}.` },
+                    { status: 400 }
+                )
+            }
+            if (gc.valido_hasta && fecha > gc.valido_hasta) {
+                return NextResponse.json(
+                    {
+                        error: `La fecha elegida supera la vigencia de tu Gift Card (válida hasta el ${gc.valido_hasta.split('-').reverse().join('/')}).`
+                    },
+                    { status: 400 }
+                )
+            }
+            if (gc.reserva_id) {
+                const { data: resvExistente } = await supabaseAdmin
+                    .from('reservas')
+                    .select('id, fecha, horario, estado, mp_preference_id')
+                    .eq('id', gc.reserva_id)
+                    .maybeSingle()
+                if (resvExistente && esTurnoActivoEnGrilla(resvExistente)) {
+                    return NextResponse.json(
+                        {
+                            error: `Esta Gift Card ya tiene un turno agendado para el ${resvExistente.fecha.split('-').reverse().join('/')} a las ${(resvExistente.horario || '').substring(0, 5)} hs.`
+                        },
+                        { status: 409 }
+                    )
+                }
+            }
+            gcValidada = gc
+        }
 
         // 2. Validar que el servicio exista en la DB y obtener precio real (soporta paréntesis en el nombre)
         const nombreServicioPuro = servicio.replace(/\s*\(\$[\d.,]+\)\s*$/, '').trim()
@@ -225,8 +289,9 @@ export async function POST(request: Request) {
         let initPoint: string | null = null
         let mpPreferenceId: string | undefined = undefined
 
+        const usaVoucher = Boolean(tiene_voucher || gcValidada)
         // 6. Interruptor de cobro de seña (50%) — nunca cobrar MP si presenta Voucher/Gift Card
-        if (cfg.pagos_habilitados && !tiene_voucher && metodo_pago === 'mp') {
+        if (cfg.pagos_habilitados && !usaVoucher && metodo_pago === 'mp') {
             const origin =
                 process.env.NEXT_PUBLIC_APP_URL ||
                 process.env.NEXT_PUBLIC_SITE_URL ||
@@ -244,9 +309,23 @@ export async function POST(request: Request) {
 
         const labelsAdic = obtenerLabelsAdicionales(adicionalesValidos)
         const sufijoPolitica = acepto_politica ? ' • Política de Reserva y Seña aceptada' : ''
-        const notaVoucher = tiene_voucher
-            ? `🎁 Gift Card / Voucher${detalle_voucher?.trim() ? `: ${detalle_voucher.trim()}` : ''}`
-            : undefined
+        const adicionalesIncluidosGc = gcValidada?.adicionales || []
+        const adicionalesExtraFueraGc = gcValidada
+            ? adicionalesValidos.filter(id => !adicionalesIncluidosGc.includes(id))
+            : []
+        const labelsExtraFueraGc = obtenerLabelsAdicionales(adicionalesExtraFueraGc)
+
+        const notaVoucher = gcValidada
+            ? `🎁 Gift Card ${gcValidada.codigo} (${gcValidada.servicio})${
+                  labelsExtraFueraGc.length > 0
+                      ? ` • Extras fuera del regalo a acordar/abonar en salón: ${labelsExtraFueraGc.join(', ')}`
+                      : ''
+              }${detalle_voucher?.trim() && !detalle_voucher.toUpperCase().includes(gcValidada.codigo) ? ` • ${detalle_voucher.trim()}` : ''}`
+            : tiene_voucher
+              ? `🎁 Gift Card / Voucher${detalle_voucher?.trim() ? `: ${detalle_voucher.trim()}` : ''}`
+              : undefined
+
+        const gcYaCobrada = Boolean(gcValidada?.pagado && !gcValidada?.cobro_pendiente_eleccion)
         const metaPayload = serializeReservaMeta({
             v: 1,
             codigo: codigoPublico,
@@ -256,6 +335,13 @@ export async function POST(request: Request) {
                 : {}),
             ...(adicionalesValidos.length > 0
                 ? { adicionalesSeleccionados: adicionalesValidos }
+                : {}),
+            ...(gcValidada
+                ? {
+                      giftCardId: gcValidada.id,
+                      giftCardCodigo: gcValidada.codigo,
+                      ...(gcYaCobrada ? { descuentoMotivo: 'Voucher / Gift Card 🎁' } : {})
+                  }
                 : {}),
             ...(notaVoucher ? { notasTurno: notaVoucher } : {}),
             ...(mpPreferenceId ? { mpPreferenceId } : {}),
@@ -298,12 +384,12 @@ export async function POST(request: Request) {
             ...(fecha_nacimiento ? { fecha_nacimiento } : {}),
             ...(email ? { email: email.trim() } : {}),
             estado: 'pendiente',
-            metodo_pago: tiene_voucher ? 'voucher' : cfg.pagos_habilitados ? metodo_pago : null,
-            monto_sena: cfg.pagos_habilitados && !tiene_voucher ? montoSena : 0,
+            metodo_pago: usaVoucher ? 'voucher' : cfg.pagos_habilitados ? metodo_pago : null,
+            monto_sena: cfg.pagos_habilitados && !usaVoucher ? montoSena : 0,
             mp_preference_id: metaPayload,
             codigo_seguimiento: codigoPublico,
             ...(mpPreferenceId ? { mp_preference_id_raw: mpPreferenceId } : {}),
-            estado_pago: 'pendiente'
+            estado_pago: gcYaCobrada ? 'pagado_total' : 'pendiente'
         }
 
         const { data: inserted, error: insertError } = await supabaseAdmin
@@ -324,6 +410,21 @@ export async function POST(request: Request) {
                 { error: 'No se pudo registrar el turno. Intentá nuevamente.' },
                 { status: 500 }
             )
+        }
+
+        if (gcValidada) {
+            await vincularReservaAGiftCard({
+                giftCardId: gcValidada.id,
+                giftCardCodigo: gcValidada.codigo,
+                reservaId: inserted.id,
+                reservaCodigo: codigoPublico,
+                fecha,
+                horario: horarioNorm,
+                servicioElegido: nombreServicioPuro,
+                precioServicio: precioServicioNum,
+                celularDestino: celular.trim()
+            })
+            await notificarCambioServidor('gift_card_actualizada')
         }
 
         // Notificar en tiempo real (con await para no ser abortado en Vercel Serverless)

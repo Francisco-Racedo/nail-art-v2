@@ -44,7 +44,8 @@ import {
     getEstadoEfectivo,
     obtenerLabelsAdicionales,
     formatMetodoPagoLabel,
-    celularParaWhatsapp
+    celularParaWhatsapp,
+    normalizarCelular
 } from '@/lib/utils'
 import { suscribirCambiosRealtime } from '@/lib/realtime'
 import type { GiftCardEmitida } from '@/lib/reservas-server'
@@ -80,6 +81,7 @@ interface MovimientoFinanciero {
     fecha: string
     horario: string
     tituloPersona: string
+    nombreContacto?: string
     subtituloPersona?: string
     celular: string
     codigoGc?: string
@@ -115,6 +117,7 @@ const NOMBRES_MESES = [
     'Diciembre'
 ]
 
+const MESES_CORTO = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
 const DIAS_CORTO = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
 const DIAS_COMPLETO = [
     'Domingo',
@@ -201,8 +204,9 @@ export default function RendimientoClient({
     const [paginaActual, setPaginaActual] = useState(1)
     const [registrosPorPagina, setRegistrosPorPagina] = useState<number>(10)
 
-    // Sincronización en tiempo real ante cambios de reservas o Gift Cards
+    // Sincronización en tiempo real ante cambios de reservas o Gift Cards (con debounce)
     useEffect(() => {
+        let timer: ReturnType<typeof setTimeout> | null = null
         const unsub = suscribirCambiosRealtime(evento => {
             if (
                 [
@@ -214,10 +218,16 @@ export default function RendimientoClient({
                     'all'
                 ].includes(evento.tipo)
             ) {
-                router.refresh()
+                if (timer) clearTimeout(timer)
+                timer = setTimeout(() => {
+                    router.refresh()
+                }, 400)
             }
         })
-        return () => unsub()
+        return () => {
+            if (timer) clearTimeout(timer)
+            unsub()
+        }
     }, [router])
 
     const stats = useMemo(() => {
@@ -391,26 +401,28 @@ export default function RendimientoClient({
                     fecha: hoyISO
                 })
             }
-        } else {
-            const diffDias = Math.round((fin.getTime() - inicio.getTime()) / (1000 * 60 * 60 * 24))
-            if (diffDias <= 62) {
-                const cursor = new Date(inicio)
-                while (cursor <= fin) {
-                    const fStr = formatYYYYMMDD(cursor)
-                    const diaNombre = DIAS_CORTO[cursor.getDay()]
-                    const label =
-                        filtro === 'semana_actual' || filtro === 'semana_anterior'
-                            ? `${diaNombre} ${formatearDiaMes(cursor)}`
-                            : formatearDiaMes(cursor)
+        }
 
-                    daysMap.set(fStr, {
-                        cobrado: 0,
-                        proyectado: 0,
-                        label,
-                        fecha: fStr
-                    })
-                    cursor.setDate(cursor.getDate() + 1)
-                }
+        const diffDias = Math.round((fin.getTime() - inicio.getTime()) / (1000 * 60 * 60 * 24))
+        const agruparPorMes = filtro !== 'hoy' && diffDias > 62
+
+        if (filtro !== 'hoy' && !agruparPorMes) {
+            const cursor = new Date(inicio)
+            while (cursor <= fin) {
+                const fStr = formatYYYYMMDD(cursor)
+                const diaNombre = DIAS_CORTO[cursor.getDay()]
+                const label =
+                    filtro === 'semana_actual' || filtro === 'semana_anterior'
+                        ? `${diaNombre} ${formatearDiaMes(cursor)}`
+                        : formatearDiaMes(cursor)
+
+                daysMap.set(fStr, {
+                    cobrado: 0,
+                    proyectado: 0,
+                    label,
+                    fecha: fStr
+                })
+                cursor.setDate(cursor.getDate() + 1)
             }
         }
 
@@ -432,9 +444,25 @@ export default function RendimientoClient({
                     entry.cobrado += montoCobrado
                     entry.proyectado += montoProyectado
                 }
+            } else if (agruparPorMes) {
+                const [y, m] = fechaStr.split('-')
+                const mesKey = `${y}-${m}`
+                let entry = daysMap.get(mesKey)
+                if (!entry) {
+                    const mesIdx = Math.max(0, Math.min(11, parseInt(m, 10) - 1))
+                    entry = {
+                        cobrado: 0,
+                        proyectado: 0,
+                        label: `${MESES_CORTO[mesIdx]} ${y.slice(-2)}`,
+                        fecha: mesKey
+                    }
+                    daysMap.set(mesKey, entry)
+                }
+                entry.cobrado += montoCobrado
+                entry.proyectado += montoProyectado
             } else {
                 let entry = daysMap.get(fechaStr)
-                if (!entry && daysMap.size < 90) {
+                if (!entry) {
                     const [, m, d] = fechaStr.split('-')
                     entry = {
                         cobrado: 0,
@@ -444,10 +472,8 @@ export default function RendimientoClient({
                     }
                     daysMap.set(fechaStr, entry)
                 }
-                if (entry) {
-                    entry.cobrado += montoCobrado
-                    entry.proyectado += montoProyectado
-                }
+                entry.cobrado += montoCobrado
+                entry.proyectado += montoProyectado
             }
         }
 
@@ -462,7 +488,7 @@ export default function RendimientoClient({
         // Contadores de Caja Real (dinero efectivamente ingresado, SIN doble conteo)
         let turnosCompletadosCaja = 0
         let turnosCompletadosCount = 0
-        let totalBaseCobrado = 0
+        let turnosCompletadosCobradosCount = 0
         let totalAdicionalesCobrado = 0
         let totalDescuentosCobrado = 0
 
@@ -472,8 +498,7 @@ export default function RendimientoClient({
         let cobradoMP = 0
         let cobradoVoucher = 0 // Informativo: canjes de Gift Card (ya cobrados al vender la GC)
 
-        // Agenda activa (confirmados + pendientes)
-        let ingresosAgendaBruto = 0
+        // Agenda activa (confirmados + pendientes + reprogramar)
         let senasCobradasAgenda = 0
         let senasCobradasCount = 0
         let saldoPendienteAgenda = 0
@@ -516,74 +541,93 @@ export default function RendimientoClient({
                     cobradoVoucher += desglose.totalFinal
                     cobradoRealRow = 0
                 } else {
+                    turnosCompletadosCobradosCount++
                     turnosCompletadosCaja += desglose.totalFinal
-                    totalBaseCobrado += desglose.precioBaseServicio
                     totalAdicionalesCobrado += desglose.montoAdicionales
                     totalDescuentosCobrado += desglose.montoDescuento
                     sumarArqueo(medio, desglose.totalFinal)
                     cobradoRealRow = desglose.totalFinal
                     acumularEnChart(r.fecha, horaLimpia, desglose.totalFinal, 0)
+
+                    const sActual = serviciosCobradosMap.get(servicioLimpio) || {
+                        count: 0,
+                        ingresos: 0
+                    }
+                    sActual.count++
+                    sActual.ingresos += desglose.totalFinal
+                    serviciosCobradosMap.set(servicioLimpio, sActual)
                 }
 
-                const idClienta = r.celular ? r.celular.trim() : r.nombre?.trim() || ''
+                const idClienta =
+                    normalizarCelular(r.celular) || (r.nombre || '').trim().toLowerCase()
                 if (idClienta) clientasAtendidasSet.add(idClienta)
-
-                const sActual = serviciosCobradosMap.get(servicioLimpio) || {
-                    count: 0,
-                    ingresos: 0
-                }
-                sActual.count++
-                sActual.ingresos += desglose.totalFinal
-                serviciosCobradosMap.set(servicioLimpio, sActual)
             } else if (estadoReal === 'confirmado' || estadoReal === 'pendiente') {
                 turnosEnAgendaCount++
-                ingresosAgendaBruto += desglose.totalFinal
                 estadoGrupo = 'pendiente'
                 estadoEtiqueta = estadoReal === 'pendiente' ? 'Pendiente' : 'Por Atender'
 
-                if (
-                    (r.estado_pago === 'pagado_sena' || r.estado_pago === 'pagado_total') &&
-                    desglose.montoAbonado > 0
-                ) {
-                    tieneSenaRow = true
-                    senasCobradasCount++
-                    if (medio !== 'voucher') {
-                        senasCobradasAgenda += desglose.montoAbonado
-                        sumarArqueo(medio, desglose.montoAbonado)
-                        cobradoRealRow = desglose.montoAbonado
-                    }
-                }
-                saldoPendienteAgenda += desglose.saldoRestante
-                saldoPendienteRow = desglose.saldoRestante
-
-                acumularEnChart(r.fecha, horaLimpia, cobradoRealRow, desglose.saldoRestante)
-            } else if (estadoReal === 'ausente') {
-                ausentesCount++
-                ingresosPerdidos += desglose.totalFinal
-                estadoGrupo = 'baja'
-                estadoEtiqueta = 'Ausente'
-            } else if (estadoReal === 'cancelado' || estadoReal === 'rechazado') {
-                canceladosCount++
-                ingresosPerdidos += desglose.totalFinal
-                estadoGrupo = 'baja'
-                estadoEtiqueta = estadoReal === 'rechazado' ? 'Rechazado' : 'Cancelado'
-                // Si una reserva cancelada retuvo seña pagada, la seña quedó en caja
                 if (
                     (r.estado_pago === 'pagado_sena' || r.estado_pago === 'pagado_total') &&
                     desglose.montoAbonado > 0 &&
                     medio !== 'voucher'
                 ) {
                     tieneSenaRow = true
+                    senasCobradasCount++
+                    senasCobradasAgenda += desglose.montoAbonado
+                    sumarArqueo(medio, desglose.montoAbonado)
+                    cobradoRealRow = desglose.montoAbonado
+                }
+                saldoPendienteAgenda += desglose.saldoRestante
+                saldoPendienteRow = desglose.saldoRestante
+
+                acumularEnChart(r.fecha, horaLimpia, cobradoRealRow, desglose.saldoRestante)
+            } else if (
+                estadoReal === 'ausente' ||
+                estadoReal === 'cancelado' ||
+                estadoReal === 'rechazado'
+            ) {
+                if (estadoReal === 'ausente') {
+                    ausentesCount++
+                    estadoEtiqueta = 'Ausente'
+                } else {
+                    canceladosCount++
+                    estadoEtiqueta = estadoReal === 'rechazado' ? 'Rechazado' : 'Cancelado'
+                }
+                estadoGrupo = 'baja'
+
+                // Si un turno ausente o cancelado retuvo seña/pago, ese dinero ingresó a caja
+                if (
+                    (r.estado_pago === 'pagado_sena' || r.estado_pago === 'pagado_total') &&
+                    desglose.montoAbonado > 0 &&
+                    medio !== 'voucher'
+                ) {
+                    tieneSenaRow = true
+                    senasCobradasCount++
                     senasCobradasAgenda += desglose.montoAbonado
                     sumarArqueo(medio, desglose.montoAbonado)
                     cobradoRealRow = desglose.montoAbonado
                     acumularEnChart(r.fecha, horaLimpia, desglose.montoAbonado, 0)
                 }
+                // Pérdida neta (descontando cualquier seña retenida)
+                ingresosPerdidos += Math.max(0, desglose.totalFinal - cobradoRealRow)
             } else {
-                // reprogramar
+                // reprogramar: conserva señas ya cobradas y saldo pendiente coherente con KPIs
                 estadoGrupo = 'pendiente'
                 estadoEtiqueta = 'A Reprogramar'
+                if (
+                    (r.estado_pago === 'pagado_sena' || r.estado_pago === 'pagado_total') &&
+                    desglose.montoAbonado > 0 &&
+                    medio !== 'voucher'
+                ) {
+                    tieneSenaRow = true
+                    senasCobradasCount++
+                    senasCobradasAgenda += desglose.montoAbonado
+                    sumarArqueo(medio, desglose.montoAbonado)
+                    cobradoRealRow = desglose.montoAbonado
+                }
+                saldoPendienteAgenda += desglose.saldoRestante
                 saldoPendienteRow = desglose.saldoRestante
+                acumularEnChart(r.fecha, horaLimpia, cobradoRealRow, desglose.saldoRestante)
             }
 
             movimientos.push({
@@ -618,14 +662,18 @@ export default function RendimientoClient({
         let giftCardsCanjeadasCount = 0
 
         for (const g of giftCards) {
-            const fechaInfo = extraerFechaArgDesdeIso(g.cobrado_en || g.creado_en)
+            const estaCobrada =
+                g.pagado !== false &&
+                !g.cobro_pendiente_eleccion &&
+                (g.estado === 'activa' || g.estado === 'canjeada')
+            const fechaInfo = extraerFechaArgDesdeIso(
+                estaCobrada ? g.cobrado_en || g.creado_en : g.creado_en
+            )
             if (!fechaInfo) continue
             if (fechaInfo.fecha < startISO || fechaInfo.fecha > endISO) continue
 
             const montoGc = Number(g.monto) || 0
             const medioGc = normalizarMedioPago(g.metodo_pago)
-            const estaCobrada =
-                g.pagado !== false && (g.estado === 'activa' || g.estado === 'canjeada')
             const esCanjeada = g.estado === 'canjeada'
 
             if (esCanjeada) giftCardsCanjeadasCount++
@@ -658,6 +706,9 @@ export default function RendimientoClient({
                 tituloPersona: g.de_parte_de
                     ? `${g.de_parte_de} → ${g.para_nombre}`
                     : `Para: ${g.para_nombre}`,
+                nombreContacto: g.celular_comprador
+                    ? g.de_parte_de?.trim() || g.para_nombre
+                    : g.para_nombre,
                 subtituloPersona: g.de_parte_de
                     ? `Regalo para ${g.para_nombre}`
                     : 'Emitida en salón',
@@ -717,10 +768,12 @@ export default function RendimientoClient({
                 ? Math.round((turnosCompletadosCount / totalConResultado) * 100)
                 : 100
 
-        const operacionesCobradasCount = turnosCompletadosCount + giftCardsCobradasCount
+        const operacionesCobradasCount = turnosCompletadosCobradosCount + giftCardsCobradasCount
         const ticketPromedioCobrado =
             operacionesCobradasCount > 0
-                ? Math.round(cajaRealCobrada / operacionesCobradasCount)
+                ? Math.round(
+                      (turnosCompletadosCaja + giftCardsCobradasTotal) / operacionesCobradasCount
+                  )
                 : 0
 
         const totalServiciosRanking = Array.from(serviciosCobradosMap.values()).reduce(
@@ -743,14 +796,13 @@ export default function RendimientoClient({
             cajaRealCobrada,
             turnosCompletadosCaja,
             turnosCompletadosCount,
-            totalBaseCobrado,
+            turnosCompletadosCobradosCount,
             totalAdicionalesCobrado,
             totalDescuentosCobrado,
             cobradoEfectivo,
             cobradoTransferencia,
             cobradoMP,
             cobradoVoucher,
-            ingresosAgendaBruto,
             senasCobradasAgenda,
             senasCobradasCount,
             saldoPendienteAgenda,
@@ -1166,6 +1218,8 @@ export default function RendimientoClient({
                                         prev === 'gift_cards' ? 'todos' : 'gift_cards'
                                     )
                                     setFiltroEstado('todos')
+                                    setFiltroMedio('todos')
+                                    setBusqueda('')
                                 }}
                                 className="w-full mt-1.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-black uppercase tracking-wider transition cursor-pointer"
                             >
@@ -1263,6 +1317,8 @@ export default function RendimientoClient({
                         onClick={() => {
                             setFiltroTipo('turnos')
                             setFiltroEstado('baja')
+                            setFiltroMedio('todos')
+                            setBusqueda('')
                         }}
                         className="self-start sm:self-auto px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl transition shadow-xs shrink-0 cursor-pointer"
                     >
@@ -1384,6 +1440,7 @@ export default function RendimientoClient({
                             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
                             <input
                                 type="text"
+                                aria-label="Buscar clienta, código Gift Card o servicio"
                                 placeholder="Buscar clienta, código GC, servicio..."
                                 value={busqueda}
                                 onChange={e => setBusqueda(e.target.value)}
@@ -1429,7 +1486,7 @@ export default function RendimientoClient({
                                     const wppMsg = renderizarPlantillaWhatsApp(
                                         'contacto_directo',
                                         {
-                                            nombre: m.tituloPersona,
+                                            nombre: m.nombreContacto || m.tituloPersona,
                                             negocio: nombreNegocio,
                                             contexto: contextoMov,
                                             firma: obtenerFirmaSalon(nombreNegocio)
@@ -1537,7 +1594,9 @@ export default function RendimientoClient({
                                                 <div className="text-[10px] text-stone-500 font-semibold">
                                                     {m.cobradoReal > 0
                                                         ? m.tieneSena
-                                                            ? `Seña (${m.metodoPagoLabel})`
+                                                            ? m.estadoPago === 'pagado_total'
+                                                                ? `Pago total (${m.metodoPagoLabel})`
+                                                                : `Seña (${m.metodoPagoLabel})`
                                                             : m.metodoPagoLabel
                                                         : m.metodoPago === 'voucher'
                                                           ? 'Voucher'

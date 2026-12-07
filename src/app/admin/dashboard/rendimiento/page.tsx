@@ -21,23 +21,40 @@ export default async function AdminRendimientoPage() {
 
     await autoConfirmarPendientesVencidos(configData.minutos_autoconfirmacion)
 
-    const [reservasRes, giftCards] = await Promise.all([
-        supabase
-            .from('reservas')
-            .select('*')
-            .order('fecha', { ascending: true })
-            .order('horario', { ascending: true }),
-        obtenerGiftCardsEmitidas()
-    ])
+    const PAGE_SIZE = 1000
+    const todasLasReservas: any[] = []
 
-    if (reservasRes.error) {
-        console.error('Error fetching reservas en Rendimiento:', reservasRes.error)
+    const cargarTodasReservas = async () => {
+        let from = 0
+        while (true) {
+            const { data, error } = await supabase
+                .from('reservas')
+                .select(
+                    'id, fecha, horario, nombre, celular, servicio, estado, estado_pago, metodo_pago, monto_sena, descuento_aplicado, mp_preference_id'
+                )
+                .order('fecha', { ascending: true })
+                .order('horario', { ascending: true })
+                .range(from, from + PAGE_SIZE - 1)
+
+            if (error) {
+                console.error('Error fetching reservas en Rendimiento:', error)
+                break
+            }
+            if (!data || data.length === 0) break
+            todasLasReservas.push(...data)
+            if (data.length < PAGE_SIZE) break
+            from += PAGE_SIZE
+            // Tope de seguridad contra bucles infinitos (hasta 25.000 reservas)
+            if (from >= 25000) break
+        }
     }
+
+    const [, giftCards] = await Promise.all([cargarTodasReservas(), obtenerGiftCardsEmitidas()])
 
     return (
         <div className="w-full">
             <RendimientoClient
-                reservas={reservasRes.data || []}
+                reservas={todasLasReservas}
                 giftCards={giftCards}
                 nombreNegocio={configData.nombre_negocio}
                 plantillasWhatsapp={configData.plantillas_whatsapp}

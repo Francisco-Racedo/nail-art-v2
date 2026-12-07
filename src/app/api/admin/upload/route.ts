@@ -83,7 +83,7 @@ export async function POST(request: Request) {
             )
         }
 
-        const rawType = (file.type || '').toLowerCase().trim()
+        const rawType = (file.type || '').split(';')[0].toLowerCase().trim()
         const allowedExt = ALLOWED_MIME_TYPES[rawType]
 
         if (!allowedExt) {
@@ -115,13 +115,15 @@ export async function POST(request: Request) {
         globalThis.crypto.getRandomValues(randBytes)
         const randHex = Array.from(randBytes, b => b.toString(16).padStart(2, '0')).join('')
 
+        const safeBase = safeCustom
+            ? safeCustom.replace(/\.[^.]+$/, '').replace(/^\.+/, '')
+            : ''
         const fileName =
-            scope !== 'cms' &&
-            safeCustom &&
-            !safeCustom.startsWith('.') &&
-            /\.(jpg|jpeg|png|webp|gif|mp4|webm|mov)$/i.test(safeCustom)
-                ? safeCustom
-                : `cms-${Date.now()}-${randHex}.${allowedExt}`
+            scope === 'cms'
+                ? `cms-${Date.now()}-${randHex}.${allowedExt}`
+                : safeBase && !safeBase.toLowerCase().startsWith('cms-')
+                  ? `${safeBase}.${allowedExt}`
+                  : `galeria-${Date.now()}-${randHex}.${allowedExt}`
 
         const supabaseAdmin = createServiceClient()
         const { error } = await supabaseAdmin.storage
@@ -158,24 +160,32 @@ export async function DELETE(request: Request) {
         }
 
         const body = await request.json()
-        const fileName = String(body?.fileName || '').trim()
+        const rawList: string[] = Array.isArray(body?.fileNames)
+            ? body.fileNames.map((n: unknown) => String(n || '').trim()).filter(Boolean)
+            : body?.fileName
+              ? [String(body.fileName).trim()]
+              : []
 
-        if (
-            !fileName ||
-            fileName.includes('..') ||
-            fileName.includes('/') ||
-            fileName.includes('\\')
-        ) {
+        if (rawList.length === 0 || rawList.length > 100) {
             return NextResponse.json(
-                { error: 'Nombre de archivo inválido' },
+                { error: 'Lista de archivos inválida' },
                 { status: 400 }
             )
+        }
+
+        for (const fn of rawList) {
+            if (!fn || fn.includes('..') || fn.includes('/') || fn.includes('\\')) {
+                return NextResponse.json(
+                    { error: `Nombre de archivo inválido: ${fn}` },
+                    { status: 400 }
+                )
+            }
         }
 
         const supabaseAdmin = createServiceClient()
         const { error } = await supabaseAdmin.storage
             .from('carousel')
-            .remove([fileName])
+            .remove(rawList)
 
         if (error) {
             console.error('Delete storage error:', error)
@@ -188,7 +198,11 @@ export async function DELETE(request: Request) {
         revalidatePath('/')
         revalidatePath('/admin/dashboard/carrusel')
         await notificarCambioServidor('media_actualizado')
-        return NextResponse.json({ success: true, deleted: fileName })
+        return NextResponse.json({
+            success: true,
+            deleted: rawList.length === 1 ? rawList[0] : rawList,
+            deletedCount: rawList.length
+        })
     } catch (e) {
         console.error('DELETE /api/admin/upload error:', e)
         return NextResponse.json(

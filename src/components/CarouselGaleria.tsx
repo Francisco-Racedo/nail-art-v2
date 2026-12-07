@@ -25,7 +25,6 @@ export default function CarouselGaleria({ initialCms }: { initialCms?: CMSConten
         queryKey: ['carousel'],
         queryFn: fetchCarousel,
         staleTime: 60 * 1000,
-        refetchInterval: 15_000,
         refetchOnWindowFocus: true
     })
 
@@ -104,6 +103,8 @@ export default function CarouselGaleria({ initialCms }: { initialCms?: CMSConten
                             <img
                                 src={url}
                                 alt={`Diseño Nail Art ${i + 1}`}
+                                loading="lazy"
+                                decoding="async"
                                 style={{ height: 380, width: '100%', objectFit: 'cover' }}
                                 className="rounded-[1.65rem] group-hover:scale-[1.03] transition-transform duration-700"
                             />

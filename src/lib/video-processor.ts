@@ -125,8 +125,9 @@ export async function processVideoForUpload(
             }
         }
 
+        const baseMime = mimeType.split(';')[0]
         const recorder = new MediaRecorder(stream, {
-            mimeType: mimeType.split(';')[0],
+            mimeType: baseMime,
             videoBitsPerSecond: 1_800_000 // 1.8 Mbps -> 12s is ~2.7 MB
         })
 
@@ -139,10 +140,14 @@ export async function processVideoForUpload(
 
         const trimPromise = new Promise<Blob>((resolve, reject) => {
             recorder.onstop = () => {
-                const finalBlob = new Blob(recordedChunks, { type: mimeType })
+                stream.getTracks().forEach(t => t.stop())
+                const finalBlob = new Blob(recordedChunks, { type: baseMime })
                 resolve(finalBlob)
             }
-            recorder.onerror = (e) => reject(e)
+            recorder.onerror = (e) => {
+                stream.getTracks().forEach(t => t.stop())
+                reject(e)
+            }
         })
 
         recorder.start(100)
@@ -180,7 +185,7 @@ export async function processVideoForUpload(
         const trimmedFileName = `${baseName}_trimmed_${clipLength}s.${finalExt}`
 
         const trimmedFile = new File([trimmedBlob], trimmedFileName, {
-            type: mimeType
+            type: baseMime
         })
 
         return {
@@ -200,5 +205,64 @@ export async function processVideoForUpload(
             originalDuration: duration,
             finalDuration: duration
         }
+    }
+}
+
+/**
+ * Comprime y redimensiona imágenes pesadas en el cliente (máx. 1600px, WebP/JPEG 0.85)
+ * para evitar rechazos HTTP 413 en Vercel (4.5 MB) y acelerar la carga de la galería.
+ * Preserva GIFs animados sin modificarlos.
+ */
+export async function optimizeImageIfNeeded(
+    file: File,
+    maxDimension = 1600,
+    quality = 0.85
+): Promise<File> {
+    if (
+        !file.type.startsWith('image/') ||
+        file.type === 'image/gif' ||
+        file.size <= 800 * 1024 ||
+        typeof window === 'undefined'
+    ) {
+        return file
+    }
+
+    const objectUrl = URL.createObjectURL(file)
+    try {
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const el = new Image()
+            el.onload = () => resolve(el)
+            el.onerror = () => reject(new Error('No se pudo leer la imagen'))
+            el.src = objectUrl
+        })
+
+        let w = img.naturalWidth || img.width
+        let h = img.naturalHeight || img.height
+        if (w > maxDimension || h > maxDimension) {
+            const ratio = Math.min(maxDimension / w, maxDimension / h)
+            w = Math.max(1, Math.round(w * ratio))
+            h = Math.max(1, Math.round(h * ratio))
+        }
+
+        const canvas = document.createElement('canvas')
+        canvas.width = w
+        canvas.height = h
+        const ctx = canvas.getContext('2d')
+        if (!ctx) return file
+        ctx.drawImage(img, 0, 0, w, h)
+
+        const targetMime = file.type === 'image/png' ? 'image/webp' : 'image/jpeg'
+        const targetExt = targetMime === 'image/webp' ? 'webp' : 'jpg'
+        const blob = await new Promise<Blob | null>(resolve =>
+            canvas.toBlob(b => resolve(b), targetMime, quality)
+        )
+        if (!blob || blob.size >= file.size) return file
+
+        const baseName = file.name.replace(/\.[^.]+$/, '') || 'foto'
+        return new File([blob], `${baseName}.${targetExt}`, { type: targetMime })
+    } catch {
+        return file
+    } finally {
+        URL.revokeObjectURL(objectUrl)
     }
 }

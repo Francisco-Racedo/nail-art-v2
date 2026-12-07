@@ -24,7 +24,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
-import { processVideoForUpload } from '@/lib/video-processor'
+import { optimizeImageIfNeeded, processVideoForUpload } from '@/lib/video-processor'
 import { suscribirCambiosRealtime } from '@/lib/realtime'
 import { formatearFechaHoraArg } from '@/lib/utils'
 import BottomSheetModal, { ConfirmBottomSheetModal } from './ui/BottomSheetModal'
@@ -75,14 +75,21 @@ export default function CMSGalleryClient({
     const [paginaActual, setPaginaActual] = useState(1)
     const [porPagina, setPorPagina] = useState(20)
 
-    // Suscripción en tiempo real ante cambios desde otro dispositivo/pestaña
+    // Suscripción en tiempo real ante cambios desde otro dispositivo/pestaña (con debounce)
     useEffect(() => {
+        let timer: ReturnType<typeof setTimeout> | null = null
         const unsub = suscribirCambiosRealtime(evento => {
             if (evento.tipo === 'media_actualizado' || evento.tipo === 'all') {
-                router.refresh()
+                if (timer) clearTimeout(timer)
+                timer = setTimeout(() => {
+                    router.refresh()
+                }, 400)
             }
         })
-        return () => unsub()
+        return () => {
+            if (timer) clearTimeout(timer)
+            unsub()
+        }
     }, [router])
 
     useEffect(() => {
@@ -157,7 +164,12 @@ export default function CMSGalleryClient({
                 let fileToUpload: File | Blob = originalFile
                 let fileName = `${Date.now()}_${originalFile.name.replace(/[^a-zA-Z0-9.\-_]/g, '')}`
 
-                if (isVideo) {
+                if (isImage) {
+                    setProgressStatus(`Optimizando imagen ${originalFile.name}...`)
+                    const optimized = await optimizeImageIfNeeded(originalFile)
+                    fileToUpload = optimized
+                    fileName = `${Date.now()}_${optimized.name.replace(/[^a-zA-Z0-9.\-_]/g, '')}`
+                } else if (isVideo) {
                     setProgressStatus(`Analizando video ${originalFile.name}...`)
                     const result = await processVideoForUpload(
                         originalFile,
@@ -169,7 +181,7 @@ export default function CMSGalleryClient({
 
                     if (result.wasTrimmed) {
                         toast.info(
-                            `El video "${originalFile.name}" superaba el tamaño y fue recortado automáticamente a ${result.finalDuration}s.`,
+                            `El video "${originalFile.name}" superaba el límite y fue recortado automáticamente a ${result.finalDuration}s.`,
                             { duration: 5000 }
                         )
                     }
@@ -184,37 +196,79 @@ export default function CMSGalleryClient({
 
                 setProgressStatus(`Subiendo archivo ${i + 1} de ${files.length}...`)
 
-                // Usar el MIME real del Blob procesado (si fue recortado a WebM, NO mantener video/mp4)
-                const mimeFinal =
+                const mimeFinal = (
                     fileToUpload instanceof File
                         ? fileToUpload.type || originalFile.type
                         : fileToUpload.type ||
                           (fileName.toLowerCase().endsWith('.webm')
                               ? 'video/webm'
-                              : originalFile.type || 'video/webm')
+                              : originalFile.type || 'video/mp4')
+                )
+                    .split(';')[0]
+                    .toLowerCase()
+                    .trim()
 
                 const blobAsFile =
                     fileToUpload instanceof File
                         ? fileToUpload
                         : new File([fileToUpload], fileName, { type: mimeFinal })
 
-                const fd = new FormData()
-                fd.set('file', blobAsFile)
-                fd.set('fileName', fileName)
+                // Archivos > 3.8 MB suben directo a Supabase vía Signed URL (evita límite 4.5 MB de Vercel)
+                const DIRECT_UPLOAD_THRESHOLD = 3.8 * 1024 * 1024
+                if (blobAsFile.size > DIRECT_UPLOAD_THRESHOLD) {
+                    const signRes = await fetch('/api/admin/upload/sign', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            fileName,
+                            contentType: mimeFinal,
+                            size: blobAsFile.size
+                        })
+                    })
+                    const signData = await signRes.json().catch(() => ({}))
+                    if (!signRes.ok || !signData?.signedUrl) {
+                        toast.error(
+                            `Error al preparar subida de ${originalFile.name}: ${signData?.error || `HTTP ${signRes.status}`}`
+                        )
+                        continue
+                    }
 
-                const res = await fetch('/api/admin/upload', {
-                    method: 'POST',
-                    body: fd
-                })
-                const data = await res.json().catch(() => ({}))
+                    const putRes = await fetch(signData.signedUrl, {
+                        method: 'PUT',
+                        headers: {
+                            'Content-Type': signData.contentType || mimeFinal,
+                            'x-upsert': 'false'
+                        },
+                        body: blobAsFile
+                    })
+                    if (!putRes.ok) {
+                        toast.error(
+                            `Error al subir ${originalFile.name} a Storage (HTTP ${putRes.status}).`
+                        )
+                        continue
+                    }
 
-                if (!res.ok) {
-                    console.error('Error subiendo archivo:', data.error)
-                    toast.error(
-                        `Error al subir ${originalFile.name}: ${data.error || 'Fallo del servidor'}`
-                    )
-                } else {
+                    await fetch('/api/admin/upload/sign', { method: 'PUT' }).catch(() => {})
                     successCount++
+                } else {
+                    const fd = new FormData()
+                    fd.set('file', blobAsFile)
+                    fd.set('fileName', fileName)
+
+                    const res = await fetch('/api/admin/upload', {
+                        method: 'POST',
+                        body: fd
+                    })
+                    const data = await res.json().catch(() => ({}))
+
+                    if (!res.ok) {
+                        console.error('Error subiendo archivo:', res.status, data.error)
+                        toast.error(
+                            `Error al subir ${originalFile.name}: ${data.error || `HTTP ${res.status}`}`
+                        )
+                    } else {
+                        successCount++
+                    }
                 }
             }
 
@@ -251,6 +305,7 @@ export default function CMSGalleryClient({
     const handleDragLeave = (e: React.DragEvent) => {
         e.preventDefault()
         e.stopPropagation()
+        if (e.currentTarget.contains(e.relatedTarget as Node)) return
         setIsDragging(false)
     }
 
@@ -305,26 +360,28 @@ export default function CMSGalleryClient({
         if (seleccionados.length === 0) return
         setDeletingFile(true)
         const toastId = toast.loading(`Eliminando ${seleccionados.length} archivo(s)...`)
-        let okCount = 0
         try {
-            for (const fileName of seleccionados) {
-                const res = await fetch('/api/admin/upload', {
-                    method: 'DELETE',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ fileName })
-                })
-                if (res.ok) okCount++
+            const res = await fetch('/api/admin/upload', {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ fileNames: seleccionados })
+            })
+            const data = await res.json().catch(() => ({}))
+            if (!res.ok) {
+                throw new Error(data?.error || 'No se pudieron eliminar los archivos')
             }
-            if (okCount > 0) {
-                toast.success(`Se eliminaron ${okCount} archivo(s) ✓`, { id: toastId })
-                setSeleccionados([])
-                setModoSeleccion(false)
-                router.refresh()
-            } else {
-                toast.error('No se pudo eliminar ningún archivo', { id: toastId })
+            toast.success(
+                `Se eliminaron ${data.deletedCount || seleccionados.length} archivo(s) ✓`,
+                { id: toastId }
+            )
+            if (previewMedia && seleccionados.includes(previewMedia.name)) {
+                setPreviewMedia(null)
             }
-        } catch {
-            toast.error('Error al eliminar archivos', { id: toastId })
+            setSeleccionados([])
+            setModoSeleccion(false)
+            router.refresh()
+        } catch (err: any) {
+            toast.error(err?.message || 'Error al eliminar archivos', { id: toastId })
         } finally {
             setDeletingFile(false)
             setConfirmBulkDelete(false)
@@ -484,15 +541,29 @@ export default function CMSGalleryClient({
                             <button
                                 type="button"
                                 onClick={() => {
-                                    if (seleccionados.length === visibleItems.length) {
-                                        setSeleccionados([])
+                                    const todosPaginaMarcados =
+                                        visibleItems.length > 0 &&
+                                        visibleItems.every(i => seleccionados.includes(i.name))
+                                    if (todosPaginaMarcados) {
+                                        const visibleSet = new Set(visibleItems.map(i => i.name))
+                                        setSeleccionados(prev =>
+                                            prev.filter(n => !visibleSet.has(n))
+                                        )
                                     } else {
-                                        setSeleccionados(visibleItems.map(i => i.name))
+                                        setSeleccionados(prev =>
+                                            Array.from(
+                                                new Set([
+                                                    ...prev,
+                                                    ...visibleItems.map(i => i.name)
+                                                ])
+                                            )
+                                        )
                                     }
                                 }}
                                 className="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold cursor-pointer"
                             >
-                                {seleccionados.length === visibleItems.length
+                                {visibleItems.length > 0 &&
+                                visibleItems.every(i => seleccionados.includes(i.name))
                                     ? 'Desmarcar página'
                                     : 'Marcar página'}
                             </button>

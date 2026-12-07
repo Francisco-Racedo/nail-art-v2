@@ -17,6 +17,7 @@ import {
     ChevronRight
 } from 'lucide-react'
 import { suscribirCambiosRealtime } from '@/lib/realtime'
+import { construirUrlWhatsApp } from '@/lib/whatsapp-templates'
 import { CMSContenido, DEFAULT_CMS_CONTENIDO, mergeCMSContenido } from '@/lib/cms-types'
 import ScrollReveal from './ui/ScrollReveal'
 
@@ -42,8 +43,7 @@ export default function ReelsSection({ initialCms }: { initialCms?: CMSContenido
     const { data: uploadedReels = [], isLoading } = useQuery<ReelItem[]>({
         queryKey: ['reels'],
         queryFn: fetchReels,
-        staleTime: 30 * 1000,
-        refetchInterval: 10_000,
+        staleTime: 60 * 1000,
         refetchOnWindowFocus: true
     })
 
@@ -84,6 +84,8 @@ export default function ReelsSection({ initialCms }: { initialCms?: CMSContenido
 
     const isVisibleRef = useRef(false)
     const isUserSwipingRef = useRef(false)
+    const activeIndexRef = useRef(0)
+    activeIndexRef.current = activeIndex
 
     // Reproducción ultra-optimizada para móviles: un solo decodificador activo a la vez
     const playVideoIndex = useCallback(
@@ -140,10 +142,10 @@ export default function ReelsSection({ initialCms }: { initialCms?: CMSContenido
         []
     )
 
-    // Sensor de visibilidad de la sección
+    // Sensor de visibilidad de la sección (se registra apenas se monta con reels cargados)
     useEffect(() => {
         const el = sectionRef.current
-        if (!el) return
+        if (!el || reels.length === 0 || !cms.reels.visible) return
 
         const observer = new IntersectionObserver(
             ([entry]) => {
@@ -152,7 +154,7 @@ export default function ReelsSection({ initialCms }: { initialCms?: CMSContenido
                     isVisibleRef.current = nowVisible
 
                     if (nowVisible) {
-                        playVideoIndex(activeIndex, false)
+                        playVideoIndex(activeIndexRef.current, false)
                     } else {
                         // Al salir de pantalla, pausar el reproductor
                         videoRefs.current.forEach(v => {
@@ -170,7 +172,7 @@ export default function ReelsSection({ initialCms }: { initialCms?: CMSContenido
 
         observer.observe(el)
         return () => observer.disconnect()
-    }, [activeIndex, playVideoIndex])
+    }, [reels.length, cms.reels.visible, playVideoIndex])
 
     // Eventos de Swiper en celular
     const handleTouchStart = () => {
@@ -372,7 +374,7 @@ export default function ReelsSection({ initialCms }: { initialCms?: CMSContenido
                                                 el.defaultMuted = isMutedRef.current
                                             }
                                         }}
-                                        src={reel.url}
+                                        src={`${reel.url}#t=0.001`}
                                         className="w-full h-full object-cover"
                                         playsInline
                                         // @ts-ignore
@@ -438,7 +440,7 @@ export default function ReelsSection({ initialCms }: { initialCms?: CMSContenido
                                     <div className="absolute bottom-3.5 left-3.5 right-3.5 z-10 flex flex-col gap-2 pointer-events-none">
                                         <div>
                                             <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-rose-300">
-                                                Pintaditas Nails • Mili
+                                                {config?.nombre_negocio || 'Pintaditas Nails Art'}
                                             </p>
                                             <p className="text-white text-xs sm:text-sm font-semibold drop-shadow line-clamp-1">
                                                 Diseño en Movimiento ✨
@@ -446,7 +448,10 @@ export default function ReelsSection({ initialCms }: { initialCms?: CMSContenido
                                         </div>
 
                                         <a
-                                            href={`https://wa.me/${whatsappNumero}?text=Hola!%20Vi%20este%20dise%C3%B1o%20en%20los%20Reels%20de%20tu%20web%20y%20me%20encant%C3%B3!%20%C2%BFTen%C3%A9s%20turno%20disponible?`}
+                                            href={construirUrlWhatsApp(
+                                                whatsappNumero,
+                                                '¡Hola! Vi este diseño en los Reels de tu web y me encantó ✨ ¿Tenés turno disponible?'
+                                            )}
                                             target="_blank"
                                             rel="noopener noreferrer"
                                             onClick={e => e.stopPropagation()}

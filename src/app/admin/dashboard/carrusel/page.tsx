@@ -39,18 +39,10 @@ export default async function CMSCarouselPage() {
         .filter(f => !f.name.startsWith('cms-'))
         .filter(f => /\.(jpg|jpeg|png|webp|gif|mp4|webm|mov|m4v|ogg)$/i.test(f.name))
         .sort((a, b) => {
-            const isVideoA = /\.(mp4|webm|mov|m4v|ogg)$/i.test(a.name)
-            const isVideoB = /\.(mp4|webm|mov|m4v|ogg)$/i.test(b.name)
-            if (isVideoA && isVideoB) {
-                const tsA =
-                    parseInt(a.name.split('_')[0], 10) ||
-                    (a.created_at ? new Date(a.created_at).getTime() : 0)
-                const tsB =
-                    parseInt(b.name.split('_')[0], 10) ||
-                    (b.created_at ? new Date(b.created_at).getTime() : 0)
-                return tsA - tsB
-            }
-            return 0
+            const tsA = a.created_at ? new Date(a.created_at).getTime() : 0
+            const tsB = b.created_at ? new Date(b.created_at).getTime() : 0
+            if (tsB !== tsA) return tsB - tsA
+            return a.name.localeCompare(b.name)
         })
         .map(f => {
             const isVideo = /\.(mp4|webm|mov|m4v|ogg)$/i.test(f.name)

@@ -117,6 +117,7 @@ export default function DarTurnoClienteModal({
     const [metodoPago, setMetodoPago] = useState<'local' | 'transferencia' | 'mp' | 'voucher'>(
         'local'
     )
+    const [giftCardIdSel, setGiftCardIdSel] = useState<string>('')
     const [notasTurno, setNotasTurno] = useState('')
     const [politicaAceptada, setPoliticaAceptada] = useState(false)
     const [guardando, setGuardando] = useState(false)
@@ -144,6 +145,11 @@ export default function DarTurnoClienteModal({
         return (cliente.completados + 1) % 12 === 0
     }, [cliente])
 
+    const giftCardsActivasCliente = useMemo(
+        () => (cliente?.giftCards || []).filter(g => g.estado === 'activa'),
+        [cliente]
+    )
+
     // Inicializar campos cuando se abre el modal para una clienta
     useEffect(() => {
         if (!cliente) {
@@ -157,6 +163,7 @@ export default function DarTurnoClienteModal({
         setOcupaBloqueSiguiente(false)
         setEstadoPago('pendiente')
         setMetodoPago('local')
+        setGiftCardIdSel('')
         setNotasTurno('')
         setPoliticaAceptada(false)
 
@@ -371,6 +378,28 @@ export default function DarTurnoClienteModal({
                     `¡Turno agendado para ${cliente.nombre} el ${fecha.split('-').reverse().join('/')} a las ${horario} hs!`,
                     { id: toastId }
                 )
+                if (giftCardIdSel) {
+                    try {
+                        const gcRes = await fetch('/api/admin/gift-cards', {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                id: giftCardIdSel,
+                                estado: 'canjeada',
+                                servicio: servicio.split('(')[0].trim()
+                            })
+                        })
+                        if (!gcRes.ok) {
+                            toast.warning(
+                                'El turno se creó, pero no se pudo marcar la Gift Card como canjeada.'
+                            )
+                        }
+                    } catch {
+                        toast.warning(
+                            'El turno se creó, pero falló la conexión al canjear la Gift Card.'
+                        )
+                    }
+                }
                 onTurnoCreado()
                 if (cliente.celularDisplay && res.codigo) {
                     setTurnoCreadoInfo({
@@ -431,15 +460,24 @@ export default function DarTurnoClienteModal({
             config?.plantillas_whatsapp
         )
         const url = construirUrlWhatsApp(celularParaWhatsapp(cliente.celularDisplay), texto)
-        abrirWhatsAppSeguro(url)
+        const { bloqueado } = abrirWhatsAppSeguro(url)
+        if (bloqueado) {
+            navigator.clipboard?.writeText(texto).catch(() => {})
+            toast.info(
+                'Tu navegador bloqueó la ventana de WhatsApp. Copiamos el mensaje al portapapeles para que puedas pegarlo.'
+            )
+            return
+        }
         onClose()
     }
 
     const bloqueadoSubmit =
         guardando ||
         cargandoDisp ||
+        !!errorDisp ||
         !horario ||
         ocupadosSet.has(horario) ||
+        esHorarioPasado(horario) ||
         (ocupaBloqueSiguiente && !infoBloqueSiguiente.disponible)
 
     return (
@@ -864,7 +902,14 @@ export default function DarTurnoClienteModal({
                                     <button
                                         key={pct}
                                         type="button"
-                                        onClick={() => setDescuento(pct)}
+                                        onClick={() => {
+                                            setDescuento(pct)
+                                            if (pct === 100) {
+                                                setEstadoPago('pagado_total')
+                                            } else if (pct === 0) {
+                                                setDescuentoMotivo('')
+                                            }
+                                        }}
                                         className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
                                             descuento === pct
                                                 ? 'bg-amber-500 text-white border-amber-600'
@@ -912,15 +957,22 @@ export default function DarTurnoClienteModal({
                             </select>
                             <select
                                 value={metodoPago}
-                                onChange={e =>
-                                    setMetodoPago(
-                                        e.target.value as
-                                            | 'local'
-                                            | 'transferencia'
-                                            | 'mp'
-                                            | 'voucher'
-                                    )
-                                }
+                                onChange={e => {
+                                    const val = e.target.value as
+                                        | 'local'
+                                        | 'transferencia'
+                                        | 'mp'
+                                        | 'voucher'
+                                    setMetodoPago(val)
+                                    if (val === 'voucher') {
+                                        setEstadoPago('pagado_total')
+                                        if (giftCardsActivasCliente.length === 1) {
+                                            setGiftCardIdSel(giftCardsActivasCliente[0].id)
+                                        }
+                                    } else {
+                                        setGiftCardIdSel('')
+                                    }
+                                }}
                                 className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white text-xs font-semibold text-stone-700"
                             >
                                 <option value="local">💵 Efectivo en salón</option>
@@ -928,6 +980,20 @@ export default function DarTurnoClienteModal({
                                 <option value="mp">💳 Mercado Pago</option>
                                 <option value="voucher">🎁 Gift Card / Voucher</option>
                             </select>
+                            {metodoPago === 'voucher' && giftCardsActivasCliente.length > 0 && (
+                                <select
+                                    value={giftCardIdSel}
+                                    onChange={e => setGiftCardIdSel(e.target.value)}
+                                    className="w-full px-2.5 py-1.5 rounded-lg border border-pink-300 bg-pink-50/70 text-xs font-bold text-pink-900"
+                                >
+                                    <option value="">Seleccioná Gift Card a canjear...</option>
+                                    {giftCardsActivasCliente.map(gc => (
+                                        <option key={gc.id} value={gc.id}>
+                                            🎁 {gc.codigo} · {gc.servicio}
+                                        </option>
+                                    ))}
+                                </select>
+                            )}
                         </div>
                     </div>
 

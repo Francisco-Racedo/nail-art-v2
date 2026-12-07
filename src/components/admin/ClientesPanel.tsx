@@ -208,8 +208,9 @@ export default function ClientesPanel({
         setListaClientes(clientes)
     }, [clientes])
 
-    // Sincronización en tiempo real ante reservas, cobros o planillas de salud
+    // Sincronización en tiempo real ante reservas, cobros o planillas de salud (con debounce)
     useEffect(() => {
+        let timer: ReturnType<typeof setTimeout> | null = null
         const unsub = suscribirCambiosRealtime(evento => {
             if (
                 [
@@ -221,10 +222,16 @@ export default function ClientesPanel({
                     'all'
                 ].includes(evento.tipo)
             ) {
-                router.refresh()
+                if (timer) clearTimeout(timer)
+                timer = setTimeout(() => {
+                    router.refresh()
+                }, 400)
             }
         })
-        return () => unsub()
+        return () => {
+            if (timer) clearTimeout(timer)
+            unsub()
+        }
     }, [router])
 
     const [busqueda, setBusqueda] = useState('')
@@ -246,10 +253,39 @@ export default function ClientesPanel({
         setPaginaActual(1)
     }, [busqueda, filtro, orden, elementosPorPagina])
 
-    // Modales
-    const [clienteHistorial, setClienteHistorial] = useState<ResumenCliente | null>(null)
-    const [clienteAgendar, setClienteAgendar] = useState<ResumenCliente | null>(null)
-    const [giftCardClient, setGiftCardClient] = useState<ResumenCliente | null>(null)
+    // Modales (derivados reactivamente desde listaClientes para reflejar actualizaciones Realtime)
+    const [clienteHistorialKey, setClienteHistorialKey] = useState<string | null>(null)
+    const [clienteAgendarKey, setClienteAgendarKey] = useState<string | null>(null)
+    const [giftCardClientKey, setGiftCardClientKey] = useState<string | null>(null)
+
+    const clienteHistorial = useMemo(
+        () =>
+            clienteHistorialKey
+                ? listaClientes.find(c => c.key === clienteHistorialKey) || null
+                : null,
+        [listaClientes, clienteHistorialKey]
+    )
+    const clienteAgendar = useMemo(
+        () =>
+            clienteAgendarKey
+                ? listaClientes.find(c => c.key === clienteAgendarKey) || null
+                : null,
+        [listaClientes, clienteAgendarKey]
+    )
+    const giftCardClient = useMemo(
+        () =>
+            giftCardClientKey
+                ? listaClientes.find(c => c.key === giftCardClientKey) || null
+                : null,
+        [listaClientes, giftCardClientKey]
+    )
+
+    const setClienteHistorial = (c: ResumenCliente | null) =>
+        setClienteHistorialKey(c ? c.key : null)
+    const setClienteAgendar = (c: ResumenCliente | null) =>
+        setClienteAgendarKey(c ? c.key : null)
+    const setGiftCardClient = (c: ResumenCliente | null) =>
+        setGiftCardClientKey(c ? c.key : null)
 
     // Modal de Edición / Creación de Ficha Técnica
     const [modalFichaOpen, setModalFichaOpen] = useState(false)
@@ -276,7 +312,7 @@ export default function ClientesPanel({
     const kpis = useMemo(() => {
         return {
             total: listaClientes.length,
-            nuevas: listaClientes.filter(c => c.etiqueta === 'nueva' || c.completados <= 1).length,
+            nuevas: listaClientes.filter(c => c.etiqueta === 'nueva').length,
             frecuentes: listaClientes.filter(
                 c => c.etiqueta === 'vip' || c.etiqueta === 'frecuente'
             ).length,
@@ -291,7 +327,9 @@ export default function ClientesPanel({
             cumpleHoy: listaClientes.filter(c => c.esCumpleHoy).length,
             cumpleSemana: listaClientes.filter(c => c.esCumpleSemana).length,
             cumpleMes: listaClientes.filter(c => c.esCumpleMes).length,
-            fidelidad12: listaClientes.filter(c => c.completados >= 11).length,
+            fidelidad12: listaClientes.filter(
+                c => c.completados > 0 && (c.completados % 12 === 11 || c.completados % 12 === 0)
+            ).length,
             conAusencias: listaClientes.filter(
                 c => c.ausencias > 0 || c.etiqueta === 'atencion'
             ).length,
@@ -306,9 +344,16 @@ export default function ClientesPanel({
 
     // Filtrado y ordenamiento
     const filtradosYOrdenados = useMemo(() => {
-        const q = busqueda.toLowerCase().trim()
+        const normalizarTexto = (s: string) =>
+            s
+                .toLowerCase()
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .trim()
+        const q = normalizarTexto(busqueda)
+        const qDigits = busqueda.replace(/\D/g, '')
         const filtradas = listaClientes.filter(c => {
-            if (filtro === 'nuevas' && c.etiqueta !== 'nueva' && c.completados > 1) return false
+            if (filtro === 'nuevas' && c.etiqueta !== 'nueva') return false
             if (filtro === 'frecuentes' && c.etiqueta !== 'vip' && c.etiqueta !== 'frecuente') {
                 return false
             }
@@ -325,11 +370,16 @@ export default function ClientesPanel({
             }
             if (filtro === 'cumple_hoy' && !c.esCumpleHoy) return false
             if (filtro === 'cumple_mes' && !c.esCumpleMes) return false
-            if (filtro === 'fidelidad_12' && c.completados < 11) return false
+            if (
+                filtro === 'fidelidad_12' &&
+                !(c.completados > 0 && (c.completados % 12 === 11 || c.completados % 12 === 0))
+            ) {
+                return false
+            }
             if (filtro === 'con_ausencias' && c.ausencias <= 0 && c.etiqueta !== 'atencion') {
                 return false
             }
-            if (filtro === 'sin_celular' && !!c.celularDisplay) return false
+            if (filtro === 'sin_celular' && !!c.celularNorm) return false
             if (filtro === 'sin_salud' && !!c.resumenSalud?.completada) return false
             if (filtro === 'alertas_salud' && (c.resumenSalud?.alertas.length || 0) === 0) {
                 return false
@@ -340,10 +390,12 @@ export default function ClientesPanel({
 
             if (!q) return true
             return (
-                c.nombre.toLowerCase().includes(q) ||
-                c.celularDisplay.includes(q) ||
-                (c.email && c.email.toLowerCase().includes(q)) ||
-                (c.notas_tecnicas && c.notas_tecnicas.toLowerCase().includes(q))
+                normalizarTexto(c.nombre).includes(q) ||
+                (qDigits.length > 0 &&
+                    (c.celularDisplay.replace(/\D/g, '').includes(qDigits) ||
+                        c.celularNorm.includes(qDigits))) ||
+                (c.email && normalizarTexto(c.email).includes(q)) ||
+                (c.notas_tecnicas && normalizarTexto(c.notas_tecnicas).includes(q))
             )
         })
 
@@ -600,7 +652,10 @@ export default function ClientesPanel({
         const num = celularParaWhatsapp(c.celularDisplay)
         const urlReserva =
             typeof window !== 'undefined' ? window.location.origin : 'https://pintaditas-nails.vercel.app'
-        const ultimoSrv = c.turnos?.[0]?.servicio?.split('(')[0]?.trim()
+        const turnoRealizado =
+            c.turnos?.find(t => t.estado === 'completado') ||
+            c.turnos?.find(t => t.estado === 'confirmado')
+        const ultimoSrv = turnoRealizado?.servicio?.split('(')[0]?.trim()
         const msg = renderizarPlantillaWhatsApp(
             'recordatorio_service',
             {
@@ -1072,14 +1127,17 @@ export default function ClientesPanel({
                     </div>
                 ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {clientasPaginadas.map((c, idx) => {
+                        {clientasPaginadas.map(c => {
                             const badgeEtiqueta =
                                 ETIQUETA_BADGE[c.etiqueta || 'nueva'] || ETIQUETA_BADGE.nueva
                             const progresoFidelidad =
                                 c.completados > 0 && c.completados % 12 === 0
                                     ? 12
                                     : c.completados % 12
-                            const ultimoServicioNombre = c.turnos[0]?.servicio
+                            const ultimoRealizado =
+                                c.turnos.find(t => t.estado === 'completado') ||
+                                c.turnos.find(t => t.estado === 'confirmado')
+                            const ultimoServicioNombre = ultimoRealizado?.servicio
                                 ?.split('(')[0]
                                 ?.trim()
 
@@ -1094,7 +1152,7 @@ export default function ClientesPanel({
 
                             return (
                                 <div
-                                    key={`${c.key}-${idx}`}
+                                    key={c.key}
                                     className="bg-white rounded-3xl p-5 border border-stone-200/90 shadow-2xs hover:shadow-md hover:border-rose-200/80 transition-all flex flex-col justify-between gap-3.5 relative overflow-hidden"
                                 >
                                     <div className="space-y-3.5">

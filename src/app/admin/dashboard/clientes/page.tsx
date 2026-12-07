@@ -24,8 +24,31 @@ export default async function AdminClientesPage() {
     const cfg = await getConfigCompleta()
     await autoConfirmarPendientesVencidos(cfg.minutos_autoconfirmacion)
 
-    const [reservasRes, fichasCRM, planillasSalud, serviciosRes, giftCards] = await Promise.all([
-        supabase.from('reservas').select('*').order('fecha', { ascending: false }),
+    const PAGE_SIZE = 1000
+    const todasLasReservas: any[] = []
+    const cargarTodasReservas = async () => {
+        let from = 0
+        while (true) {
+            const { data, error } = await supabase
+                .from('reservas')
+                .select('*')
+                .order('fecha', { ascending: false })
+                .order('horario', { ascending: false })
+                .range(from, from + PAGE_SIZE - 1)
+            if (error) {
+                console.error('Error cargando reservas en Clientes:', error)
+                break
+            }
+            if (!data || data.length === 0) break
+            todasLasReservas.push(...data)
+            if (data.length < PAGE_SIZE) break
+            from += PAGE_SIZE
+            if (from >= 25000) break
+        }
+    }
+
+    const [, fichasCRM, planillasSalud, serviciosRes, giftCards] = await Promise.all([
+        cargarTodasReservas(),
         obtenerFichasCRM(),
         obtenerPlanillasSalud(),
         supabase.from('servicios').select('*').order('id', { ascending: true }),
@@ -33,7 +56,7 @@ export default async function AdminClientesPage() {
     ])
 
     const fichasMap = construirFichasClientes(
-        reservasRes.data || [],
+        todasLasReservas,
         fichasCRM,
         planillasSalud,
         giftCards

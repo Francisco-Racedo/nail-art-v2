@@ -52,15 +52,18 @@ export function FichaSaludContent({
         Partial<Record<PreguntaSaludId, { valor?: 'si' | 'no'; detalle?: string }>>
     >(planilla?.respuestas || {})
 
+    const effectiveKey = planilla?.key || clienteKey
+
     useEffect(() => {
         setModoEdicion(!planilla?.completada)
         setRespuestasEdit(planilla?.respuestas || {})
+        setConfirmandoEliminar(false)
     }, [clienteKey, planilla])
 
     async function handleMarcarNovedadesVistas() {
         setMarcandoVista(true)
         try {
-            const res = await marcarNovedadesSaludLeidasAction(clienteKey)
+            const res = await marcarNovedadesSaludLeidasAction(effectiveKey)
             if (res?.error) throw new Error(res.error)
             toast.success('Novedades marcadas como vistas')
             onActualizado?.()
@@ -74,7 +77,7 @@ export function FichaSaludContent({
     async function handleEliminarPlanilla() {
         setEliminandoPlanilla(true)
         try {
-            const res = await eliminarPlanillaSaludAdminAction(clienteKey)
+            const res = await eliminarPlanillaSaludAdminAction(effectiveKey)
             if (res?.error) throw new Error(res.error)
             toast.success('Planilla Pre-Turno eliminada de la ficha')
             setConfirmandoEliminar(false)
@@ -106,7 +109,7 @@ export function FichaSaludContent({
         setGuardando(true)
         try {
             const res = await guardarPlanillaSaludAdminAction({
-                key: clienteKey,
+                key: effectiveKey,
                 nombre,
                 celular,
                 respuestas: payload as RespuestasPlanillaSalud
@@ -179,7 +182,14 @@ export function FichaSaludContent({
                         </span>
                         <div className="flex items-center gap-2">
                             <span className="text-emerald-700 text-[11px]">
-                                Origen: {planilla.origen}
+                                Origen:{' '}
+                                {planilla.origen === 'admin'
+                                    ? 'Salón'
+                                    : planilla.origen === 'mi_turno'
+                                      ? 'Mi Turno'
+                                      : planilla.origen === 'enlace_directo'
+                                        ? 'Link directo'
+                                        : planilla.origen || 'Web'}
                             </span>
                             {!renderFooterActions && (
                                 <div className="flex items-center gap-1.5">
@@ -199,14 +209,26 @@ export function FichaSaludContent({
                                             Eliminar
                                         </button>
                                     ) : (
-                                        <button
-                                            type="button"
-                                            disabled={eliminandoPlanilla}
-                                            onClick={handleEliminarPlanilla}
-                                            className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold text-[11px] cursor-pointer"
-                                        >
-                                            {eliminandoPlanilla ? 'Borrando...' : 'Confirmar borrar'}
-                                        </button>
+                                        <div className="flex items-center gap-1">
+                                            <button
+                                                type="button"
+                                                disabled={eliminandoPlanilla}
+                                                onClick={() => setConfirmandoEliminar(false)}
+                                                className="px-2 py-1 rounded-lg bg-white hover:bg-stone-100 border border-stone-200 text-stone-600 font-bold text-[11px] cursor-pointer"
+                                            >
+                                                Cancelar
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={eliminandoPlanilla}
+                                                onClick={handleEliminarPlanilla}
+                                                className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold text-[11px] cursor-pointer"
+                                            >
+                                                {eliminandoPlanilla
+                                                    ? 'Borrando...'
+                                                    : 'Confirmar borrar'}
+                                            </button>
+                                        </div>
                                     )}
                                 </div>
                             )}
@@ -247,7 +269,11 @@ export function FichaSaludContent({
                                                             : 'bg-stone-200 text-stone-700'
                                                     }`}
                                                 >
-                                                    {r?.valor === 'si' ? 'Sí' : 'No'}
+                                                    {r?.valor === 'si'
+                                                        ? 'Sí'
+                                                        : r?.valor === 'no'
+                                                          ? 'No'
+                                                          : 'Sin responder'}
                                                 </span>
                                             </div>
                                             {r?.detalle && (
@@ -271,7 +297,10 @@ export function FichaSaludContent({
                         {planilla?.completada && (
                             <button
                                 type="button"
-                                onClick={() => setModoEdicion(false)}
+                                onClick={() => {
+                                    setRespuestasEdit(planilla?.respuestas || {})
+                                    setModoEdicion(false)
+                                }}
                                 className="text-xs font-bold text-stone-500 hover:text-stone-800 underline cursor-pointer"
                             >
                                 Cancelar edición

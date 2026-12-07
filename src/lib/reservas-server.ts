@@ -286,13 +286,23 @@ export function calcularDisponibilidadParaFecha(
     const resultadoDia = getHorariosDelDia(fecha, cfg)
 
     if (resultadoDia.cerrado) {
+        const ocupadosCerrado: { horario: string; estado: string }[] = []
+        const seen = new Set<string>()
+        for (const r of reservasDelDia) {
+            if (!esTurnoActivoEnGrilla(r)) continue
+            const hNorm = (r.horario || '').replace(/^~/, '').split('#')[0].substring(0, 5)
+            if (hNorm && !seen.has(hNorm)) {
+                seen.add(hNorm)
+                ocupadosCerrado.push({ horario: hNorm, estado: getEstadoEfectivo(r) })
+            }
+        }
         return {
             fecha,
             cerrado: true,
             esFeriado: !!feriadoNombre,
             motivo: resultadoDia.motivo || feriadoNombre || 'Cerrado',
             horariosBase: [],
-            ocupados: [],
+            ocupados: ocupadosCerrado,
             libresCount: 0,
             totalSlots: 0,
             semaforo: 'cerrado'
@@ -759,7 +769,9 @@ export function construirFichasClientes(
         if (efectivo === 'ausente') prev.ausencias += 1
         if (efectivo === 'cancelado') prev.cancelados += 1
 
-        if (r.nombre) prev.nombre = r.nombre.trim()
+        if (r.nombre && (!prev.nombre || prev.nombre === 'Clienta')) {
+            prev.nombre = r.nombre.trim()
+        }
         if (r.celular && !prev.celularDisplay) prev.celularDisplay = r.celular
         if (r.email && !prev.email) prev.email = r.email
         if (r.fecha_nacimiento && !prev.fecha_nacimiento) {
@@ -773,7 +785,11 @@ export function construirFichasClientes(
             }
         }
         if (r.fecha >= hoyArg && (efectivo === 'pendiente' || efectivo === 'confirmado')) {
-            if (!prev.proximoTurno || r.fecha < prev.proximoTurno.fecha) {
+            if (
+                !prev.proximoTurno ||
+                r.fecha < prev.proximoTurno.fecha ||
+                (r.fecha === prev.proximoTurno.fecha && hClean < prev.proximoTurno.horario)
+            ) {
                 prev.proximoTurno = {
                     id: r.id,
                     fecha: r.fecha,
@@ -877,7 +893,11 @@ export function construirFichasClientes(
             item.etiqueta = calcularEtiquetaAutomatica(item.completados, item.ausencias)
         }
 
-        const planilla = planillasSalud[item.key] || (item.celularNorm ? planillasSalud[item.celularNorm] : undefined)
+        const planilla =
+            planillasSalud[item.key] ||
+            (item.celularNorm && item.celularNorm !== '3813013850'
+                ? planillasSalud[item.celularNorm]
+                : undefined)
         if (planilla) {
             item.planillaSalud = planilla
             item.resumenSalud = calcularResumenSalud(planilla)
@@ -895,12 +915,16 @@ export function construirFichasClientes(
                 const nomDest = (gc.para_nombre || '').trim().toLowerCase()
                 const nomComp = (gc.de_parte_de || '').trim().toLowerCase()
 
+                const celItemValido = Boolean(celItem && celItem !== '3813013850')
+                const conflictoCelDest = Boolean(celItemValido && celDest && celDest !== celItem)
+                const conflictoCelComp = Boolean(celItemValido && celComp && celComp !== celItem)
+
                 const esAgasajada =
-                    (celItem && celItem !== '3813013850' && celDest === celItem) ||
-                    (nombreItem.length >= 3 && nomDest === nombreItem)
+                    (celItemValido && celDest === celItem) ||
+                    (!conflictoCelDest && nombreItem.length >= 3 && nomDest === nombreItem)
                 const esCompradora =
-                    (celItem && celItem !== '3813013850' && celComp === celItem) ||
-                    (nombreItem.length >= 3 && nomComp === nombreItem)
+                    (celItemValido && celComp === celItem) ||
+                    (!conflictoCelComp && nombreItem.length >= 3 && nomComp === nombreItem)
 
                 if (esAgasajada) {
                     gcsRelacionadas.push({

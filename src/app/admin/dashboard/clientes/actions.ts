@@ -13,7 +13,7 @@ import {
     guardarKvConfig,
     EtiquetaCliente
 } from '@/lib/reservas-server'
-import type { RespuestasPlanillaSalud } from '@/lib/ficha-salud'
+import { resolverClaveCliente, type RespuestasPlanillaSalud } from '@/lib/ficha-salud'
 import { notificarCambioServidor } from '@/lib/realtime-server'
 import { normalizarCelular } from '@/lib/utils'
 
@@ -60,12 +60,12 @@ export async function guardarFichaClienteAction(input: {
     const diasService = parsed.data.dias_recordatorio_service
 
     const fichas = await obtenerFichasCRM()
-    const celNorm = normalizarCelular(celular)
-    const finalKey =
-        input.keyOriginal ||
-        (celNorm ? celNorm : `nombre:${nombre.toLowerCase()}`)
+    const nuevaKey = resolverClaveCliente(celular, nombre)
+    const keyAnterior = input.keyOriginal?.trim() || ''
+    const cambioClave = Boolean(keyAnterior && keyAnterior !== nuevaKey)
+    const finalKey = nuevaKey
 
-    const prev = fichas[finalKey]
+    const prev = fichas[finalKey] || (cambioClave ? fichas[keyAnterior] : undefined)
     const fichaNueva = {
         ...(prev || {}),
         key: finalKey,
@@ -79,7 +79,26 @@ export async function guardarFichaClienteAction(input: {
         oculto: false
     }
 
-    await guardarFichaCRMAtomica(finalKey, fichaNueva)
+    if (cambioClave) {
+        // Migrar ficha CRM y planilla de salud a la nueva clave para evitar duplicados o huérfanos
+        delete fichas[keyAnterior]
+        fichas[finalKey] = fichaNueva
+        await guardarKvConfig([{ clave: 'clientes_crm', valor: JSON.stringify(fichas) }])
+
+        const planillas = await obtenerPlanillasSalud()
+        if (planillas[keyAnterior] && !planillas[finalKey]) {
+            planillas[finalKey] = {
+                ...planillas[keyAnterior],
+                key: finalKey,
+                nombre,
+                celular: celular || planillas[keyAnterior].celular
+            }
+            delete planillas[keyAnterior]
+            await guardarPlanillasSalud(planillas)
+        }
+    } else {
+        await guardarFichaCRMAtomica(finalKey, fichaNueva)
+    }
 
     // Si la clienta ya tenía turnos en la tabla reservas, actualizamos también sus datos allí
     if (Array.isArray(input.reservaIds) && input.reservaIds.length > 0) {
@@ -163,18 +182,23 @@ export async function eliminarFichaClienteAction(input: {
                 .select('id, nombre, celular, estado_pago, monto_sena')
                 .in('id', idsValidos.data)
 
-            const idsBorrables = (rows || [])
-                .filter(r => {
-                    const tienePago =
-                        r.estado_pago === 'pagado_sena' ||
-                        r.estado_pago === 'pagado_total' ||
-                        Number(r.monto_sena || 0) > 0
-                    if (tienePago) return false
-                    const norm = normalizarCelular(r.celular)
-                    const rowKey = norm || `nombre:${(r.nombre || '').toLowerCase().trim()}`
-                    return rowKey === input.key || input.key.startsWith(`${norm}_`)
-                })
-                .map(r => r.id)
+            const filasCliente = (rows || []).filter(r => {
+                const norm = normalizarCelular(r.celular)
+                const rowKey = resolverClaveCliente(r.celular, r.nombre)
+                return rowKey === input.key || (norm && norm !== '3813013850' && norm === input.key)
+            })
+            const protegidasPorPago = filasCliente.filter(
+                r =>
+                    r.estado_pago === 'pagado_sena' ||
+                    r.estado_pago === 'pagado_total' ||
+                    Number(r.monto_sena || 0) > 0
+            )
+            if (protegidasPorPago.length > 0) {
+                return {
+                    error: `Esta clienta tiene ${protegidasPorPago.length} turno(s) con pagos o señas registradas que no pueden eliminarse por protección contable. Usá "Ocultar del listado" para preservar la contabilidad.`
+                }
+            }
+            const idsBorrables = filasCliente.map(r => r.id)
 
             if (idsBorrables.length > 0) {
                 await supabaseAdmin
@@ -215,6 +239,7 @@ export async function eliminarFichaClienteAction(input: {
 export async function eliminarPlanillaSaludAdminAction(key: string) {
     const { authorized } = await requireAdminUser()
     if (!authorized) return { error: 'No autorizado' }
+    if (!ClienteKeySchema.safeParse(key).success) return { error: 'Clave inválida' }
 
     const planillas = await obtenerPlanillasSalud()
     if (!planillas[key]) return { error: 'Planilla de salud no encontrada' }
@@ -231,6 +256,7 @@ export async function eliminarPlanillaSaludAdminAction(key: string) {
 export async function marcarNovedadesSaludLeidasAction(key: string) {
     const { authorized } = await requireAdminUser()
     if (!authorized) return { error: 'No autorizado' }
+    if (!ClienteKeySchema.safeParse(key).success) return { error: 'Clave inválida' }
 
     const planillas = await obtenerPlanillasSalud()
     const planilla = planillas[key]
@@ -255,6 +281,10 @@ export async function guardarPlanillaSaludAdminAction(input: {
 }) {
     const { authorized } = await requireAdminUser()
     if (!authorized) return { error: 'No autorizado' }
+    if (!ClienteKeySchema.safeParse(input.key).success) return { error: 'Clave de cliente inválida.' }
+    if (!input.respuestas || typeof input.respuestas !== 'object') {
+        return { error: 'Respuestas de planilla inválidas.' }
+    }
 
     const planillas = await obtenerPlanillasSalud()
     const ahoraIso = new Date().toISOString()

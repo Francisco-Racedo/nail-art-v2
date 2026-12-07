@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useMemo, useState } from 'react'
+import React, { useMemo, useState, useEffect } from 'react'
 import {
     CalendarPlus,
     ClipboardList,
@@ -65,6 +65,16 @@ function getEstadoPagoInfo(t: TurnoHistorialCliente): { label: string; cls: stri
             cls: 'text-emerald-700 bg-emerald-50/70 border-emerald-200'
         }
     }
+    if (
+        (t.estado === 'cancelado' || t.estado === 'ausente') &&
+        (t.estadoPago === 'pagado_sena' || t.estadoPago === 'pagado_total') &&
+        t.montoAbonado > 0
+    ) {
+        return {
+            label: `Seña retenida $${t.montoAbonado.toLocaleString('es-AR')} (${t.metodoPagoLabel || 'Transferencia'})`,
+            cls: 'text-indigo-700 bg-indigo-50/70 border-indigo-200'
+        }
+    }
     if (t.estadoPago === 'pagado_sena' && t.montoAbonado > 0) {
         return {
             label: `Seña $${t.montoAbonado.toLocaleString('es-AR')} (${t.metodoPagoLabel || 'Transferencia'}) · Resta $${t.saldoRestante.toLocaleString('es-AR')}`,
@@ -82,6 +92,11 @@ export function HistorialTurnosContent({ cliente }: { cliente: ResumenCliente })
     const [filtroEstado, setFiltroEstado] = useState<'todos' | 'completado' | 'agenda' | 'baja'>(
         'todos'
     )
+
+    useEffect(() => {
+        setVista('turnos')
+        setFiltroEstado('todos')
+    }, [cliente.key])
 
     const resumen = useMemo(() => {
         const completados = cliente.turnos.filter(t => t.estado === 'completado').length
@@ -170,7 +185,7 @@ export function HistorialTurnosContent({ cliente }: { cliente: ResumenCliente })
                 </div>
             )}
 
-            {vista === 'gift_cards' ? (
+            {vista === 'gift_cards' && giftCards.length > 0 ? (
                 <div className="space-y-2.5">
                     {giftCards.map(gc => (
                         <div

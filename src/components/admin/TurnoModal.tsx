@@ -498,7 +498,10 @@ export default function TurnoModal({
         let text = ''
         const plantillasCustom = config?.plantillas_whatsapp
         const direccionSalon =
-            config?.cms?.footer?.direccion || config?.direccion || DIRECCION_SALON_DEFAULT
+            config?.cms?.footer?.ubicacion ||
+            config?.cms?.footer?.direccion ||
+            config?.direccion ||
+            DIRECCION_SALON_DEFAULT
         const firma = obtenerFirmaSalon(nombreNegocio)
         const urlReserva = getOrigin() || 'https://pintaditas-nails.vercel.app'
         const pagoInfo =

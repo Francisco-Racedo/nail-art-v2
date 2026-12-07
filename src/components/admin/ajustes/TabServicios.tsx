@@ -67,7 +67,9 @@ export default function TabServicios({
 
     // Ajuste masivo de precios (%)
     const [bulkModalOpen, setBulkModalOpen] = useState(false)
-    const [bulkPorcentaje, setBulkPorcentaje] = useState<number>(10)
+    const [bulkPorcentajeInput, setBulkPorcentajeInput] = useState<string>('10')
+    const bulkPorcentaje = Number(bulkPorcentajeInput) || 0
+    const setBulkPorcentaje = (val: number) => setBulkPorcentajeInput(String(val))
     const [bulkCategoria, setBulkCategoria] = useState<string>('Todas')
     const [bulkRedondeo, setBulkRedondeo] = useState<number>(500)
     const [aplicandoBulk, setAplicandoBulk] = useState(false)
@@ -158,6 +160,7 @@ export default function TabServicios({
         setPreviewDescripcion(s.descripcion || '')
         setPreviewDestacado(s.destacado === 1)
         setPreviewIcono(s.icono || '💅')
+        setPreviewExpanded(false)
         setIsModalOpen(true)
     }
 
@@ -696,12 +699,14 @@ export default function TabServicios({
                             ))}
                         </div>
                         <input
-                            type="number"
-                            min={-50}
-                            max={200}
-                            step={1}
-                            value={bulkPorcentaje}
-                            onChange={e => setBulkPorcentaje(Number(e.target.value) || 0)}
+                            type="text"
+                            inputMode="numeric"
+                            value={bulkPorcentajeInput}
+                            onChange={e => {
+                                const cleaned = e.target.value.replace(/[^0-9-]/g, '')
+                                setBulkPorcentajeInput(cleaned)
+                            }}
+                            placeholder="Ej: 10 o -15"
                             className="w-full p-2.5 rounded-xl border border-stone-200 text-sm font-bold text-stone-900 bg-white"
                         />
                     </div>

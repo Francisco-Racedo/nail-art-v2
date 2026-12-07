@@ -140,7 +140,10 @@ export default function RecordatoriosMananaPanel({
 
     const nombreNegocio = config?.nombre_negocio || 'Pintaditas Nails'
     const direccionSalon =
-        config?.cms?.footer?.direccion || config?.direccion || DIRECCION_SALON_DEFAULT
+        config?.cms?.footer?.ubicacion ||
+        config?.cms?.footer?.direccion ||
+        config?.direccion ||
+        DIRECCION_SALON_DEFAULT
 
     // Próxima fecha futura (> mananaStr) que tenga turnos activos, útil cuando mañana es domingo o feriado sin turnos
     const proximaFechaHabilConTurnos = useMemo(() => {

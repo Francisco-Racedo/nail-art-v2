@@ -358,10 +358,12 @@ export default function TabNegocio({
         }
         // Verificar si hay turnos futuros que quedarían fuera del nuevo horario semanal
         try {
-            const res = await fetch('/api/reservas', { cache: 'no-store' })
+            const hoyStr = getHoyArgentina()
+            const res = await fetch(`/api/reservas?desde=${encodeURIComponent(hoyStr)}`, {
+                cache: 'no-store'
+            })
             if (res.ok) {
                 const data = await res.json()
-                const hoyStr = getHoyArgentina()
                 const afectados: { id: number; nombre: string; fecha: string; horario: string }[] = []
                 for (const r of data?.reservas || []) {
                     if (!r.fecha || r.fecha < hoyStr) continue

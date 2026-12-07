@@ -127,7 +127,10 @@ export default function ListaDePrecios({ initialCms }: { initialCms?: CMSConteni
     )
     const serviciosConDeco = servicios.filter((s: Servicio) => s.categoria === 'Con 2 Decos Simples')
     const adicionales = servicios.filter(
-        (s: Servicio) => s.categoria === 'Adicionales & Nail Art' || s.categoria === 'Promos'
+        (s: Servicio) =>
+            s.categoria === 'Adicionales & Nail Art' ||
+            s.categoria === 'Promos' ||
+            s.categoria === 'Pies & Extras'
     )
 
     return (

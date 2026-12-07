@@ -76,7 +76,17 @@ export default function TabCMSVisual({
 
     const restaurarSubSeccion = () => {
         setCms(prev => {
-            if (subSeccion === 'portada') return { ...prev, hero: { ...DEFAULT_CMS_CONTENIDO.hero } }
+            if (subSeccion === 'portada')
+                return {
+                    ...prev,
+                    hero: {
+                        ...DEFAULT_CMS_CONTENIDO.hero,
+                        imagen_principal: prev.hero.imagen_principal,
+                        imagen_secundaria: prev.hero.imagen_secundaria,
+                        media_principal_tipo: prev.hero.media_principal_tipo,
+                        media_secundaria_tipo: prev.hero.media_secundaria_tipo
+                    }
+                }
             if (subSeccion === 'servicios')
                 return { ...prev, servicios: { ...DEFAULT_CMS_CONTENIDO.servicios } }
             if (subSeccion === 'lookbook')
@@ -1087,9 +1097,27 @@ export default function TabCMSVisual({
                             <h4 className="text-sm font-black text-stone-900 uppercase tracking-wider">
                                 Tarjeta Promocional de Cumpleaños
                             </h4>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                                 <div>
-                                    <label className={labelCls}>Título del Beneficio Cumpleaños</label>
+                                    <label className={labelCls}>Prefijo del Título</label>
+                                    <input
+                                        type="text"
+                                        value={cms.servicios.titulo_cumple}
+                                        onChange={e =>
+                                            setCms(p => ({
+                                                ...p,
+                                                servicios: {
+                                                    ...p.servicios,
+                                                    titulo_cumple: e.target.value
+                                                }
+                                            }))
+                                        }
+                                        placeholder="¡Celebramos tu"
+                                        className={inputCls}
+                                    />
+                                </div>
+                                <div>
+                                    <label className={labelCls}>Título Resaltado</label>
                                     <input
                                         type="text"
                                         value={cms.servicios.titulo_cumple_resaltado}
@@ -1102,7 +1130,7 @@ export default function TabCMSVisual({
                                                 }
                                             }))
                                         }
-                                        placeholder="¿Cumplís años este mes? 🎁"
+                                        placeholder="Cumpleaños! 🎁"
                                         className={inputCls}
                                     />
                                 </div>

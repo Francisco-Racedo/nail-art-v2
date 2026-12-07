@@ -53,7 +53,7 @@ interface DarTurnoClienteModalProps {
         intervalo_minutos?: number
         nombre_negocio?: string
         direccion?: string
-        cms?: { footer?: { direccion?: string } }
+        cms?: { footer?: { ubicacion?: string; direccion?: string } }
         plantillas_whatsapp?: PlantillasWhatsAppMap
     }
     nombreNegocio: string
@@ -441,7 +441,10 @@ export default function DarTurnoClienteModal({
                   ? `\n💳 *Estado de pago:* Seña registrada ($${calculo.abonado.toLocaleString('es-AR')}) · Saldo en salón: $${calculo.saldo.toLocaleString('es-AR')}`
                   : '\n💳 *Estado de pago:* Se abona en el salón'
         const direccionSalon =
-            config?.cms?.footer?.direccion || config?.direccion || DIRECCION_SALON_DEFAULT
+            config?.cms?.footer?.ubicacion ||
+            config?.cms?.footer?.direccion ||
+            config?.direccion ||
+            DIRECCION_SALON_DEFAULT
         const texto = renderizarPlantillaWhatsApp(
             'confirmacion_turno',
             {

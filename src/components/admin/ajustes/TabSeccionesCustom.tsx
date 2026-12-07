@@ -614,6 +614,7 @@ export default function TabSeccionesCustom({
                                                             )
                                                         )
                                                     }
+                                                    e.target.value = ''
                                                 }}
                                             />
                                         </label>
@@ -642,7 +643,7 @@ export default function TabSeccionesCustom({
                                 <label className={labelCls}>Enlace del Botón</label>
                                 <input
                                     type="text"
-                                    value={sec.boton_link || '#reserva'}
+                                    value={sec.boton_link ?? ''}
                                     onChange={e =>
                                         actualizarSeccionPersonalizada(sec.id, {
                                             boton_link: e.target.value

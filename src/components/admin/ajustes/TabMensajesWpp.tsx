@@ -23,6 +23,8 @@ import {
     EMOJIS_ELEGANTES_WPP,
     PlantillaWhatsAppId,
     PlantillasWhatsAppMap,
+    construirUrlWhatsApp,
+    obtenerFirmaSalon,
     renderizarPlantillaWhatsApp
 } from '@/lib/whatsapp-templates'
 import { abrirWhatsAppSeguro } from '@/components/ui/WhatsAppActionPrompt'
@@ -184,7 +186,12 @@ export default function TabMensajesWpp({
     const previewMensaje = useMemo(() => {
         const varsEjemplo: Record<string, string> = {}
         for (const v of defActiva.variables) {
-            varsEjemplo[v.key] = v.key === 'negocio' ? nombreNegocio || v.ejemplo : v.ejemplo
+            varsEjemplo[v.key] =
+                v.key === 'negocio'
+                    ? nombreNegocio || v.ejemplo
+                    : v.key === 'firma'
+                      ? obtenerFirmaSalon(nombreNegocio)
+                      : v.ejemplo
         }
         const tempMap: PlantillasWhatsAppMap = {
             ...plantillas,
@@ -213,8 +220,14 @@ export default function TabMensajesWpp({
             toast.error('Configurá primero el WhatsApp del salón en 1. Negocio & Horarios.')
             return
         }
-        const url = `https://wa.me/${num}?text=${encodeURIComponent(previewMensaje)}`
-        abrirWhatsAppSeguro(url)
+        const url = construirUrlWhatsApp(num, previewMensaje)
+        const { bloqueado } = abrirWhatsAppSeguro(url)
+        if (bloqueado) {
+            navigator.clipboard?.writeText(previewMensaje).catch(() => {})
+            toast.info(
+                'Tu navegador bloqueó la ventana de WhatsApp. Copiamos el mensaje al portapapeles para probarlo.'
+            )
+        }
     }
 
     return (

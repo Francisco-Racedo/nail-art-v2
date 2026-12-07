@@ -928,7 +928,10 @@ export default function AgendaCalendar({
         const srv = a.servicio.split('(')[0].trim()
         const nombreNeg = config?.nombre_negocio || 'Pintaditas Nails'
         const direccionSalon =
-            config?.cms?.footer?.direccion || config?.direccion || DIRECCION_SALON_DEFAULT
+            config?.cms?.footer?.ubicacion ||
+            config?.cms?.footer?.direccion ||
+            config?.direccion ||
+            DIRECCION_SALON_DEFAULT
         const firma = obtenerFirmaSalon(nombreNeg)
 
         const msg = a.nuevaFecha

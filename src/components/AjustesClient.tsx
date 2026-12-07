@@ -24,6 +24,7 @@ import {
     guardarPlantillasWhatsAppAction
 } from '@/app/admin/dashboard/ajustes/actions'
 import { notificarCambioEnTiempoReal } from '@/app/providers'
+import { optimizeImageIfNeeded } from '@/lib/video-processor'
 import {
     CMSContenido,
     DEFAULT_CMS_CONTENIDO,
@@ -159,6 +160,17 @@ export default function AjustesClient({
     const hayCambiosWpp = JSON.stringify(plantillasWpp) !== savedWppSnap
     const hayCambiosSinGuardar = hayCambiosNegocio || hayCambiosCms || hayCambiosWpp
 
+    // Advertir al usuario si intenta cerrar o recargar la página con cambios sin guardar
+    useEffect(() => {
+        if (!hayCambiosSinGuardar) return
+        const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+            e.preventDefault()
+            e.returnValue = ''
+        }
+        window.addEventListener('beforeunload', handleBeforeUnload)
+        return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+    }, [hayCambiosSinGuardar])
+
     const handleGuardarPlantillasWpp = async (nuevas: PlantillasWhatsAppMap) => {
         setGuardandoWpp(true)
         const toastId = toast.loading('Guardando mensajes de WhatsApp...')
@@ -183,10 +195,10 @@ export default function AjustesClient({
     }
 
     useEffect(() => {
-        if (!isModalOpen && Array.isArray(servicios)) {
+        if (Array.isArray(servicios)) {
             setListaServicios(servicios)
         }
-    }, [servicios, isModalOpen])
+    }, [servicios])
 
     const marcarSincronizado = async () => {
         const ahora = new Date().toLocaleTimeString('es-AR', {
@@ -310,6 +322,7 @@ export default function AjustesClient({
         file: File,
         onUrlReady: (url: string) => void
     ) => {
+        if (subiendoArchivo) return
         if (file.size > 25 * 1024 * 1024) {
             toast.error('El archivo supera el tamaño máximo permitido (25 MB).')
             return
@@ -323,25 +336,70 @@ export default function AjustesClient({
             return
         }
         setSubiendoArchivo(true)
-        const toastId = toast.loading('Subiendo archivo multimedia...')
+        const toastId = toast.loading('Optimizando y subiendo archivo multimedia...')
         try {
-            const fd = new FormData()
-            fd.set('file', file)
-            fd.set('scope', 'cms')
-            const res = await fetch('/api/admin/upload', {
-                method: 'POST',
-                body: fd
-            })
-            const data = await res.json()
-            if (!res.ok || !data.url) {
-                throw new Error(data.error || 'Error al subir archivo')
+            const archivoFinal = file.type.startsWith('image/')
+                ? await optimizeImageIfNeeded(file, 1920, 0.86)
+                : file
+
+            const mimeClean = (archivoFinal.type || file.type || '')
+                .split(';')[0]
+                .toLowerCase()
+                .trim()
+            const DIRECT_THRESHOLD = 3.8 * 1024 * 1024
+
+            if (archivoFinal.size > DIRECT_THRESHOLD) {
+                const signRes = await fetch('/api/admin/upload/sign', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        fileName: archivoFinal.name,
+                        contentType: mimeClean || 'video/mp4',
+                        size: archivoFinal.size,
+                        scope: 'cms'
+                    })
+                })
+                const signData = await signRes.json().catch(() => ({}))
+                if (!signRes.ok || !signData?.signedUrl || !signData?.publicUrl) {
+                    throw new Error(
+                        signData?.error || `No se pudo preparar la subida (HTTP ${signRes.status})`
+                    )
+                }
+
+                const putRes = await fetch(signData.signedUrl, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': signData.contentType || mimeClean || 'video/mp4',
+                        'x-upsert': 'false'
+                    },
+                    body: archivoFinal
+                })
+                if (!putRes.ok) {
+                    throw new Error(`Error al subir el archivo a Storage (HTTP ${putRes.status})`)
+                }
+
+                await fetch('/api/admin/upload/sign', { method: 'PUT' }).catch(() => {})
+                onUrlReady(signData.publicUrl)
+            } else {
+                const fd = new FormData()
+                fd.set('file', archivoFinal)
+                fd.set('scope', 'cms')
+                const res = await fetch('/api/admin/upload', {
+                    method: 'POST',
+                    body: fd
+                })
+                const data = await res.json().catch(() => ({}))
+                if (!res.ok || !data?.url) {
+                    throw new Error(data?.error || `Error al subir archivo (HTTP ${res.status})`)
+                }
+                onUrlReady(data.url)
             }
-            onUrlReady(data.url)
+
             toast.success('Archivo subido correctamente. Recordá tocar Guardar Cambios.', {
                 id: toastId
             })
         } catch (err: any) {
-            toast.error(err.message || 'No se pudo subir el archivo', { id: toastId })
+            toast.error(err?.message || 'No se pudo subir el archivo', { id: toastId })
         } finally {
             setSubiendoArchivo(false)
         }
@@ -462,11 +520,13 @@ export default function AjustesClient({
                 }
             ]
         }
-        const nuevoCms = {
-            ...cms,
-            secciones_personalizadas: [...cms.secciones_personalizadas, nueva]
-        }
-        persistirCMS(nuevoCms, 'Nueva sección creada y publicada en la página')
+        setCms(prev => ({
+            ...prev,
+            secciones_personalizadas: [...prev.secciones_personalizadas, nueva]
+        }))
+        toast.info(
+            'Nueva sección agregada en borrador. Editala y tocá "Guardar Cambios" para publicarla en vivo.'
+        )
     }
 
     const actualizarSeccionPersonalizada = (
@@ -512,6 +572,12 @@ export default function AjustesClient({
                     >
                         <Settings className="w-4 h-4" />
                         1. Negocio & Horarios
+                        {hayCambiosNegocio && (
+                            <span
+                                title="Hay cambios sin guardar en esta pestaña"
+                                className="w-2 h-2 rounded-full bg-amber-400 ring-2 ring-white/80"
+                            />
+                        )}
                     </button>
 
                     <button
@@ -538,6 +604,12 @@ export default function AjustesClient({
                     >
                         <LayoutTemplate className="w-4 h-4" />
                         3. Textos & Diseño Web
+                        {hayCambiosCms && (
+                            <span
+                                title="Hay cambios sin guardar en el diseño o secciones"
+                                className="w-2 h-2 rounded-full bg-amber-400 ring-2 ring-white/80"
+                            />
+                        )}
                     </button>
 
                     <button
@@ -564,6 +636,12 @@ export default function AjustesClient({
                     >
                         <MessageCircle className="w-4 h-4" />
                         5. Mensajes WhatsApp
+                        {hayCambiosWpp && (
+                            <span
+                                title="Hay cambios sin guardar en Mensajes WhatsApp"
+                                className="w-2 h-2 rounded-full bg-amber-400 ring-2 ring-white/80"
+                            />
+                        )}
                     </button>
                 </div>
 

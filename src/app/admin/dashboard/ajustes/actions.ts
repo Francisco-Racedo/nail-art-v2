@@ -71,7 +71,7 @@ const ServicioSchema = z.object({
         .min(3, 'El nombre debe tener al menos 3 caracteres')
         .max(100)
         .regex(
-            /^[a-zA-Z0-9áéíóúÁÉÍÓÚñÑ\s\-\.\/\+(),$]+$/,
+            /^[a-zA-Z0-9áéíóúÁÉÍÓÚüÜñÑ\s\-\.\/\+(),$&%:'¡!¿?]+$/,
             'El nombre contiene caracteres inválidos'
         ),
     subtitulo: z.string().max(150).optional(),
@@ -133,6 +133,12 @@ export async function updateConfig(formData: FormData) {
 
     if (typeof rawHorarioSemanal === 'string' && rawHorarioSemanal.trim()) {
         const horarioSemanalValidado = mergeHorarioSemanal(rawHorarioSemanal)
+        const hayDiaAbierto = Object.values(horarioSemanalValidado).some(
+            d => d?.abierto && Array.isArray(d?.horarios) && d.horarios.length > 0
+        )
+        if (!hayDiaAbierto) {
+            throw new Error('Debe quedar al menos un día abierto con horarios habilitados.')
+        }
         kvEntries.push({
             clave: 'horario_semanal',
             valor: JSON.stringify(horarioSemanalValidado)
@@ -470,6 +476,11 @@ export async function guardarAdminCuentaAction(input: {
 
         const resto = listaActual.filter(a => a.email !== emailClean)
         const nuevaLista = [...resto, nuevoItem]
+        if (!nuevaLista.some(a => a.rol === 'soporte')) {
+            return {
+                error: 'Debe permanecer al menos 1 cuenta con rol Soporte Técnico para administrar el sistema.'
+            }
+        }
         await guardarAdminsAutorizados(nuevaLista)
 
         revalidatePath('/admin/dashboard/ajustes')

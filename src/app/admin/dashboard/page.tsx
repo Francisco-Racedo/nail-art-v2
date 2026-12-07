@@ -6,7 +6,8 @@ import {
     getConfigCompleta,
     autoConfirmarPendientesVencidos,
     obtenerFichasCRM,
-    obtenerPlanillasSalud
+    obtenerPlanillasSalud,
+    obtenerGiftCardsEmitidas
 } from '@/lib/reservas-server'
 import {
     formatearDuracionLegible,
@@ -33,7 +34,7 @@ export default async function AdminAgendaPage() {
     corteDate.setDate(corteDate.getDate() - 90)
     const fechaCorte90 = `${corteDate.getFullYear()}-${String(corteDate.getMonth() + 1).padStart(2, '0')}-${String(corteDate.getDate()).padStart(2, '0')}`
 
-    const [reservasRes, fichasCRM, planillasSalud] = await Promise.all([
+    const [reservasRes, fichasCRM, planillasSalud, giftCards] = await Promise.all([
         supabase
             .from('reservas')
             .select('*')
@@ -41,7 +42,8 @@ export default async function AdminAgendaPage() {
             .order('fecha', { ascending: true })
             .order('horario', { ascending: true }),
         obtenerFichasCRM(),
-        obtenerPlanillasSalud()
+        obtenerPlanillasSalud(),
+        obtenerGiftCardsEmitidas()
     ])
 
     if (reservasRes.error) {
@@ -74,6 +76,7 @@ export default async function AdminAgendaPage() {
                     config={configData}
                     fichasCRM={fichasCRM}
                     planillasSalud={planillasSalud}
+                    giftCards={giftCards}
                 />
             </div>
         </div>

@@ -20,6 +20,7 @@ import {
     calcularTotalAdicionales,
     esServicioPrincipal,
     formatMetodoPagoLabel,
+    generarCodigoGiftCard,
     obtenerLabelsAdicionales
 } from '@/lib/utils'
 import type { GiftCardEmitida } from '@/lib/reservas-server'
@@ -58,18 +59,7 @@ export interface GiftCardModalProps {
     onUpdated?: () => void
 }
 
-const generarCodigoVoucher = () => {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-    let out = ''
-    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-        const bytes = new Uint8Array(6)
-        crypto.getRandomValues(bytes)
-        for (let i = 0; i < 6; i++) out += chars[bytes[i] % chars.length]
-    } else {
-        for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)]
-    }
-    return `GC-${out}`
-}
+const generarCodigoVoucher = () => generarCodigoGiftCard()
 
 const construirMensajeRegalo = (params: {
     paraNombre: string
@@ -171,7 +161,7 @@ export default function GiftCardModal({
 
     const nombreNegocio =
         config?.nombre_negocio || 'Pintaditas Nails by Mili Tripolone'
-    const whatsappSalonRaw = (config?.whatsapp || '5493816988692').replace(/\D/g, '')
+    const whatsappSalonRaw = (config?.whatsapp || '5493813013850').replace(/\D/g, '')
     const whatsappSalon = whatsappSalonRaw.startsWith('54')
         ? whatsappSalonRaw
         : `549${whatsappSalonRaw}`

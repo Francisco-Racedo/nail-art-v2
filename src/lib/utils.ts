@@ -896,3 +896,78 @@ export function formatMetodoPagoLabel(metodo?: string | null): string {
     if (val === 'voucher') return 'Voucher'
     return 'Efectivo'
 }
+
+/**
+ * Detecta si un turno corresponde a una Gift Card "Servicio de Manicuría a Elección"
+ * cuyo precio/cobro todavía está pendiente de definir o informar al cliente.
+ */
+export function esGiftCardEleccionPendienteCobro(
+    reserva: {
+        servicio?: string | null
+        metodo_pago?: string | null
+        estado_pago?: string | null
+        celular?: string | null
+        nombre?: string | null
+        mp_preference_id?: string | null
+        id?: number
+    },
+    giftCards?: Array<{
+        codigo?: string
+        servicio?: string
+        celular_destino?: string
+        celular_comprador?: string
+        para_nombre?: string
+        cobro_pendiente_eleccion?: boolean
+        pagado?: boolean
+        estado?: string
+    }>
+): boolean {
+    if (reserva.estado_pago === 'pagado_total') return false
+    const meta = parseReservaMeta(reserva.mp_preference_id, reserva.id)
+    const notas = (meta.notasTurno || '').toLowerCase()
+    const srv = (reserva.servicio || '').toLowerCase()
+    const esVoucher =
+        (reserva.metodo_pago || '').toLowerCase() === 'voucher' ||
+        notas.includes('gift card') ||
+        notas.includes('voucher')
+
+    if (esVoucher && (srv.includes('a elección') || srv.includes('a eleccion'))) {
+        return true
+    }
+
+    if (!giftCards || giftCards.length === 0) return false
+
+    const esGcEleccionPendiente = (g: NonNullable<typeof giftCards>[number]) =>
+        Boolean(g.cobro_pendiente_eleccion) ||
+        (g.pagado !== true &&
+            (g.servicio || '').toLowerCase().includes('elecci'))
+
+    const matchCodigo = (meta.notasTurno || '').match(/GC-[A-Z0-9]{4,12}/i)
+    if (matchCodigo) {
+        const cod = matchCodigo[0].toUpperCase()
+        const gc = giftCards.find(g => (g.codigo || '').toUpperCase() === cod)
+        if (gc && esGcEleccionPendiente(gc)) return true
+    }
+
+    if (esVoucher) {
+        const celNorm = normalizarCelular(reserva.celular)
+        const nomNorm = (reserva.nombre || '').trim().toLowerCase()
+        return giftCards.some(g => {
+            if (!esGcEleccionPendiente(g)) return false
+            if (celNorm.length >= 8 && celNorm !== '3813013850') {
+                if (
+                    normalizarCelular(g.celular_destino) === celNorm ||
+                    normalizarCelular(g.celular_comprador) === celNorm
+                ) {
+                    return true
+                }
+            }
+            if (nomNorm && (g.para_nombre || '').trim().toLowerCase() === nomNorm) {
+                return true
+            }
+            return false
+        })
+    }
+
+    return false
+}

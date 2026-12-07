@@ -48,7 +48,8 @@ import {
     formatearFechaHoraArg,
     normalizarCelular,
     calcularDesgloseReserva,
-    formatMetodoPagoLabel
+    formatMetodoPagoLabel,
+    esGiftCardEleccionPendienteCobro
 } from '@/lib/utils'
 import {
     PlanillaSaludCliente,
@@ -83,6 +84,7 @@ interface TurnoModalProps {
     }
     onUpdated?: (updatedReservaPartial?: Record<string, any>) => void
     planillasSalud?: Record<string, PlanillaSaludCliente>
+    giftCards?: any[]
 }
 
 const ADICIONALES_RAPIDOS = ADICIONALES_CATALOGO
@@ -128,7 +130,8 @@ export default function TurnoModal({
     serviciosCatalogo = [],
     historialCliente,
     onUpdated,
-    planillasSalud = {}
+    planillasSalud = {},
+    giftCards = []
 }: TurnoModalProps) {
     const router = useRouter()
     const [confirmDelete, setConfirmDelete] = useState(false)
@@ -1157,6 +1160,22 @@ export default function TurnoModal({
                             {esCumple && (
                                 <span className="bg-rose-100 text-rose-700 border border-rose-300 px-2.5 py-1 rounded-full text-xs font-bold">
                                     🎂 ¡Día / Semana de Cumpleaños!
+                                </span>
+                            )}
+                            {esGiftCardEleccionPendienteCobro(
+                                {
+                                    id: modalData.id,
+                                    nombre: nombreCliente || modalData.cliente,
+                                    celular: celularCliente || modalData.celular,
+                                    servicio: servicioElegido || modalData.servicio,
+                                    metodo_pago: metodoPago || modalData.metodo_pago,
+                                    estado_pago: estadoPago || modalData.estado_pago,
+                                    mp_preference_id: modalData.mp_preference_id
+                                },
+                                giftCards
+                            ) && (
+                                <span className="bg-red-600 text-white border border-red-700 px-2.5 py-1 rounded-full text-xs font-black uppercase tracking-wider shadow-sm">
+                                    ⚠️ COBRO PENDIENTE - INFORMAR PRECIO
                                 </span>
                             )}
                             {(() => {

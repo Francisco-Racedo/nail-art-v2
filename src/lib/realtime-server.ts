@@ -16,6 +16,8 @@ export async function notificarCambioServidor(tipo: string = 'reservas', _detall
     } catch (e) {
         console.error('[Realtime] Error enviando broadcast:', e)
     } finally {
-        await supabaseAdmin.removeChannel(channel).catch(() => {})
+        await supabaseAdmin.removeChannel(channel).catch(err => {
+            console.error('[Realtime] Error cerrando canal:', err)
+        })
     }
 }

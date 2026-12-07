@@ -126,6 +126,7 @@ export async function GET(
                 fecha: reserva.fecha,
                 horario: (reserva.horario || '').substring(0, 5),
                 estado: estadoEfectivo,
+                estadoPago: reserva.estado_pago || 'pendiente',
                 reprogramado: !!reserva.reprogramado,
                 ocupaBloqueSiguiente: esBloqueDoble,
                 intervaloMinutos: cfg.intervalo_minutos,
@@ -185,6 +186,16 @@ export async function PATCH(
             return NextResponse.json(
                 { error: 'Este turno ya no puede modificarse ni cancelarse.' },
                 { status: 400 }
+            )
+        }
+
+        // AUD-01: Bloquear modificación o cancelación autogestionada si el turno ya registra pago acreditado
+        if (reserva.estado_pago === 'pagado_sena' || reserva.estado_pago === 'pagado_total') {
+            return NextResponse.json(
+                {
+                    error: 'Este turno ya cuenta con un pago acreditado y no puede modificarse ni cancelarse desde la web. Por favor escribinos por WhatsApp para coordinar cualquier cambio.'
+                },
+                { status: 403 }
             )
         }
 

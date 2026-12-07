@@ -228,6 +228,7 @@ export async function POST(request: Request) {
         // 6. Interruptor de cobro de seña (50%) — nunca cobrar MP si presenta Voucher/Gift Card
         if (cfg.pagos_habilitados && !tiene_voucher && metodo_pago === 'mp') {
             const origin =
+                process.env.NEXT_PUBLIC_APP_URL ||
                 process.env.NEXT_PUBLIC_SITE_URL ||
                 request.headers.get('origin') ||
                 'http://localhost:3000'

@@ -27,6 +27,7 @@ interface TurnoPublico {
     fecha: string
     horario: string
     estado: string
+    estadoPago?: string
     reprogramado: boolean
     ocupaBloqueSiguiente?: boolean
     intervaloMinutos?: number
@@ -83,7 +84,10 @@ export default function MiTurnoPage() {
                 return
             }
             setTurno(data.turno)
-            if (data.turno.estado === 'reprogramar') {
+            const pagoAcreditado =
+                data.turno.estadoPago === 'pagado_sena' ||
+                data.turno.estadoPago === 'pagado_total'
+            if (data.turno.estado === 'reprogramar' && !pagoAcreditado) {
                 setMostrarReprogramar(true)
             }
             setLoading(false)
@@ -557,26 +561,35 @@ export default function MiTurnoPage() {
                         />
 
                         {['pendiente', 'confirmado', 'reprogramar'].includes(turno.estado) &&
-                            !mostrarReprogramar && (
-                                <button
-                                    type="button"
-                                    onClick={() => setMostrarReprogramar(true)}
-                                    className="w-full bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 font-bold py-3 px-6 rounded-xl text-sm transition min-h-[46px]"
-                                >
-                                    📅 Cambiar día u horario
-                                </button>
-                            )}
+                            (turno.estadoPago === 'pagado_sena' ||
+                            turno.estadoPago === 'pagado_total' ? (
+                                <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-xs text-emerald-900 font-medium text-center">
+                                    💳 Tu turno ya registra un pago acreditado. Si necesitás
+                                    reprogramar o cancelar, por favor coordiná directamente por
+                                    WhatsApp.
+                                </div>
+                            ) : (
+                                <>
+                                    {!mostrarReprogramar && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setMostrarReprogramar(true)}
+                                            className="w-full bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 font-bold py-3 px-6 rounded-xl text-sm transition min-h-[46px]"
+                                        >
+                                            📅 Cambiar día u horario
+                                        </button>
+                                    )}
 
-                        {['pendiente', 'confirmado', 'reprogramar'].includes(turno.estado) && (
-                            <button
-                                type="button"
-                                disabled={procesando}
-                                onClick={cancelarMiTurno}
-                                className="w-full bg-white hover:bg-rose-50 text-stone-500 hover:text-rose-600 border border-stone-200 font-semibold py-2.5 px-6 rounded-xl text-xs transition min-h-[42px]"
-                            >
-                                Cancelar mi turno
-                            </button>
-                        )}
+                                    <button
+                                        type="button"
+                                        disabled={procesando}
+                                        onClick={cancelarMiTurno}
+                                        className="w-full bg-white hover:bg-rose-50 text-stone-500 hover:text-rose-600 border border-stone-200 font-semibold py-2.5 px-6 rounded-xl text-xs transition min-h-[42px]"
+                                    >
+                                        Cancelar mi turno
+                                    </button>
+                                </>
+                            ))}
                     </div>
 
                     <div className="mt-6 pt-4 border-t border-stone-100 text-center">

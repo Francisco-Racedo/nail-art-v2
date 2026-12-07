@@ -21,7 +21,10 @@ export function isPagosHabilitadosEnv(): boolean {
 }
 
 export function validarOrigenSeguro(origin?: string | null): string {
-    const defaultUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://pintaditas-nails.vercel.app'
+    const defaultUrl =
+        process.env.NEXT_PUBLIC_APP_URL ||
+        process.env.NEXT_PUBLIC_SITE_URL ||
+        'https://pintaditas-nails.vercel.app'
     if (!origin) return defaultUrl
     try {
         const parsed = new URL(origin)

@@ -17,7 +17,8 @@ import {
     calcularDesgloseReserva,
     obtenerLabelsAdicionales,
     formatMetodoPagoLabel,
-    esTurnoActivoEnGrilla
+    esTurnoActivoEnGrilla,
+    esGiftCardEleccionPendienteCobro
 } from '@/lib/utils'
 
 interface EventGridProps {
@@ -36,6 +37,7 @@ interface EventGridProps {
     onSelectFreeSlot?: (horario: string) => void
     onConfirmarRapido?: (r: Reserva) => void
     confirmandoId?: number | null
+    giftCards?: any[]
 }
 
 const parsePrecioGrilla = (str: string) => {
@@ -53,7 +55,8 @@ export default function EventGrid({
     handleEventClick,
     onSelectFreeSlot,
     onConfirmarRapido,
-    confirmandoId
+    confirmandoId,
+    giftCards = []
 }: EventGridProps) {
     const intervalo = Number(config?.intervalo_minutos || 90)
 
@@ -245,6 +248,14 @@ export default function EventGrid({
                                                     ) : (
                                                         <span className="bg-stone-100 text-stone-600 border border-stone-200 text-[10px] px-2 py-0.5 rounded-full font-semibold shrink-0">
                                                             ⏳ Sin cobro · {formatMetodoPagoLabel(reserva.metodo_pago)}
+                                                        </span>
+                                                    )}
+                                                    {esGiftCardEleccionPendienteCobro(
+                                                        reserva,
+                                                        giftCards
+                                                    ) && (
+                                                        <span className="bg-red-600 text-white border border-red-700 text-[10px] px-2 py-0.5 rounded-full font-black uppercase tracking-wider shrink-0 shadow-sm">
+                                                            ⚠️ COBRO PENDIENTE - INFORMAR PRECIO
                                                         </span>
                                                     )}
                                                     {reserva.reprogramado && (

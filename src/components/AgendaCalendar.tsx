@@ -102,15 +102,21 @@ export default function AgendaCalendar({
     initialReservas,
     config,
     fichasCRM = {},
-    planillasSalud = {}
+    planillasSalud = {},
+    giftCards = []
 }: {
     initialReservas: Reserva[]
     config: any
     fichasCRM?: Record<string, { etiqueta?: 'vip' | 'frecuente' | 'nueva' | 'atencion' | 'auto' }>
     planillasSalud?: Record<string, PlanillaSaludCliente>
+    giftCards?: any[]
 }) {
     const router = useRouter()
     const [reservasList, setReservasList] = useState<Reserva[]>(initialReservas)
+    const [giftCardsLista, setGiftCardsLista] = useState<any[]>(giftCards)
+    useEffect(() => {
+        setGiftCardsLista(giftCards)
+    }, [giftCards])
     const [planillasSaludState, setPlanillasSaludState] =
         useState<Record<string, PlanillaSaludCliente>>(planillasSalud)
     useEffect(() => {
@@ -1183,6 +1189,7 @@ export default function AgendaCalendar({
                         serviciosCatalogo={serviciosLista}
                         historialCliente={clienteHistModal}
                         planillasSalud={planillasSaludState}
+                        giftCards={giftCardsLista}
                         onUpdated={partial => {
                             if (partial?.id) {
                                 setReservasList(prev =>
@@ -2619,6 +2626,7 @@ export default function AgendaCalendar({
                 onSelectFreeSlot={h => setSlotLibreElegido(h)}
                 onConfirmarRapido={confirmarRapido}
                 confirmandoId={confirmandoId}
+                giftCards={giftCardsLista}
             />
                 </>
             )}
@@ -2637,6 +2645,7 @@ export default function AgendaCalendar({
                         .then(r => (r.ok ? r.json() : null))
                         .then(data => {
                             if (Array.isArray(data?.giftCards)) {
+                                setGiftCardsLista(data.giftCards)
                                 setGiftCardsPendientes(
                                     data.giftCards.filter(
                                         (c: any) => c.estado === 'pendiente_pago'

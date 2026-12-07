@@ -475,18 +475,20 @@ export default function AgendadorTurnos({ initialCms }: { initialCms?: CMSConten
         const numero = config.whatsapp_numero || DEFAULT_CONFIG.whatsapp_numero || ''
         const fechaLatam = fecha.split('-').reverse().join('/')
         const origin = typeof window !== 'undefined' ? window.location.origin : ''
-        const linkSeguimiento = codigoTurno ? `\n*Ver o reprogramar mi turno:* ${origin}/mi-turno/${codigoTurno}` : ''
+        const linkSeguimiento = codigoTurno
+            ? `\n📲 *Seguimiento:* ${origin}/mi-turno/${codigoTurno}`
+            : ''
         const lineaAdicionales =
             labelsAdicionalesElegidos.length > 0
-                ? `\n*Adicionales:* ${labelsAdicionalesElegidos.join(', ')} (+$${montoAdicionalesElegidos.toLocaleString('es-AR')})`
+                ? `\n• ✨ *Adicionales:* ${labelsAdicionalesElegidos.join(', ')} (+$${montoAdicionalesElegidos.toLocaleString('es-AR')})`
                 : ''
         const esConGiftCard = Boolean(gcValidada || tieneVoucher)
         const lineaTotal =
             !esConGiftCard && totalEstimadoCliente > 0
-                ? `\n*Total estimado:* $${totalEstimadoCliente.toLocaleString('es-AR')}`
+                ? `\n• 💰 *Total estimado:* $${totalEstimadoCliente.toLocaleString('es-AR')}`
                 : ''
         const lineaVoucher = esConGiftCard
-            ? `\n*Modalidad:* 🎁 Gift Card ${gcValidada?.codigo || codigoGiftCard || 'Voucher de Regalo'} (Cubierto por regalo${detalleVoucher ? ` · ${detalleVoucher}` : ''})`
+            ? `\n• 🎁 *Modalidad:* Gift Card ${gcValidada?.codigo || codigoGiftCard || 'Voucher de Regalo'} (Cubierto por regalo${detalleVoucher ? ` · ${detalleVoucher}` : ''})`
             : ''
 
         const msg =

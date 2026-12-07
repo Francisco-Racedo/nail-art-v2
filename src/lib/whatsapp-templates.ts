@@ -291,7 +291,7 @@ Atentamente,
             {
                 key: 'url_reserva',
                 label: 'Web de reservas',
-                ejemplo: 'https://pintaditas-nails.vercel.app'
+                ejemplo: 'https://pintaditas-nails.vercel.app/#reserva'
             },
             { key: 'firma', label: 'Firma oficial', ejemplo: 'Pintaditas Nails Art by Mili Tripolone' }
         ],
@@ -319,7 +319,7 @@ Atentamente,
             {
                 key: 'url_reserva',
                 label: 'Web de reservas',
-                ejemplo: 'https://pintaditas-nails.vercel.app'
+                ejemplo: 'https://pintaditas-nails.vercel.app/#reserva'
             },
             { key: 'firma', label: 'Firma oficial', ejemplo: 'Pintaditas Nails Art by Mili Tripolone' }
         ],
@@ -427,28 +427,30 @@ Atentamente,
             { key: 'direccion', label: 'Dirección salón', ejemplo: DIRECCION_SALON_DEFAULT },
             {
                 key: 'url_reserva',
-                label: 'Web de reservas',
-                ejemplo: 'https://pintaditas-nails.vercel.app'
+                label: 'Link directo de canje',
+                ejemplo: 'https://pintaditas-nails.vercel.app/canjear/GC-R8M3G9'
             },
             { key: 'firma', label: 'Firma oficial', ejemplo: 'Pintaditas Nails Art by Mili Tripolone' }
         ],
         textoDefault: `✨ *GIFT CARD DE REGALO* ✨
 
 Estimada *{para_nombre}*,
-Tenés una experiencia especial esperándote en *{negocio}* 💅
+Tenés una experiencia especial esperándote en *{negocio}* 💅🎁
 
 _“Nada mejora tu actitud como unas uñas preciosas.”_
 
 *Detalle de tu Voucher:*
-• *Código:* {codigo}
-• *Vale por:* {servicio}{nota_eleccion}
-{adicionales}• *Válido hasta:* {valido_hasta}
+• 🎟️ *Código:* {codigo}
+• 💎 *Vale por:* {servicio}{nota_eleccion}
+{adicionales}• 📅 *Válido hasta:* {valido_hasta}
 {de_parte_de}
 📍 *Salón:* {direccion}
-📲 *Reservá tu turno online:* {url_reserva}
-También podés responder a este WhatsApp indicando tu código para coordinar tu cita.
+📲 *Elegí tu día y horario disponible aquí:*
+{url_reserva}
 
-¡Será un placer recibirte y mimarte! 🌸
+También podés responder a este WhatsApp indicando tu código para coordinar tu cita. ✨
+
+¡Será un placer recibirte y mimarte! 🌸💖
 
 Atentamente,
 *{firma}*`

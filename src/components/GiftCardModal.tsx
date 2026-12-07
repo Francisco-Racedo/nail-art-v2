@@ -54,9 +54,16 @@ export interface GiftCardModalProps {
     config?: {
         nombre_negocio?: string
         whatsapp?: string
+        whatsapp_numero?: string
         direccion?: string
         pagos_habilitados?: boolean
         plantillas_whatsapp?: PlantillasWhatsAppMap
+        cms?: {
+            footer?: {
+                ubicacion?: string
+                direccion?: string
+            }
+        }
     } | null
     serviciosCatalogo?: ServicioGiftCard[]
     defaultTab?: 'emitir' | 'historial'
@@ -298,6 +305,7 @@ export default function GiftCardModal({
         fecha: string
         horario: string
         servicio: string
+        adicionalesLabels?: string[]
         paraNombre: string
         celular: string
         codigoGc: string
@@ -311,6 +319,10 @@ export default function GiftCardModal({
             typeof window !== 'undefined'
                 ? window.location.origin
                 : 'https://pintaditas-nails.vercel.app'
+        const adicTxt =
+            info.adicionalesLabels && info.adicionalesLabels.length > 0
+                ? `\n✨ *Adicionales incluidos:* ${info.adicionalesLabels.join(', ')}`
+                : ''
         const msg = renderizarPlantillaWhatsApp(
             'confirmacion_turno',
             {
@@ -319,7 +331,7 @@ export default function GiftCardModal({
                 fecha: info.fecha.split('-').reverse().join('/'),
                 horario: info.horario,
                 servicio: info.servicio,
-                adicionales: '',
+                adicionales: adicTxt,
                 total: 'Cubierto por Gift Card 🎁',
                 pago_info: `\n🎁 *Gift Card:* ${info.codigoGc}`,
                 direccion: direccionSalon,
@@ -341,12 +353,19 @@ export default function GiftCardModal({
 
     const nombreNegocio =
         config?.nombre_negocio || 'Pintaditas Nails by Mili Tripolone'
-    const whatsappSalonRaw = (config?.whatsapp || '5493813013850').replace(/\D/g, '')
+    const whatsappSalonRaw = (
+        config?.whatsapp ||
+        config?.whatsapp_numero ||
+        '5493813013850'
+    ).replace(/\D/g, '')
     const whatsappSalon = whatsappSalonRaw.startsWith('54')
         ? whatsappSalonRaw
         : `549${whatsappSalonRaw}`
     const direccionSalon =
-        config?.direccion || 'Bartolomé Mitre 155, B° 25 de Mayo • Lules, Tucumán'
+        config?.cms?.footer?.ubicacion ||
+        config?.cms?.footer?.direccion ||
+        config?.direccion ||
+        'Bartolomé Mitre 155, B° 25 de Mayo • Lules, Tucumán'
     const urlReserva =
         typeof window !== 'undefined'
             ? window.location.origin
@@ -713,12 +732,18 @@ export default function GiftCardModal({
         })
         const firma = obtenerFirmaSalon(nombreNegocio)
 
+        const citaAgendadaTxt =
+            card.fecha_turno && card.horario_turno
+                ? ` y reservó su cita para el *${card.fecha_turno.split('-').reverse().join('/')}* a las *${card.horario_turno} hs* 📅✨`
+                : ''
         const introContexto =
             !esServicioEleccion && (card.cobro_pendiente_eleccion || card.pagado === false)
-                ? `\n\n¡Te contamos que *${card.para_nombre}* ya eligió su servicio para disfrutar de tu regalo! 💖`
+                ? `\n\n¡Te contamos que *${card.para_nombre}* ya eligió su servicio para disfrutar de tu regalo${citaAgendadaTxt}! 💖`
                 : esServicioEleccion
-                  ? `\n\nTu Gift Card con *servicio a elección* ya quedó registrada por el monto acordado para que *${card.para_nombre}* elija libremente el servicio que prefiera. 🎁`
-                  : ''
+                  ? `\n\nTu Gift Card con *servicio a elección* ya quedó registrada por el monto acordado para que *${card.para_nombre}* elija libremente el servicio que prefiera${citaAgendadaTxt}. 🎁`
+                  : citaAgendadaTxt
+                    ? `\n\n¡Te contamos que *${card.para_nombre}* ya coordinó su regalo${citaAgendadaTxt}! 💖`
+                    : ''
 
         const bloquePago =
             card.pagado === false
@@ -1592,6 +1617,7 @@ export default function GiftCardModal({
                                                                         fecha: card.fecha_turno || '',
                                                                         horario: card.horario_turno || '',
                                                                         servicio: servicioDraft || card.servicio,
+                                                                        adicionalesLabels: card.adicionales_labels,
                                                                         paraNombre: card.para_nombre,
                                                                         celular:
                                                                             celDestVal ||

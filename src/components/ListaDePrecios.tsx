@@ -473,6 +473,10 @@ export default function ListaDePrecios({ initialCms }: { initialCms?: CMSConteni
                         ? {
                               nombre_negocio: config.nombre_negocio,
                               whatsapp: config.whatsapp_numero,
+                              direccion:
+                                  config.cms?.footer?.ubicacion ||
+                                  config.cms?.footer?.direccion ||
+                                  config.direccion,
                               pagos_habilitados: config.pagos_habilitados,
                               plantillas_whatsapp: config.plantillas_whatsapp
                           }

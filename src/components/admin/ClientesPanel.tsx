@@ -200,6 +200,7 @@ export default function ClientesPanel({
         direccion?: string
         pagos_habilitados?: boolean
         plantillas_whatsapp?: PlantillasWhatsAppMap
+        cms?: { footer?: { ubicacion?: string; direccion?: string } }
     }
 }) {
     const router = useRouter()
@@ -2059,7 +2060,10 @@ export default function ClientesPanel({
                 config={{
                     nombre_negocio: config?.nombre_negocio || nombreNegocio,
                     whatsapp: config?.whatsapp_numero || config?.whatsapp,
-                    direccion: config?.direccion,
+                    direccion:
+                        config?.cms?.footer?.ubicacion ||
+                        config?.cms?.footer?.direccion ||
+                        config?.direccion,
                     pagos_habilitados: config?.pagos_habilitados,
                     plantillas_whatsapp: config?.plantillas_whatsapp
                 }}

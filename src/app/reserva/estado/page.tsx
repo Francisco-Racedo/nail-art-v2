@@ -3,6 +3,7 @@
 import { useSearchParams } from 'next/navigation'
 import { useEffect, useState, Suspense } from 'react'
 import { motion } from 'framer-motion'
+import { construirUrlWhatsApp } from '@/lib/whatsapp-templates'
 
 interface Config {
     whatsapp_numero?: string
@@ -83,12 +84,12 @@ function EstadoReservaContent() {
 
         let msg = ''
         if (reserva.metodo_pago === 'transferencia') {
-            msg = `*COMPROBANTE DE TRANSFERENCIA - ${negocio.toUpperCase()}*\n\nHola! Hice el pago del turno mediante Mercado Pago / Transferencia.\n\n*Soy:* ${reserva.nombre}\n*Servicio:* ${reserva.servicio}\n*Día:* ${fechaLatam} a las ${reserva.horario}hs.\n*Seña:* $${reserva.monto_sena}\n*Pago ID:* ${payment_id || 'N/A'}\n\nAdjunto comprobante. ¿Confirmas turno? 💅`
+            msg = `✨ *COMPROBANTE DE TRANSFERENCIA — ${negocio.toUpperCase()}* ✨\n\n¡Hola! Hice el pago de la seña de mi turno 💳:\n• *Clienta:* ${reserva.nombre}\n• *Servicio:* ${reserva.servicio}\n• *Día y horario:* ${fechaLatam} a las ${reserva.horario} hs\n• *Seña:* $${reserva.monto_sena.toLocaleString('es-AR')}\n• *Pago ID:* ${payment_id || 'N/A'}\n\nAdjunto comprobante. ¿Me confirmás el turno? 💅🌸`
         } else {
-            msg = `*PAGO REALIZADO - ${negocio.toUpperCase()}*\n\nHola! Aboné la seña de mi turno.\n*Soy:* ${reserva.nombre}\n*Servicio:* ${reserva.servicio}\n*Día:* ${fechaLatam} a las ${reserva.horario}hs.\n*Pago ID:* ${payment_id || 'N/A'}\n\n¿Me envían confirmación? 💅`
+            msg = `✨ *PAGO REALIZADO — ${negocio.toUpperCase()}* ✨\n\n¡Hola! Aboné la seña de mi turno 💳:\n• *Clienta:* ${reserva.nombre}\n• *Servicio:* ${reserva.servicio}\n• *Día y horario:* ${fechaLatam} a las ${reserva.horario} hs\n• *Pago ID:* ${payment_id || 'N/A'}\n\n¿Me envían confirmación? 💅🌸`
         }
 
-        return `https://api.whatsapp.com/send?phone=${numero}&text=${encodeURIComponent(msg)}`
+        return construirUrlWhatsApp(numero, msg)
     }
 
     // Solo confirmamos pago aprobado si la base de datos realmente lo acreditó vía webhook

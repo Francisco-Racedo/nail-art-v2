@@ -1249,6 +1249,7 @@ export default function AgendaCalendar({
                                 typeof window !== 'undefined' ? window.location.origin : ''
                             const nombreNeg = config?.nombre_negocio || 'Pintaditas Nails'
                             const direccionSalon =
+                                config?.cms?.footer?.ubicacion ||
                                 config?.cms?.footer?.direccion ||
                                 config?.direccion ||
                                 DIRECCION_SALON_DEFAULT

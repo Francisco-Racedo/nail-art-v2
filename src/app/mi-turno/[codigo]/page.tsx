@@ -10,7 +10,8 @@ import PlanillaSaludWidget from '@/components/PlanillaSaludWidget'
 import {
     formatearDuracionLegible,
     getHoyArgentina,
-    getFinMesSiguienteArgentina
+    getFinMesesSiguientesArgentina,
+    getPartesAhoraArgentina
 } from '@/lib/utils'
 import { construirUrlWhatsApp } from '@/lib/whatsapp-templates'
 import { suscribirCambiosRealtime } from '@/lib/realtime'
@@ -62,6 +63,7 @@ export default function MiTurnoPage() {
     const [segundosRestantes, setSegundosRestantes] = useState<number | null>(null)
 
     // Estado para reprogramación autogestionada por el cliente
+    const [accionReprogramarUrl, setAccionReprogramarUrl] = useState(false)
     const [mostrarReprogramar, setMostrarReprogramar] = useState(false)
     const [hoy, setHoy] = useState('')
     const [maxFecha, setMaxFecha] = useState('')
@@ -90,7 +92,22 @@ export default function MiTurnoPage() {
             const pagoAcreditado =
                 data.turno.estadoPago === 'pagado_sena' ||
                 data.turno.estadoPago === 'pagado_total'
-            if (data.turno.estado === 'reprogramar' && !pagoAcreditado) {
+            const paramsUrl =
+                typeof window !== 'undefined'
+                    ? new URLSearchParams(window.location.search)
+                    : null
+            const vieneConLinkReprogramar =
+                paramsUrl?.get('accion') === 'reprogramar' ||
+                paramsUrl?.get('reprogramar') === '1'
+            if (vieneConLinkReprogramar) setAccionReprogramarUrl(true)
+
+            const puedeReprogramarAuto =
+                data.turno.estado === 'reprogramar' ||
+                (vieneConLinkReprogramar &&
+                    !pagoAcreditado &&
+                    ['pendiente', 'confirmado'].includes(data.turno.estado))
+
+            if (puedeReprogramarAuto) {
                 setMostrarReprogramar(true)
             }
             setLoading(false)
@@ -100,9 +117,9 @@ export default function MiTurnoPage() {
         }
     }, [codigo])
 
-    const cargarDisponibilidad = useCallback(async () => {
+    const cargarDisponibilidad = useCallback(async (meses = 2) => {
         const h = getHoyArgentina()
-        const m = getFinMesSiguienteArgentina()
+        const m = getFinMesesSiguientesArgentina(meses)
         setHoy(h)
         setMaxFecha(m)
         setLoadingCalendario(true)
@@ -127,22 +144,27 @@ export default function MiTurnoPage() {
             if (
                 [
                     'reservas',
+                    'reserva_nueva',
                     'reserva_actualizada',
                     'reserva_eliminada',
+                    'config',
                     'gift_card_actualizada'
                 ].includes(evento.tipo)
             ) {
                 cargarTurno()
+                if (mostrarReprogramar) {
+                    cargarDisponibilidad(turno?.mesesVisibles || 2)
+                }
             }
         })
         return () => unsub()
-    }, [cargarTurno])
+    }, [cargarTurno, cargarDisponibilidad, mostrarReprogramar, turno?.mesesVisibles])
 
     useEffect(() => {
         if (mostrarReprogramar && Object.keys(disponibilidad).length === 0) {
-            cargarDisponibilidad()
+            cargarDisponibilidad(turno?.mesesVisibles || 2)
         }
-    }, [mostrarReprogramar, disponibilidad, cargarDisponibilidad])
+    }, [mostrarReprogramar, disponibilidad, cargarDisponibilidad, turno?.mesesVisibles])
 
     // Cuenta regresiva en vivo para la ventana de 10 minutos cuando el turno está PENDIENTE
     useEffect(() => {
@@ -303,7 +325,20 @@ export default function MiTurnoPage() {
                     </div>
 
                     {/* Estado del turno */}
-                    {turno.estado === 'pendiente' && (
+                    {turno.estado === 'reprogramar' ||
+                    (accionReprogramarUrl &&
+                        mostrarReprogramar &&
+                        ['pendiente', 'confirmado'].includes(turno.estado)) ? (
+                        <div className="bg-indigo-50 border border-indigo-200 rounded-2xl p-4 mb-6">
+                            <p className="text-indigo-900 font-bold text-base mb-1">
+                                🔄 Reprogramación de Turno
+                            </p>
+                            <p className="text-xs text-indigo-800 leading-relaxed">
+                                {turno.motivoReprogramacion ||
+                                    'Habilitamos este enlace para que puedas elegir sin costo un nuevo día y horario disponible en nuestra agenda en vivo.'}
+                            </p>
+                        </div>
+                    ) : turno.estado === 'pendiente' ? (
                         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-6">
                             <div className="flex items-center justify-between gap-2 mb-1">
                                 <span className="text-amber-800 font-bold text-sm flex items-center gap-1.5">
@@ -321,9 +356,7 @@ export default function MiTurnoPage() {
                                 que tengas que hacer nada más.
                             </p>
                         </div>
-                    )}
-
-                    {turno.estado === 'confirmado' && (
+                    ) : turno.estado === 'confirmado' ? (
                         <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 mb-6">
                             <p className="text-emerald-800 font-bold text-base flex items-center gap-2">
                                 ✅ ¡Tu turno está confirmado!
@@ -332,19 +365,7 @@ export default function MiTurnoPage() {
                                 Te esperamos en el salón. Recordá asistir puntual.
                             </p>
                         </div>
-                    )}
-
-                    {turno.estado === 'reprogramar' && (
-                        <div className="bg-indigo-50 border border-indigo-200 rounded-2xl p-4 mb-6">
-                            <p className="text-indigo-900 font-bold text-base mb-1">
-                                🔄 Necesitamos reprogramar tu turno
-                            </p>
-                            <p className="text-xs text-indigo-800 leading-relaxed">
-                                {turno.motivoReprogramacion ||
-                                    'Surgió un imprevisto en el salón. Por favor elegí el nuevo día y horario que te quede más cómodo a continuación.'}
-                            </p>
-                        </div>
-                    )}
+                    ) : null}
 
                     {turno.estado === 'completado' && (
                         <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 mb-6">
@@ -419,24 +440,26 @@ export default function MiTurnoPage() {
                         </p>
                     )}
 
-                    <PlanillaSaludWidget
-                        codigoTurno={codigo}
-                        nombre={turno.nombre}
-                        initialCompletada={turno.planillaSaludCompletada}
-                        initialActualizadaEn={turno.planillaSaludActualizadaEn}
-                        className="mb-6"
-                    />
+                    {!mostrarReprogramar && (
+                        <PlanillaSaludWidget
+                            codigoTurno={codigo}
+                            nombre={turno.nombre}
+                            initialCompletada={turno.planillaSaludCompletada}
+                            initialActualizadaEn={turno.planillaSaludActualizadaEn}
+                            className="mb-6"
+                        />
+                    )}
 
                     <div className="grid grid-cols-2 gap-3 mb-6">
                         <div className="bg-stone-50 border border-stone-200/80 rounded-2xl p-4">
                             <p className="text-[11px] font-bold uppercase tracking-wider text-stone-400 mb-1">
-                                📅 Fecha
+                                {mostrarReprogramar ? '📅 Fecha actual' : '📅 Fecha'}
                             </p>
                             <p className="text-lg font-black text-stone-800">{fechaLatam}</p>
                         </div>
                         <div className="bg-stone-50 border border-stone-200/80 rounded-2xl p-4">
                             <p className="text-[11px] font-bold uppercase tracking-wider text-stone-400 mb-1">
-                                ⏰ Horario (
+                                {mostrarReprogramar ? '⏰ Horario actual' : '⏰ Horario'} (
                                 {formatearDuracionLegible(
                                     (turno.intervaloMinutos || 90) *
                                         (turno.ocupaBloqueSiguiente ? 2 : 1)
@@ -511,7 +534,7 @@ export default function MiTurnoPage() {
                                 disponibilidadPorDia={disponibilidad}
                                 hoy={hoy}
                                 maxFecha={maxFecha}
-                                mesesVisibles={2}
+                                mesesVisibles={turno.mesesVisibles || 2}
                                 loading={loadingCalendario}
                             />
 
@@ -522,10 +545,32 @@ export default function MiTurnoPage() {
                                         {nuevaFecha.split('-').reverse().join('/')}:
                                     </p>
                                     <div className="grid grid-cols-3 gap-2">
-                                        {infoDiaNuevo.horariosBase.map(h => {
-                                            const ocupado = infoDiaNuevo.ocupados.some(
+                                        {infoDiaNuevo.horariosBase.map((h, idx) => {
+                                            const ocupadoDirecto = infoDiaNuevo.ocupados.some(
                                                 o => o.horario.substring(0, 5) === h
                                             )
+                                            let pasadoHoy = false
+                                            if (nuevaFecha === hoy) {
+                                                const ahoraArg = getPartesAhoraArgentina()
+                                                const [hh, mm] = h.split(':').map(Number)
+                                                pasadoHoy =
+                                                    hh * 60 + mm <=
+                                                    ahoraArg.hour * 60 + ahoraArg.minute
+                                            }
+                                            let sinBloqueContiguo = false
+                                            if (turno.ocupaBloqueSiguiente) {
+                                                const sig = infoDiaNuevo.horariosBase[idx + 1]
+                                                if (
+                                                    !sig ||
+                                                    infoDiaNuevo.ocupados.some(
+                                                        o => o.horario.substring(0, 5) === sig
+                                                    )
+                                                ) {
+                                                    sinBloqueContiguo = true
+                                                }
+                                            }
+                                            const ocupado =
+                                                ocupadoDirecto || pasadoHoy || sinBloqueContiguo
                                             const sel = nuevoHorario === h
                                             return (
                                                 <button
@@ -562,6 +607,16 @@ export default function MiTurnoPage() {
                                 </div>
                             )}
                         </div>
+                    )}
+
+                    {mostrarReprogramar && (
+                        <PlanillaSaludWidget
+                            codigoTurno={codigo}
+                            nombre={turno.nombre}
+                            initialCompletada={turno.planillaSaludCompletada}
+                            initialActualizadaEn={turno.planillaSaludActualizadaEn}
+                            className="mb-6"
+                        />
                     )}
 
                     {/* Acciones del cliente */}
@@ -601,9 +656,9 @@ export default function MiTurnoPage() {
                             (turno.estadoPago === 'pagado_sena' ||
                             turno.estadoPago === 'pagado_total' ? (
                                 <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-xs text-emerald-900 font-medium text-center">
-                                    💳 Tu turno ya registra un pago acreditado. Si necesitás
-                                    reprogramar o cancelar, por favor coordiná directamente por
-                                    WhatsApp.
+                                    {turno.estado === 'reprogramar'
+                                        ? '💳 Tu pago / Gift Card se mantiene intacto al confirmar el nuevo horario arriba. Si preferís cancelar, coordiná directamente por WhatsApp.'
+                                        : '💳 Tu turno ya registra un pago acreditado. Si necesitás reprogramar o cancelar, por favor coordiná directamente por WhatsApp.'}
                                 </div>
                             ) : (
                                 <>

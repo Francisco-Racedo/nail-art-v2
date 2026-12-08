@@ -519,25 +519,45 @@ export default function TurnoModal({
         if (tipo === 'reprogramar') {
             const fechaAntLatam = (modalData.fecha || '').split('-').reverse().join('/')
             const horaAnt = (modalData.hora || '').substring(0, 5)
-            const cambioAnterior =
-                fechaAntLatam && (fechaAntLatam !== fechaLatam || horaAnt !== horaFinal.substring(0, 5))
-                    ? `\n• *Turno anterior:* ${fechaAntLatam} a las ${horaAnt} hs`
-                    : ''
-            text = renderizarPlantillaWhatsApp(
-                'reprogramacion_turno',
-                {
-                    nombre: nombreCliente,
-                    negocio: nombreNegocio,
-                    cambio_anterior: cambioAnterior,
-                    fecha: fechaLatam,
-                    horario: horaFinal,
-                    servicio: srvLimpio,
-                    direccion: direccionSalon,
-                    link: linkSeguimiento,
-                    firma
-                },
-                plantillasCustom
+            const linkReprogramar = `${linkSeguimiento}?accion=reprogramar`
+            const fechaOHoraCambio = Boolean(
+                fechaAntLatam &&
+                    (fechaAntLatam !== fechaLatam || horaAnt !== horaFinal.substring(0, 5))
             )
+
+            if (fechaOHoraCambio) {
+                const cambioAnterior = `\n• *Turno anterior:* ${fechaAntLatam} a las ${horaAnt} hs`
+                text = renderizarPlantillaWhatsApp(
+                    'reprogramacion_turno',
+                    {
+                        nombre: nombreCliente,
+                        negocio: nombreNegocio,
+                        cambio_anterior: cambioAnterior,
+                        fecha: fechaLatam,
+                        horario: horaFinal,
+                        servicio: srvLimpio,
+                        direccion: direccionSalon,
+                        link: linkReprogramar,
+                        firma
+                    },
+                    plantillasCustom
+                )
+            } else {
+                // La dueña envía el link para que la propia clienta elija un nuevo día y horario disponible
+                text = renderizarPlantillaWhatsApp(
+                    'imprevisto_masivo',
+                    {
+                        nombre: nombreCliente,
+                        negocio: nombreNegocio,
+                        servicio: srvLimpio,
+                        fecha_anterior: fechaLatam,
+                        horario_anterior: horaFinal.substring(0, 5),
+                        link: linkReprogramar,
+                        firma
+                    },
+                    plantillasCustom
+                )
+            }
         } else if (tipo === 'recordatorio_24h') {
             const adicRecTxt =
                 adicionalesSel.length > 0
@@ -1401,20 +1421,43 @@ export default function TurnoModal({
                                         </button>
                                     ))}
 
-                                {/* 3. LINK PARA REPROGRAMAR: Visible en PENDIENTE, CONFIRMADO y REPROGRAMAR (bloqueado cuando ya está en reprogramar) */}
+                                {/* 3. LINK PARA REPROGRAMAR: Visible en PENDIENTE, CONFIRMADO y REPROGRAMAR */}
                                 {(modalData.estado === 'pendiente' ||
                                     modalData.estado === 'confirmado' ||
                                     modalData.estado === 'reprogramar') &&
                                     (modalData.estado === 'reprogramar' ? (
-                                        <button
-                                            type="button"
-                                            disabled
-                                            title="Ya se envió el link de reprogramación a la clienta"
-                                            className="flex-1 min-w-[180px] flex items-center justify-center gap-2 bg-indigo-100/90 text-indigo-800 border border-indigo-300 font-bold py-2.5 px-4 rounded-xl text-xs cursor-not-allowed select-none"
-                                        >
-                                            <CheckCircle2 className="w-3.5 h-3.5 text-indigo-700" />
-                                            Link Reprogramar Enviado ✓
-                                        </button>
+                                        <div className="flex-1 min-w-[220px] flex items-center gap-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    iniciarAccionWpp(
+                                                        'reprogramar',
+                                                        'Reenviar Link para Reprogramar'
+                                                    )
+                                                }
+                                                title="Volver a enviar el enlace de reprogramación por WhatsApp"
+                                                className="flex-1 flex items-center justify-center gap-1.5 bg-indigo-100/90 hover:bg-indigo-200/80 text-indigo-900 border border-indigo-300 font-bold py-2.5 px-3 rounded-xl text-xs transition cursor-pointer"
+                                            >
+                                                <CheckCircle2 className="w-3.5 h-3.5 text-indigo-700 shrink-0" />
+                                                Link Enviado ✓ (Reenviar)
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    const cod = parseReservaMeta(
+                                                        modalData.mp_preference_id,
+                                                        modalData.id
+                                                    ).codigo
+                                                    const urlRep = `${getOrigin()}/mi-turno/${cod}?accion=reprogramar`
+                                                    navigator.clipboard?.writeText(urlRep).catch(() => {})
+                                                    toast.success('Enlace de reprogramación copiado ✓')
+                                                }}
+                                                title="Copiar enlace directo de reprogramación"
+                                                className="px-3 py-2.5 rounded-xl bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold text-xs transition cursor-pointer shrink-0"
+                                            >
+                                                Copiar link
+                                            </button>
+                                        </div>
                                     ) : (
                                         <button
                                             type="button"

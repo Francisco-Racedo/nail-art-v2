@@ -946,7 +946,7 @@ export default function AgendaCalendar({
 
     const armarWppAvisoCola = (a: AvisoReprogramacionCliente) => {
         const origin = typeof window !== 'undefined' ? window.location.origin : ''
-        const link = `${origin}/mi-turno/${a.codigo}`
+        const link = `${origin}/mi-turno/${a.codigo}?accion=reprogramar`
         const fAnt = a.fechaAnterior.split('-').reverse().join('/')
         const srv = a.servicio.split('(')[0].trim()
         const nombreNeg = config?.nombre_negocio || 'Pintaditas Nails'

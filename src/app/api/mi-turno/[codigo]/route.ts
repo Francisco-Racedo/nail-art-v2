@@ -197,8 +197,14 @@ export async function PATCH(
             )
         }
 
-        // AUD-01: Bloquear modificación o cancelación autogestionada si el turno ya registra pago acreditado
-        if (reserva.estado_pago === 'pagado_sena' || reserva.estado_pago === 'pagado_total') {
+        // AUD-01: Bloquear cancelación/modificación autogestionada si ya registra pago acreditado,
+        // EXCEPTO cuando la propia dueña habilitó explícitamente la reprogramación (estado === 'reprogramar')
+        const tienePagoAcreditado =
+            reserva.estado_pago === 'pagado_sena' || reserva.estado_pago === 'pagado_total'
+        const reprogramacionHabilitadaPorDuena =
+            accion === 'reprogramar' && estadoActual === 'reprogramar'
+
+        if (tienePagoAcreditado && !reprogramacionHabilitadaPorDuena) {
             return NextResponse.json(
                 {
                     error: 'Este turno ya cuenta con un pago acreditado y no puede modificarse ni cancelarse desde la web. Por favor escribinos por WhatsApp para coordinar cualquier cambio.'

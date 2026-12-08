@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect, useState, useCallback } from 'react'
+import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import { toast, Toaster } from 'sonner'
@@ -65,6 +65,8 @@ export default function MiTurnoPage() {
     // Estado para reprogramación autogestionada por el cliente
     const [accionReprogramarUrl, setAccionReprogramarUrl] = useState(false)
     const [mostrarReprogramar, setMostrarReprogramar] = useState(false)
+    const yaEvaluoQueryUrlRef = useRef(false)
+    const estadoPrevioRef = useRef<string | null>(null)
     const [hoy, setHoy] = useState('')
     const [maxFecha, setMaxFecha] = useState('')
     const [disponibilidad, setDisponibilidad] = useState<Record<string, DisponibilidadDia>>({})
@@ -88,27 +90,47 @@ export default function MiTurnoPage() {
                 setLoading(false)
                 return
             }
+            const prevEstado = estadoPrevioRef.current
+            estadoPrevioRef.current = data.turno.estado
             setTurno(data.turno)
-            const pagoAcreditado =
-                data.turno.estadoPago === 'pagado_sena' ||
-                data.turno.estadoPago === 'pagado_total'
-            const paramsUrl =
-                typeof window !== 'undefined'
-                    ? new URLSearchParams(window.location.search)
-                    : null
-            const vieneConLinkReprogramar =
-                paramsUrl?.get('accion') === 'reprogramar' ||
-                paramsUrl?.get('reprogramar') === '1'
-            if (vieneConLinkReprogramar) setAccionReprogramarUrl(true)
 
-            const puedeReprogramarAuto =
-                data.turno.estado === 'reprogramar' ||
-                (vieneConLinkReprogramar &&
-                    !pagoAcreditado &&
-                    ['pendiente', 'confirmado'].includes(data.turno.estado))
-
-            if (puedeReprogramarAuto) {
+            // Si el turno pasó en vivo de pendiente a confirmado (por la dueña o auto-confirmación), cerrar modo reprogramar y avisar
+            if (prevEstado === 'pendiente' && data.turno.estado === 'confirmado') {
+                setAccionReprogramarUrl(false)
+                setMostrarReprogramar(false)
+                toast.success(
+                    data.turno.reprogramado
+                        ? '✅ ¡Tu turno reprogramado fue confirmado por el salón!'
+                        : '✅ ¡Tu turno fue confirmado por el salón!'
+                )
+            } else if (
+                ['completado', 'cancelado', 'rechazado', 'ausente'].includes(data.turno.estado)
+            ) {
+                setAccionReprogramarUrl(false)
+                setMostrarReprogramar(false)
+            } else if (data.turno.estado === 'reprogramar') {
                 setMostrarReprogramar(true)
+            } else if (!yaEvaluoQueryUrlRef.current) {
+                yaEvaluoQueryUrlRef.current = true
+                const pagoAcreditado =
+                    data.turno.estadoPago === 'pagado_sena' ||
+                    data.turno.estadoPago === 'pagado_total'
+                const paramsUrl =
+                    typeof window !== 'undefined'
+                        ? new URLSearchParams(window.location.search)
+                        : null
+                const vieneConLinkReprogramar =
+                    paramsUrl?.get('accion') === 'reprogramar' ||
+                    paramsUrl?.get('reprogramar') === '1'
+                if (
+                    vieneConLinkReprogramar &&
+                    !data.turno.reprogramado &&
+                    !pagoAcreditado &&
+                    ['pendiente', 'confirmado'].includes(data.turno.estado)
+                ) {
+                    setAccionReprogramarUrl(true)
+                    setMostrarReprogramar(true)
+                }
             }
             setLoading(false)
         } catch {
@@ -227,12 +249,19 @@ export default function MiTurnoPage() {
                 setProcesando(false)
                 return
             }
-            toast.success('¡Tu turno fue reprogramado con éxito!', { id: toastId })
+            toast.success('¡Tu reprogramación fue enviada! Aguardá la confirmación del salón.', {
+                id: toastId
+            })
+            yaEvaluoQueryUrlRef.current = true
+            setAccionReprogramarUrl(false)
             setMostrarReprogramar(false)
             setNuevaFecha('')
             setNuevoHorario('')
+            if (typeof window !== 'undefined' && window.location.search) {
+                window.history.replaceState(null, '', window.location.pathname)
+            }
             await cargarTurno()
-            await cargarDisponibilidad()
+            await cargarDisponibilidad(turno?.mesesVisibles || 2)
         } catch {
             toast.error('Error de conexión', { id: toastId })
         }

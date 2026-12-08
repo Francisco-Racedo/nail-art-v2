@@ -170,6 +170,10 @@ export default function TurnoModal({
     // 2. Estado de Fecha y Horario (Zona Horaria Argentina)
     const [nuevaFecha, setNuevaFecha] = useState(modalData.fecha)
     const [nuevoHorario, setNuevoHorario] = useState(modalData.hora)
+    useEffect(() => {
+        setNuevaFecha(modalData.fecha)
+        setNuevoHorario(modalData.hora)
+    }, [modalData.fecha, modalData.hora])
     const [horarioCustom, setHorarioCustom] = useState('')
     const [usarHorarioCustom, setUsarHorarioCustom] = useState(false)
     const [ocupadosDelDia, setOcupadosDelDia] = useState<
@@ -610,38 +614,60 @@ export default function TurnoModal({
                 plantillasCustom
             )
         } else {
-            const descTxt =
-                descuento > 0
-                    ? `\n🎁 *Beneficio aplicado:* ${descuento}% OFF (${motivoDescuento})`
-                    : ''
-            const adicTxt =
-                adicionalesSel.length > 0
-                    ? `\n✨ *Adicionales:* ${adicionalesSel
-                          .map(id => ADICIONALES_RAPIDOS.find(a => a.id === id)?.label)
-                          .filter(Boolean)
-                          .join(', ')}`
-                    : ''
+            const metaTurnoWpp = parseReservaMeta(modalData.mp_preference_id, modalData.id)
+            if (modalData.reprogramado && metaTurnoWpp.fechaOriginal) {
+                const fOrig = metaTurnoWpp.fechaOriginal.split('-').reverse().join('/')
+                const hOrig = (metaTurnoWpp.horarioOriginal || '').substring(0, 5)
+                const cambioAnterior = `\n• *Turno anterior:* ${fOrig}${hOrig ? ` a las ${hOrig} hs` : ''}`
+                text = renderizarPlantillaWhatsApp(
+                    'reprogramacion_turno',
+                    {
+                        nombre: nombreCliente,
+                        negocio: nombreNegocio,
+                        cambio_anterior: cambioAnterior,
+                        fecha: fechaLatam,
+                        horario: horaFinal,
+                        servicio: srvLimpio,
+                        direccion: direccionSalon,
+                        link: linkSeguimiento,
+                        firma
+                    },
+                    plantillasCustom
+                )
+            } else {
+                const descTxt =
+                    descuento > 0
+                        ? `\n🎁 *Beneficio aplicado:* ${descuento}% OFF (${motivoDescuento})`
+                        : ''
+                const adicTxt =
+                    adicionalesSel.length > 0
+                        ? `\n✨ *Adicionales:* ${adicionalesSel
+                              .map(id => ADICIONALES_RAPIDOS.find(a => a.id === id)?.label)
+                              .filter(Boolean)
+                              .join(', ')}`
+                        : ''
 
-            text = renderizarPlantillaWhatsApp(
-                'confirmacion_turno',
-                {
-                    nombre: nombreCliente,
-                    negocio: nombreNegocio,
-                    fecha: fechaLatam,
-                    horario: horaFinal,
-                    servicio: srvLimpio,
-                    adicionales: `${adicTxt}${descTxt}`,
-                    total:
-                        metodoPago === 'voucher'
-                            ? 'Cubierto por Gift Card 🎁'
-                            : `$${calculoPrecio.totalFinal.toLocaleString('es-AR')}`,
-                    pago_info: pagoInfo,
-                    direccion: direccionSalon,
-                    link: linkSeguimiento,
-                    firma
-                },
-                plantillasCustom
-            )
+                text = renderizarPlantillaWhatsApp(
+                    'confirmacion_turno',
+                    {
+                        nombre: nombreCliente,
+                        negocio: nombreNegocio,
+                        fecha: fechaLatam,
+                        horario: horaFinal,
+                        servicio: srvLimpio,
+                        adicionales: `${adicTxt}${descTxt}`,
+                        total:
+                            metodoPago === 'voucher'
+                                ? 'Cubierto por Gift Card 🎁'
+                                : `$${calculoPrecio.totalFinal.toLocaleString('es-AR')}`,
+                        pago_info: pagoInfo,
+                        direccion: direccionSalon,
+                        link: linkSeguimiento,
+                        firma
+                    },
+                    plantillasCustom
+                )
+            }
         }
 
         return {
@@ -1150,11 +1176,22 @@ export default function TurnoModal({
                                 📅 {modalData.fecha.split('-').reverse().join('/')} • 🕒{' '}
                                 {modalData.hora} hs (ARG)
                             </span>
-                            {modalData.reprogramado && (
-                                <span className="bg-indigo-100 text-indigo-700 border border-indigo-200 px-2.5 py-1 rounded-full text-xs font-bold">
-                                    🔄 Reprogramado
-                                </span>
-                            )}
+                            {modalData.reprogramado && (() => {
+                                const metaRep = parseReservaMeta(
+                                    modalData.mp_preference_id,
+                                    modalData.id
+                                )
+                                const fAnt = metaRep.fechaOriginal
+                                    ? metaRep.fechaOriginal.split('-').reverse().join('/')
+                                    : ''
+                                const hAnt = (metaRep.horarioOriginal || '').substring(0, 5)
+                                return (
+                                    <span className="bg-indigo-100 text-indigo-800 border border-indigo-300 px-2.5 py-1 rounded-full text-xs font-bold">
+                                        🔄 Reprogramado
+                                        {fAnt ? ` (antes: ${fAnt}${hAnt ? ` · ${hAnt} hs` : ''})` : ''}
+                                    </span>
+                                )
+                            })()}
                             {historialCliente && (
                                 <span className="bg-white text-stone-700 border border-stone-200 px-2.5 py-1 rounded-full text-xs font-semibold">
                                     ⭐ {historialCliente.completados} servicios realizados
@@ -1378,17 +1415,24 @@ export default function TurnoModal({
                                 📲 Enviar aviso directo por WhatsApp a {nombreCliente}:
                             </p>
                             <div className="flex flex-wrap items-center gap-2.5">
-                                {/* 1. CONFIRMAR TURNO: Solo visible cuando el turno está PENDIENTE */}
+                                {/* 1. CONFIRMAR TURNO / CONFIRMAR REPROGRAMACIÓN: Visible cuando el turno está PENDIENTE */}
                                 {modalData.estado === 'pendiente' && (
                                     <button
                                         type="button"
                                         onClick={() =>
-                                            iniciarAccionWpp('confirmacion', 'Confirmar Turno')
+                                            iniciarAccionWpp(
+                                                'confirmacion',
+                                                modalData.reprogramado
+                                                    ? 'Confirmar Reprogramación'
+                                                    : 'Confirmar Turno'
+                                            )
                                         }
                                         className="flex-1 min-w-[180px] flex items-center justify-center gap-2 bg-[#25D366] hover:bg-[#20b857] text-white font-bold py-2.5 px-4 rounded-xl text-xs shadow-sm transition cursor-pointer"
                                     >
                                         <Send className="w-3.5 h-3.5" />
-                                        Confirmar Turno
+                                        {modalData.reprogramado
+                                            ? 'Confirmar Reprogramación'
+                                            : 'Confirmar Turno'}
                                     </button>
                                 )}
 

@@ -304,7 +304,18 @@ export default function MiTurnoPage() {
     }
 
     const wppPayload = () => {
-        const msg = `Hola! Soy *${turno.nombre}*. Te escribo por mi turno de *${turno.servicio.split('(')[0].trim()}* del día *${fechaLatam}* a las *${turno.horario} hs* (Código: ${turno.codigo}). 💅`
+        const srvLimpio = turno.servicio.split('(')[0].trim()
+        const fechaOrigLatam = turno.fechaOriginal
+            ? turno.fechaOriginal.split('-').reverse().join('/')
+            : ''
+        const horaOrig = turno.horarioOriginal ? turno.horarioOriginal.substring(0, 5) : ''
+        const textoAnterior =
+            fechaOrigLatam && horaOrig
+                ? ` (antes: ${fechaOrigLatam} a las ${horaOrig} hs)`
+                : ''
+        const msg = turno.reprogramado
+            ? `¡Hola! Soy *${turno.nombre}* 🌸. Acabo de *reprogramar* mi turno de *${srvLimpio}*${textoAnterior} para el día *${fechaLatam}* a las *${turno.horario} hs* (Código: ${turno.codigo}). ¿Me confirmás el cambio? 💅✨`
+            : `¡Hola! Soy *${turno.nombre}* 🌸. Te escribo por mi turno de *${srvLimpio}* del día *${fechaLatam}* a las *${turno.horario} hs* (Código: ${turno.codigo}). 💅`
         return {
             url: construirUrlWhatsApp(turno.whatsappNumero || '5493813013850', msg),
             texto: msg
@@ -341,26 +352,48 @@ export default function MiTurnoPage() {
                     ) : turno.estado === 'pendiente' ? (
                         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-6">
                             <div className="flex items-center justify-between gap-2 mb-1">
-                                <span className="text-amber-800 font-bold text-sm flex items-center gap-1.5">
-                                    ⏳ Pendiente de confirmación
+                                <span className="text-amber-900 font-bold text-sm flex items-center gap-1.5">
+                                    {turno.reprogramado
+                                        ? '🔄 ¡Reprogramación enviada! Pendiente de confirmación'
+                                        : '⏳ Pendiente de confirmación'}
                                 </span>
                                 {segundosRestantes !== null && (
-                                    <span className="bg-amber-200/80 text-amber-900 font-mono font-bold text-xs px-2.5 py-1 rounded-full">
+                                    <span className="bg-amber-200/80 text-amber-900 font-mono font-bold text-xs px-2.5 py-1 rounded-full shrink-0">
                                         {fmtCountdown(segundosRestantes)}
                                     </span>
                                 )}
                             </div>
+                            {turno.reprogramado && turno.fechaOriginal && (
+                                <p className="text-xs font-bold text-indigo-800 bg-white/80 border border-amber-200 rounded-xl px-3 py-1.5 my-2">
+                                    📅 Cambio: del{' '}
+                                    {turno.fechaOriginal.split('-').reverse().join('/')}{' '}
+                                    {turno.horarioOriginal ? `${turno.horarioOriginal} hs` : ''} → al{' '}
+                                    {fechaLatam} {turno.horario} hs
+                                </p>
+                            )}
                             <p className="text-xs text-amber-800/90 leading-relaxed">
-                                Tu horario ya está reservado. Se confirmará automáticamente en un
-                                máximo de <strong>{turno.minutosConfirmacion} minutos</strong> sin
-                                que tengas que hacer nada más.
+                                {turno.reprogramado
+                                    ? `Tu nuevo horario ya quedó reservado y avisamos al salón. Se confirmará en un máximo de `
+                                    : `Tu horario ya está reservado. Se confirmará automáticamente en un máximo de `}
+                                <strong>{turno.minutosConfirmacion} minutos</strong> sin que tengas
+                                que hacer nada más.
                             </p>
                         </div>
                     ) : turno.estado === 'confirmado' ? (
                         <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 mb-6">
                             <p className="text-emerald-800 font-bold text-base flex items-center gap-2">
-                                ✅ ¡Tu turno está confirmado!
+                                {turno.reprogramado
+                                    ? '✅ ¡Tu turno reprogramado está confirmado!'
+                                    : '✅ ¡Tu turno está confirmado!'}
                             </p>
+                            {turno.reprogramado && turno.fechaOriginal && (
+                                <p className="text-xs font-semibold text-emerald-900 mt-1">
+                                    🔄 Reprogramado desde el{' '}
+                                    {turno.fechaOriginal.split('-').reverse().join('/')}{' '}
+                                    {turno.horarioOriginal ? `${turno.horarioOriginal} hs` : ''} →
+                                    nuevo horario: <strong>{fechaLatam} a las {turno.horario} hs</strong>.
+                                </p>
+                            )}
                             <p className="text-xs text-emerald-700 mt-1">
                                 Te esperamos en el salón. Recordá asistir puntual.
                             </p>

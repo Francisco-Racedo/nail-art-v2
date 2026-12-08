@@ -87,10 +87,10 @@ export async function GET(
             return !ocupadoSet.has(horariosBase[idx + 1])
         }
 
-        // Prioridad 1: mismo horario en días cercanos posteriores
+        // Prioridad 1: mismo horario en días cercanos posteriores (nunca el mismo día/horario que se reprograma)
         for (const [f, info] of Object.entries(dias)) {
             if (f < baseFecha || info.cerrado) continue
-            if (f === reserva.fecha && estadoEfectivo !== 'reprogramar') continue
+            if (f === reserva.fecha) continue
             const ocupadoSet = new Set(info.ocupados.map(o => o.horario.substring(0, 5)))
             if (slotDisponibleParaTurno(info.horariosBase, ocupadoSet, horaPreferida)) {
                 sugerencias.push({ fecha: f, horario: horaPreferida, mismoHorario: true })
@@ -249,6 +249,7 @@ export async function PATCH(
             })
             if (syncedCancel) await notificarCambioServidor('gift_card_actualizada')
 
+            await notificarCambioServidor('reserva_actualizada')
             await notificarCambioServidor('reservas')
             revalidatePath('/admin/dashboard')
             return NextResponse.json({ success: true, estado: 'cancelado' })
@@ -350,24 +351,25 @@ export async function PATCH(
                 )
             }
 
-            const veniaDeImprevisto = meta.subEstado === 'reprogramar'
-            const nuevoEstadoDB = veniaDeImprevisto ? 'confirmado' : reserva.estado
+            // Al reprogramar la clienta desde /mi-turno, el turno pasa a PENDIENTE para que la dueña
+            // reciba la alerta y pueda confirmar la reprogramación (o se auto-confirme tras el plazo configurado).
+            const nuevoEstadoDB = 'pendiente'
 
             const nuevoMeta = {
                 ...meta,
+                createdAt: nowIso,
                 subEstado: undefined,
-                fechaOriginal: meta.fechaOriginal || reserva.fecha,
-                horarioOriginal: meta.horarioOriginal || (reserva.horario || '').substring(0, 5),
-                ...(veniaDeImprevisto
-                    ? { confirmadoEn: meta.confirmadoEn || nowIso, confirmadoPor: 'cliente' as const }
-                    : {}),
+                confirmadoEn: undefined,
+                confirmadoPor: undefined,
+                fechaOriginal: reserva.fecha,
+                horarioOriginal: (reserva.horario || '').substring(0, 5),
                 historial: [
                     ...(meta.historial || []),
                     {
                         fecha: nowIso,
                         accion: 'reprogramado_cliente',
                         actor: 'cliente' as const,
-                        detalle: `Movido de ${reserva.fecha} ${(reserva.horario || '').substring(0, 5)} a ${nuevaFecha} ${nuevoHorario}`
+                        detalle: `Reprogramado por la clienta de ${reserva.fecha} ${(reserva.horario || '').substring(0, 5)} a ${nuevaFecha} ${nuevoHorario} (pendiente de confirmación)`
                     }
                 ]
             }
@@ -404,6 +406,7 @@ export async function PATCH(
             })
             if (syncedReprog) await notificarCambioServidor('gift_card_actualizada')
 
+            await notificarCambioServidor('reserva_actualizada')
             await notificarCambioServidor('reservas')
             revalidatePath('/admin/dashboard')
 

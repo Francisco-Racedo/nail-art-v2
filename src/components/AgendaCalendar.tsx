@@ -260,8 +260,15 @@ export default function AgendaCalendar({
         if (!actualizada) return
         const nuevoEstadoEfectivo = getEstadoEfectivo(actualizada)
         const meta = parseReservaMeta(actualizada.mp_preference_id, actualizada.id)
+        const nuevaHoraClean = (actualizada.horario || '')
+            .replace(/^~/, '')
+            .split('#')[0]
+            .substring(0, 5)
         if (
             nuevoEstadoEfectivo !== modalData.estado ||
+            actualizada.fecha !== modalData.fecha ||
+            nuevaHoraClean !== (modalData.hora || '').substring(0, 5) ||
+            actualizada.reprogramado !== modalData.reprogramado ||
             actualizada.notificacion_enviada !== modalData.notificacion_enviada ||
             actualizada.mp_preference_id !== modalData.mp_preference_id
         ) {
@@ -269,6 +276,8 @@ export default function AgendaCalendar({
                 prev
                     ? {
                           ...prev,
+                          fecha: actualizada.fecha,
+                          hora: nuevaHoraClean,
                           estado: nuevoEstadoEfectivo,
                           notificacion_enviada: actualizada.notificacion_enviada,
                           reprogramado: actualizada.reprogramado,

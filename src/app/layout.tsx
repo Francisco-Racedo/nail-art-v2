@@ -24,26 +24,60 @@ export const viewport: Viewport = {
 
 export async function generateMetadata(): Promise<Metadata> {
   const cfg = await getConfigCompleta()
-  const nombre = (cfg.nombre_negocio || "Pintaditas Nails").toUpperCase()
+  const nombre = (cfg.nombre_negocio || "Pintaditas Nails Art").toUpperCase()
   const tituloCompleto = `${nombre} | MANICURA PROFESIONAL EN LULES, TUCUMÁN`
   const descripcion =
     "Especialistas en Esmaltado Semipermanente, Capping Gel, Polygel, Soft Gel y Nail Art en Lules. Reservá tu turno online."
+  const baseUrlRaw =
+    process.env.NEXT_PUBLIC_APP_URL ||
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    "https://pintaditas-nails.vercel.app"
+  const metadataBase = new URL(
+    baseUrlRaw.startsWith("http") ? baseUrlRaw : `https://${baseUrlRaw}`
+  )
 
   return {
+    metadataBase,
     title: tituloCompleto,
     description: descripcion,
     manifest: "/manifest.json",
+    icons: {
+      icon: [
+        { url: "/favicon.ico", sizes: "any" },
+        { url: "/icon-192.png", type: "image/png", sizes: "192x192" },
+      ],
+      shortcut: "/favicon.ico",
+      apple: [
+        { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+      ],
+    },
     openGraph: {
       title: tituloCompleto,
       description: descripcion,
-      siteName: cfg.nombre_negocio || "Pintaditas Nails",
+      url: metadataBase.toString(),
+      siteName: cfg.nombre_negocio || "Pintaditas Nails Art",
       locale: "es_AR",
       type: "website",
+      images: [
+        {
+          url: "/og-logo.jpg",
+          width: 800,
+          height: 800,
+          alt: `${cfg.nombre_negocio || "Pintaditas Nails Art"} — Logo Oficial`,
+          type: "image/jpeg",
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: tituloCompleto,
+      description: descripcion,
+      images: ["/og-logo.jpg"],
     },
     appleWebApp: {
       capable: true,
       statusBarStyle: "default",
-      title: cfg.nombre_negocio || "Pintaditas Nails",
+      title: cfg.nombre_negocio || "Pintaditas Nails Art",
     },
   }
 }

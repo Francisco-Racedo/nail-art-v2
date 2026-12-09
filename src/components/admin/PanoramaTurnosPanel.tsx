@@ -29,6 +29,7 @@ import {
     getHoyUTC3
 } from './agendaTypes'
 import {
+    esTurnoActivoEnGrilla,
     getHorariosDelDia,
     obtenerLabelsAdicionales,
     normalizarCelular,
@@ -338,6 +339,10 @@ export default function PanoramaTurnosPanel({
                 h => !bloquesOcupados.has(h)
             )
 
+            const turnosReservadosCount = turnosActivos.filter(r =>
+                esTurnoActivoEnGrilla(r)
+            ).length
+
             const esDiaHabilOConTurnos = !cerradoConfig || turnosActivos.length > 0
 
             return {
@@ -358,6 +363,7 @@ export default function PanoramaTurnosPanel({
                 horariosHabilitados,
                 horariosLibres,
                 bloquesOcupadosCount: bloquesOcupados.size,
+                turnosReservadosCount,
                 turnosActivos
             }
         })
@@ -393,12 +399,15 @@ export default function PanoramaTurnosPanel({
             }
 
             for (const r of d.turnosActivos) {
-                totalTurnos += 1
                 const ef = getEstadoEfectivo(r)
+                if (ef === 'reprogramar') {
+                    aReprogramar += 1
+                    continue
+                }
+                totalTurnos += 1
                 if (ef === 'confirmado') confirmados += 1
                 else if (ef === 'pendiente') pendientes += 1
                 else if (ef === 'completado') completados += 1
-                else if (ef === 'reprogramar') aReprogramar += 1
 
                 if (r.notificacion_enviada) recordatoriosEnviados += 1
                 else if (ef === 'pendiente' || ef === 'confirmado') {
@@ -689,7 +698,7 @@ export default function PanoramaTurnosPanel({
                     <div className="flex items-center gap-2 overflow-x-auto pb-1.5">
                         {diasAnalizados.map(d => {
                             const seleccionado = diaFoco === d.fechaStr
-                            const cant = d.turnosActivos.length
+                            const cant = d.turnosReservadosCount
                             const esDomingoActivo = d.isSunday && d.esDiaHabilOConTurnos
 
                             let cardCls =
@@ -879,8 +888,8 @@ export default function PanoramaTurnosPanel({
 
                                     <div className="flex flex-wrap items-center gap-2">
                                         <span className="px-2.5 py-1 rounded-xl text-xs font-black bg-stone-900 text-white">
-                                            {d.turnosActivos.length}{' '}
-                                            {d.turnosActivos.length === 1
+                                            {d.turnosReservadosCount}{' '}
+                                            {d.turnosReservadosCount === 1
                                                 ? 'turno reservado'
                                                 : 'turnos reservados'}
                                         </span>
@@ -1005,7 +1014,7 @@ export default function PanoramaTurnosPanel({
                                                                             🏆 12° Servicio
                                                                         </span>
                                                                     )}
-                                                                    {r.reprogramado && (
+                                                                    {r.reprogramado && ef !== 'reprogramar' && (
                                                                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
                                                                             🔄 Reprogramado
                                                                         </span>

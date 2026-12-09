@@ -2,8 +2,10 @@ import React from 'react'
 import { ChevronLeft, ChevronRight, CalendarDays } from 'lucide-react'
 import { Reserva, formatDateStr, getEstadoEfectivo, getHoyUTC3 } from './agendaTypes'
 import {
+    esTurnoActivoEnGrilla,
     getHorariosDelDia,
     HorarioSemanal,
+    parseReservaMeta,
     resumirDiasYHorarios
 } from '@/lib/utils'
 
@@ -32,6 +34,7 @@ interface WeekNavigatorProps {
     setSelectedDate: (d: Date) => void
     reservas: Reserva[]
     jornadasEspeciales?: { fecha: string; tipo: 'cerrado' | 'reducido'; horarios?: string[]; motivo?: string }[]
+    fechasNocturnoHabilitado?: string[]
     horarioSemanal?: HorarioSemanal
     horaInicio?: string
     horaFin?: string
@@ -66,6 +69,7 @@ export default function WeekNavigator({
     setSelectedDate,
     reservas,
     jornadasEspeciales = [],
+    fechasNocturnoHabilitado = [],
     horarioSemanal,
     horaInicio,
     horaFin,
@@ -84,23 +88,38 @@ export default function WeekNavigator({
     const monthTitle = `${monthNames[month]} ${year}`
     const cells = React.useMemo(() => buildMonthCells(year, month), [year, month])
 
-    // Agrupar reservas activas por fecha para mostrar contadores en cada día del mes
+    // Agrupar reservas activas por fecha para mostrar contadores exactos en cada día del mes
     const statsPorFecha = React.useMemo(() => {
         const map = new Map<
             string,
-            { total: number; pendientes: number; confirmados: number; completados: number }
+            {
+                total: number
+                pendientes: number
+                confirmados: number
+                completados: number
+                reprogramar: number
+                activosLista: Reserva[]
+            }
         >()
         for (const r of reservas) {
             const ef = getEstadoEfectivo(r)
-            if (ef === 'cancelado') continue
             const cur = map.get(r.fecha) || {
                 total: 0,
                 pendientes: 0,
                 confirmados: 0,
-                completados: 0
+                completados: 0,
+                reprogramar: 0,
+                activosLista: []
             }
+            if (ef === 'reprogramar') {
+                cur.reprogramar += 1
+                map.set(r.fecha, cur)
+                continue
+            }
+            if (!esTurnoActivoEnGrilla(r)) continue
             cur.total += 1
-            if (ef === 'pendiente' || ef === 'reprogramar') cur.pendientes += 1
+            cur.activosLista.push(r)
+            if (ef === 'pendiente') cur.pendientes += 1
             if (ef === 'confirmado') cur.confirmados += 1
             if (ef === 'completado') cur.completados += 1
             map.set(r.fecha, cur)
@@ -219,6 +238,7 @@ export default function WeekNavigator({
                         const jornada = jornadasMap.get(fStr)
                         const resDia = getHorariosDelDia(fStr, {
                             horario_semanal: horarioSemanal,
+                            fechas_nocturno_habilitado: fechasNocturnoHabilitado,
                             jornadas_especiales: jornada
                                 ? [
                                       {
@@ -233,6 +253,34 @@ export default function WeekNavigator({
                         const isClosed = resDia.cerrado
                         const st = statsPorFecha.get(fStr)
 
+                        // Calcular bloques realmente ocupados (contemplando turnos dobles) vs capacidad del día
+                        const horariosDia = resDia.horarios
+                        const bloquesOcupados = new Set<string>()
+                        if (st?.activosLista?.length) {
+                            for (const r of st.activosLista) {
+                                const hNorm = (r.horario || '')
+                                    .replace(/^~/, '')
+                                    .split('#')[0]
+                                    .substring(0, 5)
+                                if (hNorm) bloquesOcupados.add(hNorm)
+                                const meta = parseReservaMeta(r.mp_preference_id, r.id)
+                                if (meta.ocupaBloqueSiguiente) {
+                                    const idxH = horariosDia.indexOf(hNorm)
+                                    if (idxH >= 0 && idxH + 1 < horariosDia.length) {
+                                        bloquesOcupados.add(horariosDia[idxH + 1])
+                                    }
+                                }
+                            }
+                        }
+                        const libresDia = isClosed
+                            ? 0
+                            : horariosDia.filter(h => !bloquesOcupados.has(h)).length
+                        const isFull =
+                            !isClosed &&
+                            horariosDia.length > 0 &&
+                            libresDia === 0 &&
+                            Boolean(st && st.total > 0)
+
                         let cardCls =
                             'bg-white border-stone-200 text-stone-800 hover:border-rose-300 hover:bg-rose-50/40'
                         if (st && st.pendientes > 0) {
@@ -245,9 +293,9 @@ export default function WeekNavigator({
                         } else if (isClosed) {
                             cardCls =
                                 'bg-stone-100/70 border-stone-200/60 text-stone-400 hover:border-stone-300'
-                        } else if (st && st.total >= 6) {
+                        } else if (isFull) {
                             cardCls =
-                                'bg-rose-50 border-rose-300 text-stone-900 hover:bg-rose-100/70'
+                                'bg-rose-50/90 border-rose-300 text-stone-900 hover:bg-rose-100/70'
                         } else if (st && st.total > 0) {
                             cardCls =
                                 'bg-emerald-50/80 border-emerald-300 text-stone-900 hover:bg-emerald-100/70'
@@ -258,10 +306,15 @@ export default function WeekNavigator({
                                 'bg-stone-900 border-stone-900 text-white shadow-md scale-[1.02] ring-2 ring-rose-400/50'
                         }
 
+                        const tituloCelda = isClosed
+                            ? `${fStr}: Cerrado`
+                            : `${fStr}: ${st?.total || 0} ${st?.total === 1 ? 'turno activo' : 'turnos activos'} · ${libresDia} ${libresDia === 1 ? 'lugar libre' : 'lugares libres'}${st?.reprogramar ? ` · ${st.reprogramar} a reprogramar` : ''}`
+
                         return (
                             <button
                                 key={fStr}
                                 type="button"
+                                title={tituloCelda}
                                 onClick={() => setSelectedDate(dateObj)}
                                 className={`relative h-14 sm:h-16 rounded-xl border p-1.5 flex flex-col items-center justify-between transition-all ${cardCls}`}
                             >
@@ -277,17 +330,25 @@ export default function WeekNavigator({
                                     >
                                         {dateObj.getDate()}
                                     </span>
-                                    {isToday && (
-                                        <span
-                                            className={`text-[9px] font-black px-1 rounded ${
-                                                isSelected
-                                                    ? 'bg-rose-500 text-white'
-                                                    : 'bg-rose-100 text-rose-700'
-                                            }`}
-                                        >
-                                            HOY
-                                        </span>
-                                    )}
+                                    <div className="flex items-center gap-1">
+                                        {st && st.reprogramar > 0 && (
+                                            <span
+                                                title={`${st.reprogramar} turno(s) a reprogramar`}
+                                                className="w-2 h-2 rounded-full bg-indigo-500 ring-1 ring-white shrink-0"
+                                            />
+                                        )}
+                                        {isToday && (
+                                            <span
+                                                className={`text-[9px] font-black px-1 rounded ${
+                                                    isSelected
+                                                        ? 'bg-rose-500 text-white'
+                                                        : 'bg-rose-100 text-rose-700'
+                                                }`}
+                                            >
+                                                HOY
+                                            </span>
+                                        )}
+                                    </div>
                                 </div>
 
                                 <div className="w-full flex items-center justify-center">
@@ -298,7 +359,9 @@ export default function WeekNavigator({
                                                     ? 'bg-white/20 text-white'
                                                     : st.pendientes > 0
                                                       ? 'bg-amber-200/90 text-amber-900'
-                                                      : 'bg-emerald-200/80 text-emerald-900'
+                                                      : isFull
+                                                        ? 'bg-rose-200/90 text-rose-900'
+                                                        : 'bg-emerald-200/80 text-emerald-900'
                                             }`}
                                         >
                                             {st.total}
@@ -346,10 +409,16 @@ export default function WeekNavigator({
                         <span className="w-3 h-3 rounded bg-amber-100 border border-amber-300" /> Con pendientes
                     </span>
                     <span className="flex items-center gap-1.5">
-                        <span className="w-3 h-3 rounded bg-emerald-100 border border-emerald-300" /> Confirmados
+                        <span className="w-3 h-3 rounded bg-emerald-100 border border-emerald-300" /> Con lugares
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                        <span className="w-3 h-3 rounded bg-rose-100 border border-rose-300" /> Completo
                     </span>
                     <span className="flex items-center gap-1.5">
                         <span className="w-3 h-3 rounded bg-stone-200 border border-stone-300" /> Domingo / Cerrado
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-full bg-indigo-500" /> A reprogramar
                     </span>
                 </div>
             </div>

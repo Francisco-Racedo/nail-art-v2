@@ -113,9 +113,12 @@ export default function EventGrid({
         }
     }
 
-    // Construir lista combinada: todos los bloques de 2 hs del día + cualquier turno en horario personalizado
+    const reservasActivasDia = dayReservas.filter(r => esTurnoActivoEnGrilla(r))
+    const reservasInactivasDia = dayReservas.filter(r => !esTurnoActivoEnGrilla(r))
+
+    // Construir lista combinada: todos los bloques habilitados del día + cualquier turno ACTIVO en horario personalizado
     const horasSet = new Set<string>(horariosGrilla)
-    for (const r of dayReservas) {
+    for (const r of reservasActivasDia) {
         const hClean = (r.horario || '')
             .replace(/^~/, '')
             .split('#')[0]
@@ -123,8 +126,6 @@ export default function EventGrid({
         if (hClean) horasSet.add(hClean)
     }
     const listaHorasOrdenada = Array.from(horasSet).sort()
-
-    const reservasActivasDia = dayReservas.filter(r => esTurnoActivoEnGrilla(r))
 
     return (
         <>
@@ -275,7 +276,7 @@ export default function EventGrid({
                                                             ⚠️ COBRO PENDIENTE - INFORMAR PRECIO
                                                         </span>
                                                     )}
-                                                    {reserva.reprogramado && (
+                                                    {reserva.reprogramado && estadoReal !== 'reprogramar' && (
                                                         <span className="bg-indigo-100 text-indigo-700 text-[10px] px-2 py-0.5 rounded font-bold shrink-0">
                                                             🔄 REPROGRAMADO
                                                         </span>
@@ -392,48 +393,185 @@ export default function EventGrid({
                             </div>
                         )
 
-                        // Si hay reservas activas en este horario, renderizar sus tarjetas
+                        // Si hay reservas activas en este horario, renderizar solo sus tarjetas activas
                         if (activasEnBloque.length > 0) {
-                            return reservasEnBloque.map(renderCardReserva)
+                            return activasEnBloque.map(renderCardReserva)
                         }
 
                         // Si el bloque está ocupado por extensión de un servicio largo del turno anterior
                         if (extendidoDe) {
                             return (
-                                <React.Fragment key={`ext-wrap-${hSlot}`}>
-                                    {reservasEnBloque.map(renderCardReserva)}
-                                    <div
-                                        key={`ext-${hSlot}`}
-                                        onClick={() => handleEventClick(extendidoDe)}
-                                        className="flex w-full border border-stone-200 border-l-[6px] border-l-stone-400 bg-stone-50/90 rounded-xl p-0 text-left cursor-pointer hover:bg-stone-100 transition overflow-hidden"
-                                    >
-                                        <div className="w-[100px] md:w-36 shrink-0 border-r border-stone-200 bg-stone-100/70 p-3 md:p-4 flex flex-col justify-center">
-                                            <span className="text-stone-700 font-bold text-xs md:text-base leading-tight">
-                                                {hSlot} hs
-                                            </span>
-                                            <span className="text-stone-400 text-[10px] md:text-xs font-medium mt-0.5">
-                                                {hSlot} a {finCalc}
-                                            </span>
-                                        </div>
-                                        <div className="p-3 md:p-4 flex-1 flex items-center justify-between gap-2">
-                                            <span className="text-xs font-bold text-stone-600 flex items-center gap-1.5">
-                                                <Lock className="w-3.5 h-3.5 text-stone-400" />
-                                                Continuación de servicio largo ({extendidoDe.nombre})
-                                            </span>
-                                        </div>
+                                <div
+                                    key={`ext-${hSlot}`}
+                                    onClick={() => handleEventClick(extendidoDe)}
+                                    className="flex w-full border border-stone-200 border-l-[6px] border-l-stone-400 bg-stone-50/90 rounded-xl p-0 text-left cursor-pointer hover:bg-stone-100 transition overflow-hidden"
+                                >
+                                    <div className="w-[100px] md:w-36 shrink-0 border-r border-stone-200 bg-stone-100/70 p-3 md:p-4 flex flex-col justify-center">
+                                        <span className="text-stone-700 font-bold text-xs md:text-base leading-tight">
+                                            {hSlot} hs
+                                        </span>
+                                        <span className="text-stone-400 text-[10px] md:text-xs font-medium mt-0.5">
+                                            {hSlot} a {finCalc}
+                                        </span>
                                     </div>
-                                </React.Fragment>
+                                    <div className="p-3 md:p-4 flex-1 flex items-center justify-between gap-2">
+                                        <span className="text-xs font-bold text-stone-600 flex items-center gap-1.5">
+                                            <Lock className="w-3.5 h-3.5 text-stone-400" />
+                                            Continuación de servicio largo ({extendidoDe.nombre})
+                                        </span>
+                                    </div>
+                                </div>
                             )
                         }
 
-                        // Bloque libre (aunque haya historial de turnos cancelados/reprogramados en el mismo horario)
-                        return (
-                            <React.Fragment key={`slot-${hSlot}`}>
-                                {horarioHabilitadoEnGrilla && renderBloqueLibre()}
-                                {reservasEnBloque.map(renderCardReserva)}
-                            </React.Fragment>
-                        )
+                        // Bloque libre (los turnos inactivos/a reprogramar se muestran aparte abajo para no duplicar horarios)
+                        return horarioHabilitadoEnGrilla ? renderBloqueLibre() : null
                     })}
+                </div>
+            )}
+
+            {reservasInactivasDia.length > 0 && (
+                <div className="mt-6 pt-5 border-t border-dashed border-stone-300/90">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div>
+                            <h4 className="text-sm font-black text-stone-800 flex items-center gap-2">
+                                <span className="w-2.5 h-2.5 rounded-full bg-indigo-500" />
+                                Turnos a reprogramar / inactivos de esta fecha ({reservasInactivasDia.length})
+                            </h4>
+                            <p className="text-xs text-stone-500 font-medium">
+                                No ocupan lugar en la grilla horaria (su horario figura disponible arriba). Tocá cualquiera para gestionar o reprogramar.
+                            </p>
+                        </div>
+                    </div>
+                    <div className="flex flex-col gap-2.5">
+                        {reservasInactivasDia.map(reserva => {
+                            const hClean = (reserva.horario || '')
+                                .replace(/^~/, '')
+                                .split('#')[0]
+                                .substring(0, 5)
+                            const estadoReal = getEstadoEfectivo(reserva)
+                            const dynamicStyle = getEventCardStyle(estadoReal)
+                            const esCumple = checkCumple(reserva.fecha_nacimiento)
+                            const estadoCfg =
+                                ESTADO_CONFIG[estadoReal] || ESTADO_CONFIG.pendiente
+                            const meta = parseReservaMeta(
+                                reserva.mp_preference_id,
+                                reserva.id
+                            )
+                            const finReal = calcularFin(
+                                hClean || '16:00',
+                                !!meta.ocupaBloqueSiguiente
+                            )
+                            const desglose = calcularDesgloseReserva(reserva)
+                            const precioFinal = desglose.totalFinal
+                            const labelsAdic = obtenerLabelsAdicionales(
+                                desglose.adicionalesIds
+                            )
+                            const pagosRes = obtenerDesglosePagosReserva(reserva)
+
+                            return (
+                                <div
+                                    key={`inactivo-${reserva.id}`}
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={() => handleEventClick(reserva)}
+                                    onKeyDown={e => {
+                                        if (e.key === 'Enter' || e.key === ' ') {
+                                            e.preventDefault()
+                                            handleEventClick(reserva)
+                                        }
+                                    }}
+                                    className={`flex w-full ${dynamicStyle} rounded-xl p-0 text-left transition-all duration-200 hover:bg-indigo-50/60 hover:border-indigo-300 group overflow-hidden max-w-full shadow-xs cursor-pointer`}
+                                >
+                                    <div className="w-[100px] md:w-36 shrink-0 border-r border-stone-200 bg-stone-50/70 p-3 md:p-4 flex flex-col justify-center">
+                                        <span className="text-stone-700 font-black text-xs md:text-base leading-tight flex items-center gap-1">
+                                            <Clock className="w-3.5 h-3.5 text-indigo-500 hidden sm:inline" />
+                                            {hClean || '--:--'} hs
+                                        </span>
+                                        <span className="text-stone-500 text-[10px] md:text-xs font-semibold mt-0.5">
+                                            {hClean ? `${hClean} a ${finReal}` : 'Sin bloque'}
+                                        </span>
+                                    </div>
+                                    <div className="p-3 md:p-4 flex-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white/90 min-w-0">
+                                        <div className="min-w-0 flex-1">
+                                            <div className="flex flex-wrap items-center gap-1.5 md:gap-2 mb-1">
+                                                <span className="text-stone-900 font-black text-sm md:text-base tracking-tight truncate max-w-full">
+                                                    {reserva.nombre}
+                                                </span>
+                                                <span
+                                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border shrink-0 ${estadoCfg.bg} ${estadoCfg.color} ${estadoCfg.border}`}
+                                                >
+                                                    {estadoCfg.label}
+                                                </span>
+                                                {precioFinal > 0 && (
+                                                    <span className="bg-amber-50 text-amber-900 border border-amber-200 text-[11px] px-2 py-0.5 rounded-full font-black shrink-0">
+                                                        ${precioFinal.toLocaleString('es-AR')}
+                                                    </span>
+                                                )}
+                                                {reserva.estado_pago === 'pagado_total' ? (
+                                                    <span
+                                                        title={pagosRes.detalleCompleto}
+                                                        className="bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0"
+                                                    >
+                                                        ✅ Pagado · {pagosRes.labelCorto}
+                                                    </span>
+                                                ) : reserva.estado_pago === 'pagado_sena' ? (
+                                                    <span
+                                                        title={pagosRes.detalleCompleto}
+                                                        className="bg-violet-100 text-violet-800 border border-violet-300 text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0"
+                                                    >
+                                                        ✨ Seña -${desglose.montoAbonado.toLocaleString('es-AR')} ({pagosRes.labelCorto})
+                                                    </span>
+                                                ) : (
+                                                    <span className="bg-stone-100 text-stone-600 border border-stone-200 text-[10px] px-2 py-0.5 rounded-full font-semibold shrink-0">
+                                                        ⏳ Sin cobro · {formatMetodoPagoLabel(reserva.metodo_pago)}
+                                                    </span>
+                                                )}
+                                                {esGiftCardEleccionPendienteCobro(reserva, giftCards) && (
+                                                    <span className="bg-red-600 text-white border border-red-700 text-[10px] px-2 py-0.5 rounded-full font-black uppercase tracking-wider shrink-0 shadow-sm">
+                                                        ⚠️ COBRO PENDIENTE - INFORMAR PRECIO
+                                                    </span>
+                                                )}
+                                                {esCumple && (
+                                                    <span
+                                                        title="¡Cumpleaños en la semana!"
+                                                        className="bg-rose-100 text-rose-700 text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0"
+                                                    >
+                                                        🎂 Cumple
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div className="flex items-center flex-wrap gap-2 mt-0.5">
+                                                <span className="text-stone-600 text-xs md:text-sm font-semibold flex items-center gap-1 truncate max-w-full">
+                                                    <CalendarIcon className="w-3.5 h-3.5 shrink-0 text-indigo-500" />
+                                                    <span className="truncate">
+                                                        {reserva.servicio.split('(')[0].trim()}
+                                                    </span>
+                                                </span>
+                                                {labelsAdic.length > 0 && (
+                                                    <span className="bg-pink-50 text-pink-700 border border-pink-200 text-[10px] px-2 py-0.5 rounded-full font-bold">
+                                                        + {labelsAdic.join(', ')} (+${desglose.montoAdicionales.toLocaleString('es-AR')})
+                                                    </span>
+                                                )}
+                                                {meta.notasTurno && (
+                                                    <span className="bg-stone-100 text-stone-600 text-[10px] px-2 py-0.5 rounded-full font-medium inline-flex items-center gap-1 max-w-[200px] truncate">
+                                                        <FileText className="w-2.5 h-2.5 shrink-0" />
+                                                        {meta.notasTurno}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </div>
+                                        <div className="shrink-0 flex items-center gap-2 self-start sm:self-center">
+                                            <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-700 bg-indigo-50 group-hover:bg-indigo-600 group-hover:text-white border border-indigo-200 group-hover:border-indigo-600 px-3 py-2 rounded-xl transition-all">
+                                                <span>Ver / Editar Turno</span>
+                                                <ChevronRight className="w-4 h-4" />
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            )
+                        })}
+                    </div>
                 </div>
             )}
         </>

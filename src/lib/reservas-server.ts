@@ -356,7 +356,7 @@ export function calcularDisponibilidadParaFecha(
         semaforo = 'cerrado'
     } else if (libresCount === 0) {
         semaforo = 'completo'
-    } else if (libresCount <= 2) {
+    } else if (libresCount === 1 || (totalSlots >= 5 && libresCount <= 2)) {
         semaforo = 'pocos'
     }
 

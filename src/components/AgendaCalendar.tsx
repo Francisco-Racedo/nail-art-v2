@@ -646,12 +646,12 @@ export default function AgendaCalendar({
         } else {
             const resDia = getHorariosDelDia(selectedDayStr, {
                 horario_semanal: config?.horario_semanal,
-                fechas_nocturno_habilitado: config?.fechas_nocturno_habilitado
+                fechas_nocturno_habilitado: localNocturnos
             })
             setHorariosConfigSel(resDia.cerrado ? [] : [...resDia.horarios])
             setMotivoConfigDia('')
         }
-    }, [selectedDayStr, jornadaEspecialDelDia, config?.horario_semanal, config?.fechas_nocturno_habilitado])
+    }, [selectedDayStr, jornadaEspecialDelDia, config?.horario_semanal, localNocturnos])
 
     const infoEstadoDia = useMemo(() => {
         const isSun = selectedDate.getDay() === 0
@@ -681,7 +681,7 @@ export default function AgendaCalendar({
         }
         const resSemanal = getHorariosDelDia(selectedDayStr, {
             horario_semanal: config?.horario_semanal,
-            fechas_nocturno_habilitado: config?.fechas_nocturno_habilitado
+            fechas_nocturno_habilitado: localNocturnos
         })
         if (resSemanal.cerrado) {
             return {
@@ -696,7 +696,7 @@ export default function AgendaCalendar({
             detalle: hs.length > 0 ? `${hs[0]} a ${hs[hs.length - 1]} hs (${hs.length} turnos)` : 'Sin turnos',
             tipo: 'habitual'
         }
-    }, [selectedDate, selectedDayStr, jornadaEspecialDelDia, config?.horario_semanal, config?.fechas_nocturno_habilitado])
+    }, [selectedDate, selectedDayStr, jornadaEspecialDelDia, config?.horario_semanal, localNocturnos])
 
     const intervaloActual = Number(config?.intervalo_minutos) || 90
 
@@ -1175,6 +1175,7 @@ export default function AgendaCalendar({
                         config={config}
                         historialPorCliente={historialPorCliente}
                         planillasSalud={planillasSaludState}
+                        giftCards={giftCardsLista}
                         onOpenTurno={r => handleEventClick(r)}
                         onIrAGrillaFecha={fechaStr => {
                             const [y, m, d] = (fechaStr || '').split('-').map(Number)
@@ -1385,6 +1386,7 @@ export default function AgendaCalendar({
                 setSelectedDate={handleSelectDate}
                 reservas={reservasList}
                 jornadasEspeciales={localJornadas}
+                fechasNocturnoHabilitado={localNocturnos}
                 horarioSemanal={config?.horario_semanal}
                 horaInicio={config?.hora_inicio}
                 horaFin={config?.hora_fin}

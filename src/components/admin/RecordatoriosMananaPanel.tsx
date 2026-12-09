@@ -40,7 +40,9 @@ import {
     calcularDesgloseReserva,
     obtenerDesglosePagosReserva,
     obtenerLabelsAdicionales,
-    normalizarCelular
+    normalizarCelular,
+    formatMetodoPagoLabel,
+    esGiftCardEleccionPendienteCobro
 } from '@/lib/utils'
 import {
     PlanillaSaludCliente,
@@ -110,6 +112,7 @@ interface RecordatoriosMananaPanelProps {
         changes: Partial<Reserva>
     ) => void
     planillasSalud?: Record<string, PlanillaSaludCliente>
+    giftCards?: any[]
 }
 
 export default function RecordatoriosMananaPanel({
@@ -120,7 +123,8 @@ export default function RecordatoriosMananaPanel({
     onOpenTurno,
     onIrAGrillaFecha,
     onUpdateReservaLocal,
-    planillasSalud = {}
+    planillasSalud = {},
+    giftCards = []
 }: RecordatoriosMananaPanelProps) {
     const router = useRouter()
     const [fechaObjetivo, setFechaObjetivo] = useState<string>(mananaStr)
@@ -183,6 +187,13 @@ export default function RecordatoriosMananaPanel({
             (acc, r) => acc + calcularDesgloseReserva(r).totalFinal,
             0
         )
+        const saldoPendienteCobro = turnosDelDia.reduce(
+            (acc, r) => acc + calcularDesgloseReserva(r).saldoRestante,
+            0
+        )
+        const cantidadVouchers = turnosDelDia.filter(
+            r => (r.metodo_pago || '').toLowerCase() === 'voucher'
+        ).length
         const primerHorario =
             total > 0
                 ? (turnosDelDia[0].horario || '').replace(/^~/, '').substring(0, 5)
@@ -204,11 +215,13 @@ export default function RecordatoriosMananaPanel({
             enviados,
             pendientesAviso,
             ingresoEstimado,
+            saldoPendienteCobro,
+            cantidadVouchers,
             primerHorario,
             horaFinJornada,
             progresoPct: total > 0 ? Math.round((enviados / total) * 100) : 0
         }
-    }, [turnosDelDia])
+    }, [turnosDelDia, intervaloMin])
 
     const turnosFiltrados = useMemo(() => {
         if (filtroEstadoAviso === 'pendientes') {
@@ -489,7 +502,9 @@ export default function RecordatoriosMananaPanel({
                             ${stats.ingresoEstimado.toLocaleString('es-AR')}
                         </p>
                         <p className="text-[11px] text-stone-500 font-medium mt-1">
-                            Total proyectado por servicios agendados
+                            {stats.total > 0
+                                ? `Resta cobrar: $${stats.saldoPendienteCobro.toLocaleString('es-AR')}${stats.cantidadVouchers > 0 ? ` · Incluye ${stats.cantidadVouchers} Gift Card` : ''}`
+                                : 'Total proyectado por servicios agendados'}
                         </p>
                     </div>
                 </div>
@@ -616,7 +631,8 @@ export default function RecordatoriosMananaPanel({
                             .substring(0, 5)
                         const horaFin = formatearFinTurno(
                             horaLimpia,
-                            !!meta.ocupaBloqueSiguiente
+                            !!meta.ocupaBloqueSiguiente,
+                            intervaloMin
                         )
                         const enviado = !!r.notificacion_enviada
                         const esCumple = checkCumple(r.fecha_nacimiento)
@@ -711,10 +727,16 @@ export default function RecordatoriosMananaPanel({
                                                     }
                                                     return (
                                                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-stone-100 text-stone-600 border border-stone-200">
-                                                            ⏳ Pendiente cobro
+                                                            ⏳ Pendiente cobro · {formatMetodoPagoLabel(r.metodo_pago)}
                                                         </span>
                                                     )
                                                 })()}
+
+                                                {esGiftCardEleccionPendienteCobro(r, giftCards) && (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-red-600 text-white border border-red-700 shadow-xs">
+                                                        ⚠️ COBRO PENDIENTE - INFORMAR PRECIO
+                                                    </span>
+                                                )}
 
                                                 {hist?.etiqueta && (
                                                     <span

@@ -431,10 +431,19 @@ export default function TurnoModal({
             estado_pago: estadoGuardado,
             monto_sena: modalData.monto_sena
         })
+        const resumenP = obtenerDesglosePagosReserva({
+            id: modalData.id,
+            servicio: modalData.servicio,
+            descuento_aplicado: modalData.descuento_aplicado,
+            mp_preference_id: modalData.mp_preference_id,
+            estado_pago: estadoGuardado,
+            metodo_pago: modalData.metodo_pago,
+            monto_sena: modalData.monto_sena
+        })
         return {
             ...desglose,
             estadoPago: estadoGuardado,
-            metodoLabel: formatMetodoPagoLabel(modalData.metodo_pago)
+            metodoLabel: resumenP.labelCorto
         }
     }, [modalData])
 
@@ -1272,17 +1281,23 @@ export default function TurnoModal({
                             </span>
                             {(() => {
                                 const estadoGuardado = calculoGuardado.estadoPago
-                                const mpLabel = calculoGuardado.metodoLabel
+                                const mpLabel = resumenPagosGuardado.labelCorto
                                 if (estadoGuardado === 'pagado_total') {
                                     return (
-                                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                        <span
+                                            title={resumenPagosGuardado.detalleCompleto}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-800 border border-emerald-300"
+                                        >
                                             ✅ Pagado Total · {mpLabel}
                                         </span>
                                     )
                                 }
                                 if (estadoGuardado === 'pagado_sena') {
                                     return (
-                                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black bg-violet-100 text-violet-800 border border-violet-300">
+                                        <span
+                                            title={resumenPagosGuardado.detalleCompleto}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black bg-violet-100 text-violet-800 border border-violet-300"
+                                        >
                                             ✨ Seña abonada · {mpLabel}
                                         </span>
                                     )

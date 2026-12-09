@@ -38,6 +38,7 @@ import {
 import {
     celularParaWhatsapp,
     calcularDesgloseReserva,
+    obtenerDesglosePagosReserva,
     obtenerLabelsAdicionales,
     normalizarCelular
 } from '@/lib/utils'
@@ -686,19 +687,34 @@ export default function RecordatoriosMananaPanel({
                                                     {estadoCfg.label}
                                                 </span>
 
-                                                {r.estado_pago === 'pagado_total' ? (
-                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                                                        ✅ Pagado Total
-                                                    </span>
-                                                ) : r.estado_pago === 'pagado_sena' ? (
-                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-100 text-violet-800 border border-violet-300">
-                                                        ✨ Seña ${desglose.montoAbonado.toLocaleString('es-AR')} • Resta ${desglose.saldoRestante.toLocaleString('es-AR')}
-                                                    </span>
-                                                ) : (
-                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-stone-100 text-stone-600 border border-stone-200">
-                                                        ⏳ Pendiente cobro
-                                                    </span>
-                                                )}
+                                                {(() => {
+                                                    const pagosRec = obtenerDesglosePagosReserva(r)
+                                                    if (r.estado_pago === 'pagado_total') {
+                                                        return (
+                                                            <span
+                                                                title={pagosRec.detalleCompleto}
+                                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300"
+                                                            >
+                                                                ✅ Pagado Total · {pagosRec.labelCorto}
+                                                            </span>
+                                                        )
+                                                    }
+                                                    if (r.estado_pago === 'pagado_sena') {
+                                                        return (
+                                                            <span
+                                                                title={pagosRec.detalleCompleto}
+                                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-100 text-violet-800 border border-violet-300"
+                                                            >
+                                                                ✨ Seña ${desglose.montoAbonado.toLocaleString('es-AR')} ({pagosRec.labelCorto}) • Resta ${desglose.saldoRestante.toLocaleString('es-AR')}
+                                                            </span>
+                                                        )
+                                                    }
+                                                    return (
+                                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-stone-100 text-stone-600 border border-stone-200">
+                                                            ⏳ Pendiente cobro
+                                                        </span>
+                                                    )
+                                                })()}
 
                                                 {hist?.etiqueta && (
                                                     <span

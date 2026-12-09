@@ -14,7 +14,9 @@ import {
     validarTransicionEstado,
     calcularDesgloseReserva,
     esFechaCalendarioValida,
-    getHorariosDelDia
+    getHorariosDelDia,
+    normalizarMetodoPagoCanonico,
+    formatMetodoPagoLabel
 } from '@/lib/utils'
 import {
     obtenerFichasCRM,
@@ -59,6 +61,16 @@ const UpdateReservaSchema = z.object({
         .optional()
         .nullable(),
     estado_pago: z.enum(['pendiente', 'pagado_sena', 'pagado_total']).optional().nullable(),
+    monto_sena: z.number().min(0).max(1000000).optional().nullable(),
+    metodo_pago_sena: z
+        .enum(['local', 'transferencia', 'mp', 'voucher', 'Efectivo', 'Transferencia', 'Mercado Pago', 'Voucher'])
+        .optional()
+        .nullable(),
+    metodo_pago_saldo: z
+        .enum(['local', 'transferencia', 'mp', 'voucher', 'Efectivo', 'Transferencia', 'Mercado Pago', 'Voucher'])
+        .optional()
+        .nullable(),
+    limpiar_sena: z.boolean().optional(),
     notificacion_enviada: z.boolean().optional(),
     descuento_aplicado: z.number().min(0).max(100).optional(),
     descuento_motivo: z.string().max(80).optional(),
@@ -374,6 +386,124 @@ export async function PATCH(
             meta.adicionalesSeleccionados = d.adicionales
         }
 
+        const estadoPagoFinal =
+            (updatePayload.estado_pago as string | undefined) ||
+            actual.estado_pago ||
+            'pendiente'
+
+        // Recalcular desglose actualizado con el nuevo servicio/adicionales/descuento
+        const desgloseNuevo = calcularDesgloseReserva({
+            id: actual.id,
+            servicio: (updatePayload.servicio as string) ?? actual.servicio,
+            descuento_aplicado:
+                (updatePayload.descuento_aplicado as number) ?? actual.descuento_aplicado,
+            mp_preference_id: serializeReservaMeta(meta),
+            estado_pago: estadoPagoFinal
+        })
+
+        const tocoCobro =
+            d.estado_pago !== undefined ||
+            d.metodo_pago !== undefined ||
+            d.monto_sena !== undefined ||
+            d.metodo_pago_sena !== undefined ||
+            d.metodo_pago_saldo !== undefined ||
+            d.limpiar_sena !== undefined
+
+        if (tocoCobro) {
+            if (estadoPagoFinal === 'pendiente') {
+                updatePayload.monto_sena = 0
+                meta.pagoSena = undefined
+                meta.pagoSaldo = undefined
+            } else if (estadoPagoFinal === 'pagado_sena') {
+                const metodoSenaCanon = normalizarMetodoPagoCanonico(
+                    d.metodo_pago_sena ?? d.metodo_pago ?? meta.pagoSena?.metodo ?? actual.metodo_pago
+                )
+                const montoSenaCustom =
+                    typeof d.monto_sena === 'number' && Number.isFinite(d.monto_sena) && d.monto_sena > 0
+                        ? Math.min(desgloseNuevo.totalFinal, Math.round(d.monto_sena))
+                        : null
+                const montoSenaFinal =
+                    montoSenaCustom ??
+                    (meta.pagoSena?.monto && meta.pagoSena.monto > 0
+                        ? Math.min(desgloseNuevo.totalFinal, meta.pagoSena.monto)
+                        : Number(actual.monto_sena) > 0
+                          ? Math.min(desgloseNuevo.totalFinal, Number(actual.monto_sena))
+                          : desgloseNuevo.sena50)
+
+                updatePayload.monto_sena = montoSenaFinal
+                updatePayload.metodo_pago = metodoSenaCanon
+                meta.pagoSena = {
+                    monto: montoSenaFinal,
+                    metodo: metodoSenaCanon,
+                    fecha: meta.pagoSena?.fecha || nowIso
+                }
+                meta.pagoSaldo = undefined
+                cambiosDetalle.push(
+                    `Seña registrada: $${montoSenaFinal.toLocaleString('es-AR')} (${formatMetodoPagoLabel(metodoSenaCanon)})`
+                )
+            } else if (estadoPagoFinal === 'pagado_total') {
+                const metodoSaldoCanon = normalizarMetodoPagoCanonico(
+                    d.metodo_pago_saldo ?? d.metodo_pago ?? actual.metodo_pago
+                )
+                // Si el turno tenía una seña previa (en meta.pagoSena o porque venía de 'pagado_sena')
+                // y no se pidió limpiar_sena, preservamos la seña inicial con su medio de pago original!
+                const veniaConSena =
+                    !d.limpiar_sena &&
+                    (Boolean(meta.pagoSena && meta.pagoSena.monto > 0) ||
+                        actual.estado_pago === 'pagado_sena' ||
+                        (typeof d.monto_sena === 'number' && d.monto_sena > 0 && Boolean(d.metodo_pago_sena)))
+
+                if (veniaConSena) {
+                    const metodoSenaPrev = normalizarMetodoPagoCanonico(
+                        d.metodo_pago_sena ?? meta.pagoSena?.metodo ?? actual.metodo_pago
+                    )
+                    const montoSenaPrev =
+                        typeof d.monto_sena === 'number' && d.monto_sena > 0
+                            ? Math.min(desgloseNuevo.totalFinal, Math.round(d.monto_sena))
+                            : meta.pagoSena?.monto && meta.pagoSena.monto > 0
+                              ? Math.min(desgloseNuevo.totalFinal, meta.pagoSena.monto)
+                              : Number(actual.monto_sena) > 0
+                                ? Math.min(desgloseNuevo.totalFinal, Number(actual.monto_sena))
+                                : desgloseNuevo.sena50
+                    const montoSaldoRestante = Math.max(0, desgloseNuevo.totalFinal - montoSenaPrev)
+
+                    meta.pagoSena = {
+                        monto: montoSenaPrev,
+                        metodo: metodoSenaPrev,
+                        fecha: meta.pagoSena?.fecha || nowIso
+                    }
+                    meta.pagoSaldo =
+                        montoSaldoRestante > 0
+                            ? {
+                                  monto: montoSaldoRestante,
+                                  metodo: metodoSaldoCanon,
+                                  fecha: nowIso
+                              }
+                            : undefined
+                    updatePayload.monto_sena = montoSenaPrev
+                    updatePayload.metodo_pago = metodoSaldoCanon
+                    cambiosDetalle.push(
+                        montoSaldoRestante > 0
+                            ? `Cobro total: Seña $${montoSenaPrev.toLocaleString('es-AR')} (${formatMetodoPagoLabel(metodoSenaPrev)}) + Saldo $${montoSaldoRestante.toLocaleString('es-AR')} (${formatMetodoPagoLabel(metodoSaldoCanon)})`
+                            : `Cobro total: $${montoSenaPrev.toLocaleString('es-AR')} (${formatMetodoPagoLabel(metodoSenaPrev)})`
+                    )
+                } else {
+                    // Pago único por el total
+                    meta.pagoSena = undefined
+                    meta.pagoSaldo = {
+                        monto: desgloseNuevo.totalFinal,
+                        metodo: metodoSaldoCanon,
+                        fecha: nowIso
+                    }
+                    updatePayload.monto_sena = 0
+                    updatePayload.metodo_pago = metodoSaldoCanon
+                    cambiosDetalle.push(
+                        `Cobro total: $${desgloseNuevo.totalFinal.toLocaleString('es-AR')} (${formatMetodoPagoLabel(metodoSaldoCanon)})`
+                    )
+                }
+            }
+        }
+
         if (cambiosDetalle.length > 0) {
             meta.historial = [
                 ...(meta.historial || []),
@@ -387,30 +517,6 @@ export async function PATCH(
         }
 
         updatePayload.mp_preference_id = serializeReservaMeta(meta)
-
-        const estadoPagoFinal =
-            (updatePayload.estado_pago as string | undefined) ||
-            actual.estado_pago ||
-            'pendiente'
-        if (estadoPagoFinal === 'pendiente') {
-            updatePayload.monto_sena = 0
-        } else if (estadoPagoFinal === 'pagado_sena') {
-            const tieneSenaMp =
-                (actual.metodo_pago === 'Mercado Pago' || actual.metodo_pago === 'mp') &&
-                Number(actual.monto_sena) > 0
-            if (!tieneSenaMp) {
-                const desglose = calcularDesgloseReserva({
-                    id: actual.id,
-                    servicio: (updatePayload.servicio as string) ?? actual.servicio,
-                    descuento_aplicado:
-                        (updatePayload.descuento_aplicado as number) ??
-                        actual.descuento_aplicado,
-                    mp_preference_id: updatePayload.mp_preference_id as string,
-                    estado_pago: estadoPagoFinal
-                })
-                updatePayload.monto_sena = desglose.sena50
-            }
-        }
 
         const { error } = await supabaseAdmin
             .from('reservas')

@@ -44,6 +44,7 @@ import {
     getEstadoEfectivo,
     obtenerLabelsAdicionales,
     formatMetodoPagoLabel,
+    obtenerDesglosePagosReserva,
     celularParaWhatsapp,
     normalizarCelular
 } from '@/lib/utils'
@@ -527,6 +528,7 @@ export default function RendimientoClient({
 
             let cobradoRealRow = 0
             let saldoPendienteRow = 0
+            const pagosRes = obtenerDesglosePagosReserva(r)
             let estadoGrupo: 'cobrado' | 'pendiente' | 'baja' = 'pendiente'
             let estadoEtiqueta = 'Por Atender'
             let tieneSenaRow = false
@@ -534,28 +536,46 @@ export default function RendimientoClient({
             if (estadoReal === 'completado') {
                 turnosCompletadosCount++
                 estadoGrupo = 'cobrado'
-                estadoEtiqueta = medio === 'voucher' ? 'Canjeado (Voucher)' : 'Cobrado'
+                estadoEtiqueta =
+                    medio === 'voucher' && !pagosRes.esCombinado
+                        ? 'Canjeado (Voucher)'
+                        : 'Cobrado'
 
-                // Evitar doble conteo: si pagó con Voucher/Gift Card, el dinero ingresó al vender la GC
-                if (medio === 'voucher') {
+                // Acreditar cada tramo en su medio real (soporta pagos combinados Seña + Saldo)
+                let cobradoEfectivoReal = 0
+                if (pagosRes.tramos.length > 0) {
+                    for (const t of pagosRes.tramos) {
+                        if (t.metodo === 'voucher') {
+                            cobradoVoucher += t.monto
+                        } else {
+                            sumarArqueo(normalizarMedioPago(t.metodo), t.monto)
+                            cobradoEfectivoReal += t.monto
+                        }
+                    }
+                } else if (medio === 'voucher') {
                     cobradoVoucher += desglose.totalFinal
-                    cobradoRealRow = 0
                 } else {
+                    sumarArqueo(medio, desglose.totalFinal)
+                    cobradoEfectivoReal = desglose.totalFinal
+                }
+
+                if (cobradoEfectivoReal > 0) {
                     turnosCompletadosCobradosCount++
-                    turnosCompletadosCaja += desglose.totalFinal
+                    turnosCompletadosCaja += cobradoEfectivoReal
                     totalAdicionalesCobrado += desglose.montoAdicionales
                     totalDescuentosCobrado += desglose.montoDescuento
-                    sumarArqueo(medio, desglose.totalFinal)
-                    cobradoRealRow = desglose.totalFinal
-                    acumularEnChart(r.fecha, horaLimpia, desglose.totalFinal, 0)
+                    cobradoRealRow = cobradoEfectivoReal
+                    acumularEnChart(r.fecha, horaLimpia, cobradoEfectivoReal, 0)
 
                     const sActual = serviciosCobradosMap.get(servicioLimpio) || {
                         count: 0,
                         ingresos: 0
                     }
                     sActual.count++
-                    sActual.ingresos += desglose.totalFinal
+                    sActual.ingresos += cobradoEfectivoReal
                     serviciosCobradosMap.set(servicioLimpio, sActual)
+                } else {
+                    cobradoRealRow = 0
                 }
 
                 const idClienta =
@@ -568,14 +588,21 @@ export default function RendimientoClient({
 
                 if (
                     (r.estado_pago === 'pagado_sena' || r.estado_pago === 'pagado_total') &&
-                    desglose.montoAbonado > 0 &&
-                    medio !== 'voucher'
+                    desglose.montoAbonado > 0
                 ) {
-                    tieneSenaRow = true
-                    senasCobradasCount++
-                    senasCobradasAgenda += desglose.montoAbonado
-                    sumarArqueo(medio, desglose.montoAbonado)
-                    cobradoRealRow = desglose.montoAbonado
+                    let abonadoRealNoVoucher = 0
+                    for (const t of pagosRes.tramos) {
+                        if (t.metodo !== 'voucher') {
+                            sumarArqueo(normalizarMedioPago(t.metodo), t.monto)
+                            abonadoRealNoVoucher += t.monto
+                        }
+                    }
+                    if (abonadoRealNoVoucher > 0) {
+                        tieneSenaRow = true
+                        senasCobradasCount++
+                        senasCobradasAgenda += abonadoRealNoVoucher
+                        cobradoRealRow = abonadoRealNoVoucher
+                    }
                 }
                 const saldoAgendaTurno =
                     medio === 'voucher' && r.estado_pago === 'pagado_total'
@@ -654,7 +681,9 @@ export default function RendimientoClient({
                 estadoRaw: estadoReal,
                 estadoPago: r.estado_pago || 'pendiente',
                 metodoPago: medio,
-                metodoPagoLabel: formatMetodoPagoLabel(r.metodo_pago)
+                metodoPagoLabel: pagosRes.esCombinado
+                    ? pagosRes.labelCorto
+                    : formatMetodoPagoLabel(r.metodo_pago)
             })
         }
 

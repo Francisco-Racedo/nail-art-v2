@@ -589,6 +589,12 @@ export interface HistorialEvento {
     detalle?: string
 }
 
+export interface PagoTramo {
+    monto: number
+    metodo: 'local' | 'transferencia' | 'mp' | 'voucher'
+    fecha?: string
+}
+
 export interface ReservaMeta {
     v: 1
     codigo: string
@@ -610,6 +616,8 @@ export interface ReservaMeta {
     adicionalesSeleccionados?: string[]
     giftCardId?: string
     giftCardCodigo?: string
+    pagoSena?: PagoTramo
+    pagoSaldo?: PagoTramo
     mpPreferenceId?: string
     historial?: HistorialEvento[]
 }
@@ -865,7 +873,10 @@ export function calcularDesgloseReserva(reserva: {
     if (estadoPago === 'pagado_total') {
         montoAbonado = totalFinal
     } else if (estadoPago === 'pagado_sena') {
-        const senaGuardada = Number(reserva.monto_sena)
+        const senaGuardada =
+            meta.pagoSena && Number.isFinite(meta.pagoSena.monto) && meta.pagoSena.monto > 0
+                ? meta.pagoSena.monto
+                : Number(reserva.monto_sena)
         montoAbonado =
             Number.isFinite(senaGuardada) && senaGuardada > 0
                 ? Math.min(totalFinal, senaGuardada)
@@ -885,18 +896,107 @@ export function calcularDesgloseReserva(reserva: {
         totalFinal,
         sena50,
         montoAbonado,
-        saldoRestante
+        saldoRestante,
+        pagoSena: meta.pagoSena,
+        pagoSaldo: meta.pagoSaldo
     }
 }
 
-export function formatMetodoPagoLabel(metodo?: string | null): string {
+export function normalizarMetodoPagoCanonico(
+    metodo?: string | null
+): 'local' | 'transferencia' | 'mp' | 'voucher' {
     const val = (metodo || '').trim().toLowerCase()
-    if (val === 'transferencia') return 'Transferencia'
-    if (val === 'mp' || val === 'mercado pago' || val === 'mercadopago') {
-        return 'Mercado Pago'
-    }
-    if (val === 'voucher') return 'Voucher'
+    if (val === 'transferencia') return 'transferencia'
+    if (val === 'mp' || val === 'mercado pago' || val === 'mercadopago') return 'mp'
+    if (val === 'voucher' || val.includes('gift')) return 'voucher'
+    return 'local'
+}
+
+export function formatMetodoPagoLabel(metodo?: string | null): string {
+    const canon = normalizarMetodoPagoCanonico(metodo)
+    if (canon === 'transferencia') return 'Transferencia'
+    if (canon === 'mp') return 'Mercado Pago'
+    if (canon === 'voucher') return 'Voucher'
     return 'Efectivo'
+}
+
+/**
+ * Devuelve los tramos reales de cobro (seña + saldo) de una reserva para:
+ *  - Arqueo de caja exacto en Rendimiento (sin perder el medio de la seña)
+ *  - Etiquetas legibles en Agenda y TurnoModal (ej: "Transferencia + Efectivo")
+ */
+export function obtenerDesglosePagosReserva(reserva: {
+    id?: number
+    servicio?: string | null
+    descuento_aplicado?: number | null
+    mp_preference_id?: string | null
+    estado_pago?: string | null
+    metodo_pago?: string | null
+    monto_sena?: number | null
+}): {
+    tramos: { tipo: 'sena' | 'saldo' | 'total'; monto: number; metodo: 'local' | 'transferencia' | 'mp' | 'voucher' }[]
+    esCombinado: boolean
+    labelCorto: string
+    detalleCompleto: string
+} {
+    const desglose = calcularDesgloseReserva(reserva)
+    const estadoPago = reserva.estado_pago || 'pendiente'
+    const metodoFallback = normalizarMetodoPagoCanonico(reserva.metodo_pago)
+
+    if (estadoPago === 'pendiente') {
+        return {
+            tramos: [],
+            esCombinado: false,
+            labelCorto: formatMetodoPagoLabel(metodoFallback),
+            detalleCompleto: ''
+        }
+    }
+
+    if (estadoPago === 'pagado_sena') {
+        const metodoSena = desglose.pagoSena?.metodo || metodoFallback
+        const montoSena = desglose.montoAbonado
+        return {
+            tramos: montoSena > 0 ? [{ tipo: 'sena', monto: montoSena, metodo: metodoSena }] : [],
+            esCombinado: false,
+            labelCorto: formatMetodoPagoLabel(metodoSena),
+            detalleCompleto:
+                montoSena > 0
+                    ? `Seña $${montoSena.toLocaleString('es-AR')} (${formatMetodoPagoLabel(metodoSena)})`
+                    : ''
+        }
+    }
+
+    // estadoPago === 'pagado_total'
+    const pSena = desglose.pagoSena
+    const pSaldo = desglose.pagoSaldo
+    if (pSena && pSena.monto > 0 && pSaldo && pSaldo.monto > 0) {
+        const esCombinado = pSena.metodo !== pSaldo.metodo
+        const labelCorto = esCombinado
+            ? `${formatMetodoPagoLabel(pSena.metodo)} + ${formatMetodoPagoLabel(pSaldo.metodo)}`
+            : formatMetodoPagoLabel(pSaldo.metodo)
+        const detalleCompleto = `Seña $${pSena.monto.toLocaleString('es-AR')} (${formatMetodoPagoLabel(pSena.metodo)}) + Saldo $${pSaldo.monto.toLocaleString('es-AR')} (${formatMetodoPagoLabel(pSaldo.metodo)})`
+        return {
+            tramos: [
+                { tipo: 'sena', monto: pSena.monto, metodo: pSena.metodo },
+                { tipo: 'saldo', monto: pSaldo.monto, metodo: pSaldo.metodo }
+            ],
+            esCombinado,
+            labelCorto,
+            detalleCompleto
+        }
+    }
+
+    const metodoUnico = pSaldo?.metodo || pSena?.metodo || metodoFallback
+    const montoTotal = desglose.totalFinal
+    return {
+        tramos: montoTotal > 0 ? [{ tipo: 'total', monto: montoTotal, metodo: metodoUnico }] : [],
+        esCombinado: false,
+        labelCorto: formatMetodoPagoLabel(metodoUnico),
+        detalleCompleto:
+            montoTotal > 0
+                ? `$${montoTotal.toLocaleString('es-AR')} (${formatMetodoPagoLabel(metodoUnico)})`
+                : formatMetodoPagoLabel(metodoUnico)
+    }
 }
 
 /**

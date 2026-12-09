@@ -17,6 +17,7 @@ import {
     calcularDesgloseReserva,
     obtenerLabelsAdicionales,
     formatMetodoPagoLabel,
+    obtenerDesglosePagosReserva,
     esTurnoActivoEnGrilla,
     esGiftCardEleccionPendienteCobro
 } from '@/lib/utils'
@@ -237,19 +238,35 @@ export default function EventGrid({
                                                                 : `$${precioFinal.toLocaleString('es-AR')}`}
                                                         </span>
                                                     )}
-                                                    {reserva.estado_pago === 'pagado_total' ? (
-                                                        <span className="bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0">
-                                                            ✅ Pagado · {formatMetodoPagoLabel(reserva.metodo_pago)}
-                                                        </span>
-                                                    ) : reserva.estado_pago === 'pagado_sena' ? (
-                                                        <span className="bg-violet-100 text-violet-800 border border-violet-300 text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0">
-                                                            ✨ Seña -${desglose.montoAbonado.toLocaleString('es-AR')} ({formatMetodoPagoLabel(reserva.metodo_pago)}) • Resta ${desglose.saldoRestante.toLocaleString('es-AR')}
-                                                        </span>
-                                                    ) : (
-                                                        <span className="bg-stone-100 text-stone-600 border border-stone-200 text-[10px] px-2 py-0.5 rounded-full font-semibold shrink-0">
-                                                            ⏳ Sin cobro · {formatMetodoPagoLabel(reserva.metodo_pago)}
-                                                        </span>
-                                                    )}
+                                                    {(() => {
+                                                        const pagosRes =
+                                                            obtenerDesglosePagosReserva(reserva)
+                                                        if (reserva.estado_pago === 'pagado_total') {
+                                                            return (
+                                                                <span
+                                                                    title={pagosRes.detalleCompleto}
+                                                                    className="bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0"
+                                                                >
+                                                                    ✅ Pagado · {pagosRes.labelCorto}
+                                                                </span>
+                                                            )
+                                                        }
+                                                        if (reserva.estado_pago === 'pagado_sena') {
+                                                            return (
+                                                                <span
+                                                                    title={pagosRes.detalleCompleto}
+                                                                    className="bg-violet-100 text-violet-800 border border-violet-300 text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0"
+                                                                >
+                                                                    ✨ Seña -${desglose.montoAbonado.toLocaleString('es-AR')} ({pagosRes.labelCorto}) • Resta ${desglose.saldoRestante.toLocaleString('es-AR')}
+                                                                </span>
+                                                            )
+                                                        }
+                                                        return (
+                                                            <span className="bg-stone-100 text-stone-600 border border-stone-200 text-[10px] px-2 py-0.5 rounded-full font-semibold shrink-0">
+                                                                ⏳ Sin cobro · {formatMetodoPagoLabel(reserva.metodo_pago)}
+                                                            </span>
+                                                        )
+                                                    })()}
                                                     {esGiftCardEleccionPendienteCobro(
                                                         reserva,
                                                         giftCards

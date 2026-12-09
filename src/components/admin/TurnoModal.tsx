@@ -49,6 +49,7 @@ import {
     normalizarCelular,
     calcularDesgloseReserva,
     formatMetodoPagoLabel,
+    obtenerDesglosePagosReserva,
     esGiftCardEleccionPendienteCobro
 } from '@/lib/utils'
 import {
@@ -155,9 +156,21 @@ export default function TurnoModal({
                 ? 'Cumpleaños 🎂'
                 : 'Clienta frecuente ⭐')
     )
+    const metaInicialPagos = parseReservaMeta(modalData.mp_preference_id, modalData.id)
     const [metodoPago, setMetodoPago] = useState<string>(
-        normalizarMetodoPagoSelect(modalData.metodo_pago)
+        normalizarMetodoPagoSelect(metaInicialPagos.pagoSena?.metodo || modalData.metodo_pago)
     )
+    const [metodoPagoSaldo, setMetodoPagoSaldo] = useState<string>(
+        normalizarMetodoPagoSelect(metaInicialPagos.pagoSaldo?.metodo || modalData.metodo_pago)
+    )
+    const [montoSenaInput, setMontoSenaInput] = useState<string>(
+        metaInicialPagos.pagoSena?.monto
+            ? String(metaInicialPagos.pagoSena.monto)
+            : modalData.monto_sena && Number(modalData.monto_sena) > 0
+              ? String(modalData.monto_sena)
+              : ''
+    )
+    const [forzarPagoUnico, setForzarPagoUnico] = useState(false)
     const [estadoPago, setEstadoPago] = useState<string>(
         modalData.estado_pago || 'pendiente'
     )
@@ -165,6 +178,7 @@ export default function TurnoModal({
         !!modalData.ocupa_bloque_siguiente
     )
     const [guardandoServicio, setGuardandoServicio] = useState(false)
+    const [guardandoCobro, setGuardandoCobro] = useState(false)
     const [confirmSalirSinGuardar, setConfirmSalirSinGuardar] = useState(false)
 
     // 2. Estado de Fecha y Horario (Zona Horaria Argentina)
@@ -424,7 +438,33 @@ export default function TurnoModal({
         }
     }, [modalData])
 
-    const hayCambiosCobroSinGuardar = useMemo(() => {
+    const metaGuardadoActual = useMemo(
+        () => parseReservaMeta(modalData.mp_preference_id, modalData.id),
+        [modalData.mp_preference_id, modalData.id]
+    )
+
+    const tieneSenaGuardada = useMemo(() => {
+        return (
+            Boolean(metaGuardadoActual.pagoSena && metaGuardadoActual.pagoSena.monto > 0) ||
+            modalData.estado_pago === 'pagado_sena'
+        )
+    }, [metaGuardadoActual.pagoSena, modalData.estado_pago])
+
+    const resumenPagosGuardado = useMemo(
+        () =>
+            obtenerDesglosePagosReserva({
+                id: modalData.id,
+                servicio: modalData.servicio,
+                descuento_aplicado: modalData.descuento_aplicado,
+                mp_preference_id: modalData.mp_preference_id,
+                estado_pago: modalData.estado_pago,
+                metodo_pago: modalData.metodo_pago,
+                monto_sena: modalData.monto_sena
+            }),
+        [modalData]
+    )
+
+    const hayCambiosServicioSinGuardar = useMemo(() => {
         const manualActual =
             precioPersonalizado.trim() !== ''
                 ? parseInt(precioPersonalizado.replace(/\D/g, ''), 10)
@@ -438,8 +478,6 @@ export default function TurnoModal({
             descuento !== (modalData.descuento_aplicado || 0) ||
             (manualActual !== null && !isNaN(manualActual) ? manualActual : null) !==
                 manualGuardado ||
-            metodoPago !== normalizarMetodoPagoSelect(modalData.metodo_pago) ||
-            estadoPago !== (modalData.estado_pago || 'pendiente') ||
             ocupaSiguiente !== Boolean(modalData.ocupa_bloque_siguiente) ||
             (descuento > 0 &&
                 motivoDescuento.trim() !== (modalData.descuento_motivo || '').trim())
@@ -448,12 +486,46 @@ export default function TurnoModal({
         servicioElegido,
         adicionalesSel,
         descuento,
+        motivoDescuento,
         precioPersonalizado,
-        metodoPago,
-        estadoPago,
         ocupaSiguiente,
         modalData
     ])
+
+    const hayCambiosSoloCobroSinGuardar = useMemo(() => {
+        const metodoSenaGuardado = normalizarMetodoPagoSelect(
+            metaGuardadoActual.pagoSena?.metodo || modalData.metodo_pago
+        )
+        const metodoSaldoGuardado = normalizarMetodoPagoSelect(
+            metaGuardadoActual.pagoSaldo?.metodo || modalData.metodo_pago
+        )
+        const montoSenaGuardado =
+            metaGuardadoActual.pagoSena?.monto || Number(modalData.monto_sena || 0)
+        const montoSenaEditado =
+            montoSenaInput.trim() !== ''
+                ? parseInt(montoSenaInput.replace(/\D/g, ''), 10) || 0
+                : 0
+        return (
+            estadoPago !== (modalData.estado_pago || 'pendiente') ||
+            metodoPago !== metodoSenaGuardado ||
+            (estadoPago === 'pagado_total' && metodoPagoSaldo !== metodoSaldoGuardado) ||
+            (estadoPago === 'pagado_sena' &&
+                montoSenaEditado > 0 &&
+                montoSenaEditado !== montoSenaGuardado) ||
+            forzarPagoUnico
+        )
+    }, [
+        estadoPago,
+        metodoPago,
+        metodoPagoSaldo,
+        montoSenaInput,
+        forzarPagoUnico,
+        metaGuardadoActual,
+        modalData
+    ])
+
+    const hayCambiosCobroSinGuardar =
+        hayCambiosServicioSinGuardar || hayCambiosSoloCobroSinGuardar
 
     const hayCambiosDatosSinGuardar = useMemo(() => {
         return (
@@ -759,17 +831,14 @@ export default function TurnoModal({
         return data
     }
 
-    const handleGuardarServicioYCobro = async () => {
+    const handleGuardarServicio = async () => {
         setGuardandoServicio(true)
-        const toastId = toast.loading('Guardando cambios de servicio y cobro...')
+        const toastId = toast.loading('Guardando servicio y adicionales...')
         try {
             const manualNum =
                 precioPersonalizado.trim() !== ''
                     ? parseInt(precioPersonalizado.replace(/\D/g, ''), 10)
                     : null
-
-            // Solo guardamos precio_personalizado cuando la administradora ingresó explícitamente un valor manual;
-            // de lo contrario enviamos null para que siempre se calcule de forma dinámica (Servicio Base + Adicionales).
             const precioParaGuardar =
                 manualNum !== null && !isNaN(manualNum) ? manualNum : null
 
@@ -779,12 +848,10 @@ export default function TurnoModal({
                     adicionales: adicionalesSel,
                     precio_personalizado: precioParaGuardar,
                     descuento_aplicado: descuento,
-                    descuento_motivo: motivoDescuento,
-                    metodo_pago: metodoPago,
-                    estado_pago: estadoPago,
+                    descuento_motivo: descuento > 0 ? motivoDescuento : '',
                     ocupa_bloque_siguiente: ocupaSiguiente
                 },
-                'Servicio, adicionales y cobro actualizados'
+                'Servicio, adicionales y descuento guardados ✓'
             )
             toast.dismiss(toastId)
             setModalData(prev =>
@@ -796,21 +863,7 @@ export default function TurnoModal({
                           precio_personalizado:
                               precioParaGuardar === null ? undefined : precioParaGuardar,
                           descuento_aplicado: descuento,
-                          descuento_motivo: motivoDescuento,
-                          metodo_pago: metodoPago,
-                          estado_pago: estadoPago,
-                          monto_sena:
-                              typeof data.monto_sena === 'number'
-                                  ? data.monto_sena
-                                  : estadoPago === 'pendiente'
-                                    ? 0
-                                    : estadoPago === 'pagado_sena'
-                                      ? (prev.metodo_pago === 'Mercado Pago' ||
-                                            prev.metodo_pago === 'mp') &&
-                                        Number(prev.monto_sena) > 0
-                                          ? prev.monto_sena
-                                          : calculoPrecio.sena50
-                                      : prev.monto_sena,
+                          descuento_motivo: descuento > 0 ? motivoDescuento : '',
                           ocupa_bloque_siguiente: ocupaSiguiente,
                           mp_preference_id: data.mp_preference_id || prev.mp_preference_id,
                           historial_eventos: Array.isArray(data.historial_eventos)
@@ -823,6 +876,80 @@ export default function TurnoModal({
             toast.error(err.message || 'Error al guardar servicio', { id: toastId })
         } finally {
             setGuardandoServicio(false)
+        }
+    }
+
+    const handleGuardarCobro = async () => {
+        setGuardandoCobro(true)
+        const toastId = toast.loading('Guardando estado y medios de pago...')
+        try {
+            const montoSenaNum =
+                montoSenaInput.trim() !== ''
+                    ? parseInt(montoSenaInput.replace(/\D/g, ''), 10)
+                    : undefined
+
+            const usaPagoCombinado =
+                estadoPago === 'pagado_total' && tieneSenaGuardada && !forzarPagoUnico
+
+            const payload: Record<string, unknown> = {
+                estado_pago: estadoPago,
+                metodo_pago:
+                    estadoPago === 'pagado_total'
+                        ? usaPagoCombinado
+                            ? metodoPagoSaldo
+                            : metodoPago
+                        : metodoPago
+            }
+
+            if (estadoPago === 'pagado_sena') {
+                payload.metodo_pago_sena = metodoPago
+                if (montoSenaNum && Number.isFinite(montoSenaNum) && montoSenaNum > 0) {
+                    payload.monto_sena = montoSenaNum
+                }
+            } else if (estadoPago === 'pagado_total') {
+                if (usaPagoCombinado) {
+                    payload.metodo_pago_sena =
+                        metaGuardadoActual.pagoSena?.metodo ||
+                        normalizarMetodoPagoSelect(modalData.metodo_pago)
+                    payload.metodo_pago_saldo = metodoPagoSaldo
+                    if (
+                        metaGuardadoActual.pagoSena?.monto &&
+                        metaGuardadoActual.pagoSena.monto > 0
+                    ) {
+                        payload.monto_sena = metaGuardadoActual.pagoSena.monto
+                    }
+                } else {
+                    payload.metodo_pago_saldo = metodoPago
+                    payload.limpiar_sena = true
+                }
+            }
+
+            const data = await patchTurno(payload, 'Cobro y medios de pago guardados ✓')
+            toast.dismiss(toastId)
+            setForzarPagoUnico(false)
+            setModalData(prev =>
+                prev
+                    ? {
+                          ...prev,
+                          metodo_pago: String(payload.metodo_pago),
+                          estado_pago: estadoPago,
+                          monto_sena:
+                              typeof data.monto_sena === 'number'
+                                  ? data.monto_sena
+                                  : estadoPago === 'pendiente'
+                                    ? 0
+                                    : prev.monto_sena,
+                          mp_preference_id: data.mp_preference_id || prev.mp_preference_id,
+                          historial_eventos: Array.isArray(data.historial_eventos)
+                              ? data.historial_eventos
+                              : prev.historial_eventos
+                      }
+                    : null
+            )
+        } catch (err: any) {
+            toast.error(err.message || 'Error al guardar el cobro', { id: toastId })
+        } finally {
+            setGuardandoCobro(false)
         }
     }
 
@@ -1386,8 +1513,11 @@ export default function TurnoModal({
                         </span>
                         <div className="mt-1.5 flex flex-wrap items-center lg:justify-end gap-1.5 text-[11px] font-bold">
                             {calculoGuardado.estadoPago === 'pagado_total' ? (
-                                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                    ✅ Total ${calculoGuardado.totalFinal.toLocaleString('es-AR')} abonado ({calculoGuardado.metodoLabel})
+                                <span
+                                    title={resumenPagosGuardado.detalleCompleto}
+                                    className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                >
+                                    ✅ Total ${calculoGuardado.totalFinal.toLocaleString('es-AR')} abonado ({resumenPagosGuardado.labelCorto})
                                 </span>
                             ) : calculoGuardado.estadoPago === 'pagado_sena' ? (
                                 <>
@@ -1395,7 +1525,7 @@ export default function TurnoModal({
                                         Total: ${calculoGuardado.totalFinal.toLocaleString('es-AR')}
                                     </span>
                                     <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                        Seña ({calculoGuardado.metodoLabel}): -${calculoGuardado.montoAbonado.toLocaleString('es-AR')}
+                                        Seña ({resumenPagosGuardado.labelCorto}): -${calculoGuardado.montoAbonado.toLocaleString('es-AR')}
                                     </span>
                                 </>
                             ) : (
@@ -1404,6 +1534,11 @@ export default function TurnoModal({
                                 </span>
                             )}
                         </div>
+                        {resumenPagosGuardado.esCombinado && (
+                            <span className="text-[10px] font-semibold text-emerald-800 mt-1">
+                                🔀 {resumenPagosGuardado.detalleCompleto}
+                            </span>
+                        )}
                     </div>
                 </div>
 
@@ -1774,6 +1909,8 @@ export default function TurnoModal({
                                                 setDescuento(pct)
                                                 if (pct === 100) {
                                                     setMotivoDescuento('Voucher / Gift Card de Regalo 🎁')
+                                                    setMetodoPago('voucher')
+                                                    setMetodoPagoSaldo('voucher')
                                                     setEstadoPago('pagado_total')
                                                 }
                                             }}
@@ -1787,25 +1924,27 @@ export default function TurnoModal({
                                         </button>
                                     ))}
                                 </div>
-                                <select
-                                    value={motivoDescuento}
-                                    onChange={e => setMotivoDescuento(e.target.value)}
-                                    className="w-full bg-white border border-stone-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-stone-800"
-                                >
-                                    <option value="Servicio N° 12 (10% OFF Fidelidad) 🏆">
-                                        Servicio N° 12 (10% OFF Fidelidad) 🏆
-                                    </option>
-                                    <option value="Voucher / Gift Card de Regalo 🎁">
-                                        Voucher / Gift Card de Regalo 🎁
-                                    </option>
-                                    <option value="Cumpleaños 🎂">Cumpleaños 🎂</option>
-                                    <option value="Clienta frecuente ⭐">
-                                        Clienta frecuente ⭐
-                                    </option>
-                                    <option value="Promoción especial ✨">
-                                        Promoción especial ✨
-                                    </option>
-                                </select>
+                                {descuento > 0 && (
+                                    <select
+                                        value={motivoDescuento}
+                                        onChange={e => setMotivoDescuento(e.target.value)}
+                                        className="w-full bg-white border border-stone-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-stone-800"
+                                    >
+                                        <option value="Servicio N° 12 (10% OFF Fidelidad) 🏆">
+                                            Servicio N° 12 (10% OFF Fidelidad) 🏆
+                                        </option>
+                                        <option value="Voucher / Gift Card de Regalo 🎁">
+                                            Voucher / Gift Card de Regalo 🎁
+                                        </option>
+                                        <option value="Cumpleaños 🎂">Cumpleaños 🎂</option>
+                                        <option value="Clienta frecuente ⭐">
+                                            Clienta frecuente ⭐
+                                        </option>
+                                        <option value="Promoción especial ✨">
+                                            Promoción especial ✨
+                                        </option>
+                                    </select>
+                                )}
                             </div>
 
                             <div className="bg-stone-50 border border-stone-200/80 rounded-2xl p-3.5">
@@ -1845,39 +1984,6 @@ export default function TurnoModal({
                             </div>
                         </div>
 
-                        {/* Método de Pago y Duración del Bloque */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
-                            <div>
-                                <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-600 mb-1">
-                                    Medio de Pago
-                                </label>
-                                <select
-                                    value={metodoPago}
-                                    onChange={e => setMetodoPago(e.target.value)}
-                                    className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3 py-2.5 text-xs font-bold text-stone-800"
-                                >
-                                    <option value="local">💵 Efectivo / En el Salón</option>
-                                    <option value="transferencia">🏦 Transferencia / Alias</option>
-                                    <option value="voucher">🎁 Voucher / Gift Card de Regalo</option>
-                                    <option value="mp">💳 Mercado Pago</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-600 mb-1">
-                                    Estado del Cobro
-                                </label>
-                                <select
-                                    value={estadoPago}
-                                    onChange={e => setEstadoPago(e.target.value)}
-                                    className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3 py-2.5 text-xs font-bold text-stone-800"
-                                >
-                                    <option value="pendiente">⏳ Pendiente de cobro</option>
-                                    <option value="pagado_sena">✨ Seña abonada</option>
-                                    <option value="pagado_total">✅ Pagado Total</option>
-                                </select>
-                            </div>
-                        </div>
-
                         <label className="flex items-center justify-between gap-3 bg-amber-50/70 border border-amber-200 rounded-2xl px-4 py-3 mb-4 cursor-pointer">
                             <div>
                                 <span className="text-xs font-bold text-stone-800 block">
@@ -1895,47 +2001,213 @@ export default function TurnoModal({
                             />
                         </label>
 
-                        {/* Resumen de liquidación y botón de guardado */}
-                        <div className="bg-stone-900 text-white rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-                            <div>
-                                <p className="text-[11px] text-stone-300 font-semibold">
-                                    Base: ${calculoPrecio.baseServicio.toLocaleString('es-AR')}
-                                    {calculoPrecio.extraAdicionales > 0 &&
-                                        ` + Adic.: $${calculoPrecio.extraAdicionales.toLocaleString('es-AR')}`}
-                                    {calculoPrecio.montoDescuento > 0 &&
-                                        ` − Desc. (${descuento}%): $${calculoPrecio.montoDescuento.toLocaleString('es-AR')}`}
-                                </p>
-                                <p className="text-lg font-black text-white">
-                                    {estadoPago === 'pendiente'
-                                        ? `Total a cobrar: $${calculoPrecio.totalFinal.toLocaleString('es-AR')}`
-                                        : `Saldo a cobrar: $${calculoPrecio.saldoRestante.toLocaleString('es-AR')}`}
-                                </p>
-                                <p className="text-[11px] font-semibold text-stone-300 mt-0.5">
+                        {/* Botón independiente 1A: Guardar solo Servicio / Adicionales / Descuento */}
+                        <div className="flex flex-wrap items-center justify-between gap-3 bg-rose-50/70 border border-rose-200 rounded-2xl px-4 py-3 mb-5">
+                            <div className="text-xs">
+                                <p className="font-bold text-stone-800">
                                     Total servicio: ${calculoPrecio.totalFinal.toLocaleString('es-AR')}
-                                    {estadoPago === 'pagado_sena' &&
-                                        ` − Seña (${formatMetodoPagoLabel(metodoPago)}): $${calculoPrecio.montoAbonado.toLocaleString('es-AR')}`}
-                                    {estadoPago === 'pagado_total' &&
-                                        ` • ✅ Pagado 100% (${formatMetodoPagoLabel(metodoPago)})`}
-                                    {estadoPago === 'pendiente' &&
-                                        ` • Seña (50%): $${calculoPrecio.sena50.toLocaleString('es-AR')} (${formatMetodoPagoLabel(metodoPago)})`}
+                                    {calculoPrecio.extraAdicionales > 0 &&
+                                        ` (Base $${calculoPrecio.baseServicio.toLocaleString('es-AR')} + Adic. $${calculoPrecio.extraAdicionales.toLocaleString('es-AR')})`}
+                                    {calculoPrecio.montoDescuento > 0 &&
+                                        ` − ${descuento}%`}
                                 </p>
-                                {hayCambiosCobroSinGuardar && (
-                                    <p className="text-[10px] font-bold text-amber-300 mt-1">
-                                        ⚠️ Vista previa: presioná &quot;Guardar Servicio y Cobro&quot; para confirmar los cambios.
+                                {hayCambiosServicioSinGuardar && (
+                                    <p className="text-[11px] font-bold text-rose-700 mt-0.5">
+                                        ⚠️ Hay cambios de servicio sin guardar.
                                     </p>
                                 )}
                             </div>
                             <button
                                 type="button"
-                                disabled={guardandoServicio}
-                                onClick={handleGuardarServicioYCobro}
-                                className="bg-gradient-to-r from-rose-500 to-orange-500 hover:from-rose-600 hover:to-orange-600 text-white text-xs font-bold px-5 py-3 rounded-xl shadow-md flex items-center gap-2 transition disabled:opacity-50 cursor-pointer"
+                                disabled={guardandoServicio || !hayCambiosServicioSinGuardar}
+                                onClick={handleGuardarServicio}
+                                className="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm flex items-center gap-1.5 transition disabled:opacity-45 cursor-pointer"
                             >
-                                <Save className="w-4 h-4" />
-                                {guardandoServicio
-                                    ? 'Guardando...'
-                                    : 'Guardar Servicio y Cobro'}
+                                <Save className="w-3.5 h-3.5" />
+                                {guardandoServicio ? 'Guardando...' : 'Guardar Servicio'}
                             </button>
+                        </div>
+
+                        {/* Sub-bloque 1B: Cobro y Medios de Pago (con soporte de Pago Combinado Seña + Saldo) */}
+                        <div className="pt-4 border-t border-stone-200 space-y-3">
+                            <div className="flex items-center justify-between gap-2">
+                                <p className="text-xs font-black uppercase tracking-wider text-stone-700">
+                                    💳 Cobro y Medios de Pago (soporta pagos combinados)
+                                </p>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-600 mb-1">
+                                        Estado del Cobro
+                                    </label>
+                                    <select
+                                        value={estadoPago}
+                                        onChange={e => {
+                                            const val = e.target.value
+                                            setEstadoPago(val)
+                                            if (val === 'pagado_sena' && !montoSenaInput) {
+                                                setMontoSenaInput(String(calculoPrecio.sena50))
+                                            }
+                                            if (val !== 'pagado_total') {
+                                                setForzarPagoUnico(false)
+                                            }
+                                        }}
+                                        className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3 py-2.5 text-xs font-bold text-stone-800"
+                                    >
+                                        <option value="pendiente">⏳ Pendiente de cobro</option>
+                                        <option value="pagado_sena">✨ Seña abonada</option>
+                                        <option value="pagado_total">✅ Pagado Total</option>
+                                    </select>
+                                </div>
+
+                                {estadoPago === 'pagado_total' &&
+                                tieneSenaGuardada &&
+                                !forzarPagoUnico ? (
+                                    <div>
+                                        <label className="block text-[11px] font-bold uppercase tracking-wider text-emerald-700 mb-1">
+                                            Medio de Pago del Saldo Restante
+                                        </label>
+                                        <select
+                                            value={metodoPagoSaldo}
+                                            onChange={e => setMetodoPagoSaldo(e.target.value)}
+                                            className="w-full bg-emerald-50/70 border border-emerald-300 rounded-xl px-3 py-2.5 text-xs font-bold text-stone-900"
+                                        >
+                                            <option value="local">💵 Efectivo / En el Salón</option>
+                                            <option value="transferencia">🏦 Transferencia / Alias</option>
+                                            <option value="mp">💳 Mercado Pago</option>
+                                            <option value="voucher">🎁 Voucher / Gift Card</option>
+                                        </select>
+                                    </div>
+                                ) : (
+                                    <div>
+                                        <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-600 mb-1">
+                                            {estadoPago === 'pagado_sena'
+                                                ? 'Medio de Pago de la Seña'
+                                                : 'Medio de Pago'}
+                                        </label>
+                                        <select
+                                            value={metodoPago}
+                                            onChange={e => setMetodoPago(e.target.value)}
+                                            className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3 py-2.5 text-xs font-bold text-stone-800"
+                                        >
+                                            <option value="local">💵 Efectivo / En el Salón</option>
+                                            <option value="transferencia">🏦 Transferencia / Alias</option>
+                                            <option value="voucher">🎁 Voucher / Gift Card de Regalo</option>
+                                            <option value="mp">💳 Mercado Pago</option>
+                                        </select>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Monto de seña editable cuando está en Seña abonada */}
+                            {estadoPago === 'pagado_sena' && (
+                                <div className="bg-violet-50/70 border border-violet-200 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+                                    <div>
+                                        <label className="block text-[11px] font-bold uppercase text-violet-900">
+                                            Monto de Seña Abonada ($)
+                                        </label>
+                                        <p className="text-[10px] text-violet-700">
+                                            Sugerido 50%: ${calculoPrecio.sena50.toLocaleString('es-AR')} · Podés editarlo si transfirió otro importe.
+                                        </p>
+                                    </div>
+                                    <div className="relative w-36">
+                                        <DollarSign className="w-3.5 h-3.5 text-violet-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                                        <input
+                                            type="number"
+                                            min={0}
+                                            step={500}
+                                            value={montoSenaInput}
+                                            onChange={e => setMontoSenaInput(e.target.value)}
+                                            placeholder={String(calculoPrecio.sena50)}
+                                            className="w-full bg-white border border-violet-300 rounded-xl pl-7 pr-2.5 py-2 text-xs font-black text-stone-900"
+                                        />
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Tarjeta de Pago Combinado al pasar de Seña -> Pagado Total */}
+                            {estadoPago === 'pagado_total' &&
+                                tieneSenaGuardada &&
+                                !forzarPagoUnico && (() => {
+                                    const senaMonto =
+                                        metaGuardadoActual.pagoSena?.monto ||
+                                        Number(modalData.monto_sena || 0) ||
+                                        calculoPrecio.sena50
+                                    const senaMetodo =
+                                        metaGuardadoActual.pagoSena?.metodo ||
+                                        normalizarMetodoPagoSelect(modalData.metodo_pago)
+                                    const saldoRest = Math.max(0, calculoPrecio.totalFinal - senaMonto)
+                                    return (
+                                        <div className="bg-emerald-50/80 border border-emerald-200 rounded-2xl p-3.5 text-xs space-y-1.5">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="font-black text-emerald-900">
+                                                    🔀 Pago Combinado detectado
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setForzarPagoUnico(true)}
+                                                    className="text-[10px] font-bold text-stone-500 hover:text-rose-600 underline cursor-pointer"
+                                                >
+                                                    Cambiar a pago único
+                                                </button>
+                                            </div>
+                                            <p className="text-emerald-900 font-semibold">
+                                                • Seña conservada: <strong>${senaMonto.toLocaleString('es-AR')}</strong> ({formatMetodoPagoLabel(senaMetodo)})
+                                            </p>
+                                            <p className="text-emerald-900 font-semibold">
+                                                • Saldo restante: <strong>${saldoRest.toLocaleString('es-AR')}</strong> ({formatMetodoPagoLabel(metodoPagoSaldo)})
+                                            </p>
+                                        </div>
+                                    )
+                                })()}
+
+                            {/* Resumen de liquidación y botón independiente 1B: Guardar Cobro */}
+                            <div className="bg-stone-900 text-white rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                    <p className="text-lg font-black text-white">
+                                        {estadoPago === 'pendiente'
+                                            ? `Total a cobrar: $${calculoPrecio.totalFinal.toLocaleString('es-AR')}`
+                                            : estadoPago === 'pagado_total'
+                                              ? `Pagado Total: $${calculoPrecio.totalFinal.toLocaleString('es-AR')}`
+                                              : `Saldo a cobrar: $${Math.max(
+                                                    0,
+                                                    calculoPrecio.totalFinal -
+                                                        (parseInt(
+                                                            montoSenaInput.replace(/\D/g, ''),
+                                                            10
+                                                        ) || calculoPrecio.sena50)
+                                                ).toLocaleString('es-AR')}`}
+                                    </p>
+                                    <p className="text-[11px] font-semibold text-stone-300 mt-0.5">
+                                        {estadoPago === 'pagado_sena' &&
+                                            `Seña (${formatMetodoPagoLabel(metodoPago)}): $${(
+                                                parseInt(montoSenaInput.replace(/\D/g, ''), 10) ||
+                                                calculoPrecio.sena50
+                                            ).toLocaleString('es-AR')}`}
+                                        {estadoPago === 'pagado_total' &&
+                                            (tieneSenaGuardada && !forzarPagoUnico
+                                                ? `Seña ${formatMetodoPagoLabel(metaGuardadoActual.pagoSena?.metodo || modalData.metodo_pago)} + Saldo ${formatMetodoPagoLabel(metodoPagoSaldo)}`
+                                                : `✅ Pagado 100% (${formatMetodoPagoLabel(metodoPago)})`)}
+                                        {estadoPago === 'pendiente' &&
+                                            `Seña sugerida (50%): $${calculoPrecio.sena50.toLocaleString('es-AR')} (${formatMetodoPagoLabel(metodoPago)})`}
+                                    </p>
+                                    {hayCambiosSoloCobroSinGuardar && (
+                                        <p className="text-[10px] font-bold text-amber-300 mt-1">
+                                            ⚠️ Presioná &quot;Guardar Cobro&quot; para registrar el pago.
+                                        </p>
+                                    )}
+                                </div>
+                                <button
+                                    type="button"
+                                    disabled={guardandoCobro || !hayCambiosSoloCobroSinGuardar}
+                                    onClick={handleGuardarCobro}
+                                    className="bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white text-xs font-bold px-5 py-3 rounded-xl shadow-md flex items-center gap-2 transition disabled:opacity-45 cursor-pointer"
+                                >
+                                    <Save className="w-4 h-4" />
+                                    {guardandoCobro ? 'Guardando...' : 'Guardar Cobro'}
+                                </button>
+                            </div>
                         </div>
                     </div>
 

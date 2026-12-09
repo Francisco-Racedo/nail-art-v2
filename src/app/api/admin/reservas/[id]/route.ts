@@ -409,7 +409,65 @@ export async function PATCH(
             d.metodo_pago_saldo !== undefined ||
             d.limpiar_sena !== undefined
 
-        if (tocoCobro) {
+        const tocoServicioOPrecio =
+            (d.servicio !== undefined && d.servicio !== actual.servicio) ||
+            d.adicionales !== undefined ||
+            d.precio_personalizado !== undefined ||
+            (d.descuento_aplicado !== undefined &&
+                d.descuento_aplicado !== (actual.descuento_aplicado || 0))
+
+        // REGLA DE INTEGRIDAD CONTABLE:
+        // 1. Si el turno ya está en PAGADO TOTAL, no se permite modificar estado/medios de pago ni el importe/servicio ya cobrado.
+        //    (Excepto si solo está pasando estado de turno a 'completado' enviando el mismo estado_pago='pagado_total').
+        if (actual.estado_pago === 'pagado_total') {
+            const intentaCambiarEstadoPago =
+                d.estado_pago !== undefined && d.estado_pago !== 'pagado_total'
+            const intentaCambiarMedioOMonto =
+                d.metodo_pago !== undefined ||
+                d.metodo_pago_sena !== undefined ||
+                d.metodo_pago_saldo !== undefined ||
+                d.monto_sena !== undefined ||
+                d.limpiar_sena === true
+
+            if (intentaCambiarEstadoPago || intentaCambiarMedioOMonto) {
+                return NextResponse.json(
+                    {
+                        error: 'Este turno ya fue registrado como Pagado Total. Por seguridad contable no se puede modificar su estado ni sus medios de pago.'
+                    },
+                    { status: 400 }
+                )
+            }
+            if (tocoServicioOPrecio) {
+                return NextResponse.json(
+                    {
+                        error: 'Este turno ya fue abonado en su totalidad. No se puede alterar el servicio, adicionales ni descuentos ya cobrados.'
+                    },
+                    { status: 400 }
+                )
+            }
+        }
+
+        // 2. Si el turno ya tiene una SEÑA ABONADA, no se permite volver a 'pendiente' ni borrar/alterar el medio o monto de la seña inicial.
+        if (actual.estado_pago === 'pagado_sena' && tocoCobro) {
+            if (d.estado_pago === 'pendiente' || d.limpiar_sena === true) {
+                return NextResponse.json(
+                    {
+                        error: 'Este turno ya registra una seña abonada y no puede volver a estado Pendiente ni borrarse la seña.'
+                    },
+                    { status: 400 }
+                )
+            }
+            if (d.estado_pago === 'pagado_sena') {
+                return NextResponse.json(
+                    {
+                        error: 'La seña ya fue registrada y no puede modificarse. Solo podés completar el cobro del saldo restante.'
+                    },
+                    { status: 400 }
+                )
+            }
+        }
+
+        if (tocoCobro && actual.estado_pago !== 'pagado_total') {
             if (estadoPagoFinal === 'pendiente') {
                 updatePayload.monto_sena = 0
                 meta.pagoSena = undefined

@@ -303,6 +303,7 @@ export default function GiftCardModal({
     }
 
     const enviarConfirmacionTurnoGiftCardWpp = (info: {
+        reservaId?: number
         codigoReserva: string
         fecha: string
         horario: string
@@ -316,6 +317,18 @@ export default function GiftCardModal({
         if (!num) {
             toast.error('Ingresá el WhatsApp de la agasajada para enviarle la confirmación.')
             return
+        }
+        // Si el turno aún estaba en estado pendiente, confirmarlo automáticamente en Agenda al enviar la confirmación
+        if (info.reservaId) {
+            fetch(`/api/admin/reservas/${info.reservaId}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ estado: 'confirmado' })
+            })
+                .then(res => {
+                    if (res.ok) onUpdated?.()
+                })
+                .catch(() => {})
         }
         const origin =
             typeof window !== 'undefined'
@@ -899,6 +912,64 @@ export default function GiftCardModal({
         }
     }
 
+    const registrarCobroSinCanjear = async (card: GiftCardEmitida) => {
+        const draft = cobroDraft[card.id]
+        const metodo = draft?.metodo || card.metodo_pago || 'transferencia'
+        const servicioFinal = card.info_comprador_enviada
+            ? card.servicio
+            : draft?.servicio || card.servicio
+        const montoFinal = card.info_comprador_enviada
+            ? Number(card.monto) || 0
+            : draft?.monto !== undefined
+              ? Math.max(0, parseInt(draft.monto.replace(/\D/g, ''), 10) || 0)
+              : Number(card.monto) || 0
+
+        if (montoFinal <= 0) {
+            toast.error('Ingresá o verificá el importe cobrado antes de registrar el pago.')
+            return
+        }
+
+        try {
+            const res = await fetch('/api/admin/gift-cards', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    id: card.id,
+                    estado: 'activa',
+                    servicio: servicioFinal,
+                    metodo_pago: metodo,
+                    monto: montoFinal,
+                    pagado: true,
+                    cobro_pendiente_eleccion: false
+                })
+            })
+            if (!res.ok) throw new Error()
+            const nowIso = new Date().toISOString()
+            setHistorialCards(prev =>
+                prev.map(c =>
+                    c.id === card.id
+                        ? {
+                              ...c,
+                              estado: 'activa',
+                              servicio: servicioFinal,
+                              metodo_pago: metodo,
+                              monto: montoFinal,
+                              pagado: true,
+                              cobro_pendiente_eleccion: false,
+                              cobrado_en: c.cobrado_en || nowIso
+                          }
+                        : c
+                )
+            )
+            onUpdated?.()
+            toast.success(
+                `Cobro de $${montoFinal.toLocaleString('es-AR')} registrado · Gift Card ${card.codigo} sigue Activa hasta la cita ✓`
+            )
+        } catch {
+            toast.error('No se pudo registrar el cobro de la Gift Card')
+        }
+    }
+
     const marcarCanjeada = async (
         card: GiftCardEmitida,
         confirmarPagoAhora = false
@@ -1470,9 +1541,27 @@ export default function GiftCardModal({
                                         {card.estado === 'activa' && (
                                             <div className="bg-stone-50 rounded-xl border border-stone-200 p-2.5 space-y-2.5">
                                                 {card.pagado === false && (
-                                                    <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
-                                                        ⏳ Cobro pendiente al definir servicio ({card.de_parte_de || 'Compradora'})
-                                                    </p>
+                                                    <div className="bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2 space-y-2">
+                                                        <p className="text-[11px] font-bold text-amber-800">
+                                                            ⏳ Cobro pendiente al definir servicio ({card.de_parte_de || 'Compradora'})
+                                                        </p>
+                                                        {((card.info_comprador_enviada ? Number(card.monto) : parseInt(montoDraft.replace(/\D/g, ''), 10) || 0) > 0) && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => registrarCobroSinCanjear(card)}
+                                                                className="w-full py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer"
+                                                            >
+                                                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                                                Registrar Cobro del Comprador ($
+                                                                {(
+                                                                    card.info_comprador_enviada
+                                                                        ? Number(card.monto)
+                                                                        : parseInt(montoDraft.replace(/\D/g, ''), 10) || 0
+                                                                ).toLocaleString('es-AR')}
+                                                                )
+                                                            </button>
+                                                        )}
+                                                    </div>
                                                 )}
                                                 <div>
                                                     <div className="flex items-center justify-between gap-2 mb-0.5">
@@ -1692,6 +1781,7 @@ export default function GiftCardModal({
                                                                 type="button"
                                                                 onClick={() =>
                                                                     enviarConfirmacionTurnoGiftCardWpp({
+                                                                        reservaId: card.reserva_id,
                                                                         codigoReserva:
                                                                             turnoRecienAgendado?.cardId === card.id
                                                                                 ? turnoRecienAgendado.codigoReserva
@@ -1973,14 +2063,18 @@ export default function GiftCardModal({
                                                     </button>
                                                 </>
                                             )}
-                                            <button
-                                                type="button"
-                                                onClick={() => eliminarCard(card.id)}
-                                                className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
-                                                title="Eliminar registro"
-                                            >
-                                                <Trash2 className="w-3.5 h-3.5" />
-                                            </button>
+                                            {card.pagado !== true &&
+                                                card.estado !== 'canjeada' &&
+                                                !card.reserva_id && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => eliminarCard(card.id)}
+                                                        className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
+                                                        title="Eliminar registro"
+                                                    >
+                                                        <Trash2 className="w-3.5 h-3.5" />
+                                                    </button>
+                                                )}
                                         </div>
                                     </div>
                                 )

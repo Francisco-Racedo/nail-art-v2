@@ -634,6 +634,8 @@ export interface ReservaMeta {
     adicionalesSeleccionados?: string[]
     giftCardId?: string
     giftCardCodigo?: string
+    adicionalesExtrasGc?: string[]
+    montoExtrasFueraGc?: number
     pagoSena?: PagoTramo
     pagoSaldo?: PagoTramo
     mpPreferenceId?: string

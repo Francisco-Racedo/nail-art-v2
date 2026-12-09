@@ -11,8 +11,11 @@ import {
 import { notificarCambioServidor } from '@/lib/realtime-server'
 import {
     ADICIONALES_CATALOGO,
+    calcularDesgloseReserva,
     generarCodigoGiftCard,
-    obtenerLabelsAdicionales
+    obtenerLabelsAdicionales,
+    parseReservaMeta,
+    serializeReservaMeta
 } from '@/lib/utils'
 
 const CreateGiftCardSchema = z.object({
@@ -243,6 +246,7 @@ export async function PATCH(request: Request) {
         await guardarGiftCardsEmitidas(updated)
 
         // Si la Gift Card tiene un turno vinculado y acaba de quedar cobrada, sincronizar el estado de pago del turno
+        // respetando cualquier adicional extra fuera de la Gift Card que deba abonar la agasajada en el salón.
         const actualizada = updated.find(c => c.id === id)
         if (
             actualizada?.reserva_id &&
@@ -251,11 +255,42 @@ export async function PATCH(request: Request) {
         ) {
             try {
                 const supabase = createServiceClient()
-                await supabase
+                const { data: resv } = await supabase
                     .from('reservas')
-                    .update({ estado_pago: 'pagado_total' })
+                    .select('id, servicio, descuento_aplicado, estado_pago, metodo_pago, monto_sena, mp_preference_id')
                     .eq('id', actualizada.reserva_id)
-                await notificarCambioServidor('reserva_actualizada')
+                    .maybeSingle()
+
+                if (resv && resv.estado_pago !== 'pagado_total') {
+                    const metaResv = parseReservaMeta(resv.mp_preference_id, resv.id)
+                    const montoExtras = Number(metaResv.montoExtrasFueraGc || 0)
+                    if (montoExtras > 0) {
+                        const desglose = calcularDesgloseReserva(resv)
+                        const cubiertoGc = Math.max(0, desglose.totalFinal - montoExtras)
+                        const metaUpd = serializeReservaMeta({
+                            ...metaResv,
+                            pagoSena: {
+                                monto: cubiertoGc,
+                                metodo: 'voucher',
+                                fecha: nowIso
+                            }
+                        })
+                        await supabase
+                            .from('reservas')
+                            .update({
+                                estado_pago: 'pagado_sena',
+                                monto_sena: cubiertoGc,
+                                mp_preference_id: metaUpd
+                            })
+                            .eq('id', actualizada.reserva_id)
+                    } else {
+                        await supabase
+                            .from('reservas')
+                            .update({ estado_pago: 'pagado_total' })
+                            .eq('id', actualizada.reserva_id)
+                    }
+                    await notificarCambioServidor('reserva_actualizada')
+                }
             } catch (syncErr) {
                 console.error('Error sincronizando estado_pago de reserva desde Gift Card:', syncErr)
             }
@@ -291,10 +326,12 @@ export async function DELETE(request: Request) {
     if (!target) {
         return NextResponse.json({ error: 'Gift Card no encontrada' }, { status: 404 })
     }
-    if (target.pagado === true || target.estado === 'canjeada') {
+    if (target.pagado === true || target.estado === 'canjeada' || target.reserva_id) {
         return NextResponse.json(
             {
-                error: 'No se puede eliminar una Gift Card cobrada o canjeada para preservar el registro contable.'
+                error: target.reserva_id
+                    ? 'No se puede eliminar una Gift Card que tiene un turno agendado vinculado.'
+                    : 'No se puede eliminar una Gift Card cobrada o canjeada para preservar el registro contable.'
             },
             { status: 400 }
         )

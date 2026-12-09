@@ -314,11 +314,13 @@ export async function POST(request: Request) {
             ? adicionalesValidos.filter(id => !adicionalesIncluidosGc.includes(id))
             : []
         const labelsExtraFueraGc = obtenerLabelsAdicionales(adicionalesExtraFueraGc)
+        const montoExtrasFueraGc = calcularTotalAdicionales(adicionalesExtraFueraGc)
+        const montoCubiertoPorGc = Math.max(0, totalBruto - montoExtrasFueraGc)
 
         const notaVoucher = gcValidada
             ? `🎁 Gift Card ${gcValidada.codigo} (${gcValidada.servicio})${
                   labelsExtraFueraGc.length > 0
-                      ? ` • Extras fuera del regalo a acordar/abonar en salón: ${labelsExtraFueraGc.join(', ')}`
+                      ? ` • Extras fuera del regalo a abonar en salón ($${montoExtrasFueraGc.toLocaleString('es-AR')}): ${labelsExtraFueraGc.join(', ')}`
                       : ''
               }${detalle_voucher?.trim() && !detalle_voucher.toUpperCase().includes(gcValidada.codigo) ? ` • ${detalle_voucher.trim()}` : ''}`
             : tiene_voucher
@@ -326,6 +328,7 @@ export async function POST(request: Request) {
               : undefined
 
         const gcYaCobrada = Boolean(gcValidada?.pagado && !gcValidada?.cobro_pendiente_eleccion)
+        const gcCubiertaConExtrasPendientes = gcYaCobrada && montoExtrasFueraGc > 0
         const metaPayload = serializeReservaMeta({
             v: 1,
             codigo: codigoPublico,
@@ -340,7 +343,24 @@ export async function POST(request: Request) {
                 ? {
                       giftCardId: gcValidada.id,
                       giftCardCodigo: gcValidada.codigo,
-                      ...(gcYaCobrada ? { descuentoMotivo: 'Voucher / Gift Card 🎁' } : {})
+                      ...(adicionalesExtraFueraGc.length > 0
+                          ? {
+                                adicionalesExtrasGc: adicionalesExtraFueraGc,
+                                montoExtrasFueraGc
+                            }
+                          : {}),
+                      ...(gcCubiertaConExtrasPendientes
+                          ? {
+                                pagoSena: {
+                                    monto: montoCubiertoPorGc,
+                                    metodo: 'voucher',
+                                    fecha: nowIso
+                                }
+                            }
+                          : {}),
+                      ...(gcYaCobrada && !gcCubiertaConExtrasPendientes
+                          ? { descuentoMotivo: 'Voucher / Gift Card 🎁' }
+                          : {})
                   }
                 : {}),
             ...(notaVoucher ? { notasTurno: notaVoucher } : {}),
@@ -385,11 +405,19 @@ export async function POST(request: Request) {
             ...(email ? { email: email.trim() } : {}),
             estado: 'pendiente',
             metodo_pago: usaVoucher ? 'voucher' : cfg.pagos_habilitados ? metodo_pago : null,
-            monto_sena: cfg.pagos_habilitados && !usaVoucher ? montoSena : 0,
+            monto_sena: gcCubiertaConExtrasPendientes
+                ? montoCubiertoPorGc
+                : cfg.pagos_habilitados && !usaVoucher
+                  ? montoSena
+                  : 0,
             mp_preference_id: metaPayload,
             codigo_seguimiento: codigoPublico,
             ...(mpPreferenceId ? { mp_preference_id_raw: mpPreferenceId } : {}),
-            estado_pago: gcYaCobrada ? 'pagado_total' : 'pendiente'
+            estado_pago: gcCubiertaConExtrasPendientes
+                ? 'pagado_sena'
+                : gcYaCobrada
+                  ? 'pagado_total'
+                  : 'pendiente'
         }
 
         const { data: inserted, error: insertError } = await supabaseAdmin

@@ -135,6 +135,10 @@ export async function GET(
                     meta.giftCardCodigo ||
                     (meta.notasTurno || '').match(/GC-[A-Z0-9]{4,12}/i)?.[0]?.toUpperCase() ||
                     undefined,
+                adicionalesExtras: Array.isArray(meta.adicionalesExtrasGc)
+                    ? obtenerLabelsAdicionales(meta.adicionalesExtrasGc)
+                    : [],
+                montoExtrasFueraGc: Number(meta.montoExtrasFueraGc || 0),
                 reprogramado: !!reserva.reprogramado,
                 ocupaBloqueSiguiente: esBloqueDoble,
                 intervaloMinutos: cfg.intervalo_minutos,

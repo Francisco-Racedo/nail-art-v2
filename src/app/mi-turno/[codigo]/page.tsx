@@ -32,6 +32,8 @@ interface TurnoPublico {
     estadoPago?: string
     esGiftCard?: boolean
     giftCardCodigo?: string
+    adicionalesExtras?: string[]
+    montoExtrasFueraGc?: number
     reprogramado: boolean
     ocupaBloqueSiguiente?: boolean
     intervaloMinutos?: number
@@ -484,9 +486,20 @@ export default function MiTurnoPage() {
                         </p>
                     )}
                     {turno.esGiftCard ? (
-                        <p className="text-sm font-black text-emerald-700 mb-3">
-                            🎁 Cubierto por tu Gift Card de Regalo
-                        </p>
+                        <div className="mb-3 space-y-1.5">
+                            <p className="text-sm font-black text-emerald-700">
+                                🎁 Cubierto por tu Gift Card de Regalo
+                            </p>
+                            {(turno.montoExtrasFueraGc || 0) > 0 && (
+                                <p className="text-xs font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 inline-block">
+                                    ✨ Extras fuera del regalo
+                                    {turno.adicionalesExtras && turno.adicionalesExtras.length > 0
+                                        ? ` (${turno.adicionalesExtras.join(', ')})`
+                                        : ''}
+                                    : <strong>${(turno.montoExtrasFueraGc || 0).toLocaleString('es-AR')}</strong> a abonar en el salón
+                                </p>
+                            )}
+                        </div>
                     ) : (
                         (turno.totalFinal || 0) > 0 && (
                             <p className="text-sm font-black text-stone-800 mb-3">
@@ -498,7 +511,9 @@ export default function MiTurnoPage() {
 
                     {turno.politicaAceptada && (
                         <p className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 mb-5">
-                            ✓ Turno registrado bajo la Política de Reserva y Seña del 50% de {turno.nombreNegocio}.
+                            {turno.esGiftCard
+                                ? `✓ Turno registrado bajo las Condiciones de Reserva de ${turno.nombreNegocio}.`
+                                : `✓ Turno registrado bajo la Política de Reserva y Seña del 50% de ${turno.nombreNegocio}.`}
                         </p>
                     )}
 

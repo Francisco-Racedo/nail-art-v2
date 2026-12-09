@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect, useState, useMemo, useCallback } from 'react'
+import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import { toast, Toaster } from 'sonner'
@@ -22,6 +22,7 @@ import PlanillaSaludWidget from '@/components/PlanillaSaludWidget'
 import WhatsAppActionPrompt, { abrirWhatsAppSeguro } from '@/components/ui/WhatsAppActionPrompt'
 import {
     ADICIONALES_CATALOGO,
+    calcularTotalAdicionales,
     esServicioPrincipal,
     formatearDuracionLegible,
     formatearOpcionServicio,
@@ -87,6 +88,8 @@ export default function CanjearGiftCardPage() {
     const [horario, setHorario] = useState('')
     const [aceptoPolitica, setAceptoPolitica] = useState(true)
     const [enviando, setEnviando] = useState(false)
+    const enviandoRef = useRef(false)
+    const turnoCreadoRef = useRef(false)
 
     // Confirmación
     const [turnoCreado, setTurnoCreado] = useState<{
@@ -211,6 +214,7 @@ export default function CanjearGiftCardPage() {
     useEffect(() => {
         if (!valida || turnoCreado) return
         const unsub = suscribirCambiosRealtime(evento => {
+            if (enviandoRef.current || turnoCreadoRef.current) return
             if (
                 [
                     'reservas',
@@ -226,6 +230,7 @@ export default function CanjearGiftCardPage() {
                 })
                     .then(r => (r.ok ? r.json() : null))
                     .then(d => {
+                        if (enviandoRef.current || turnoCreadoRef.current) return
                         if (d?.dias) {
                             setDisponibilidad(d.dias)
                             if (fecha && horario && d.dias[fecha]) {
@@ -253,6 +258,10 @@ export default function CanjearGiftCardPage() {
         if (!gc) return adicionalesSel
         return adicionalesSel.filter(id => !(gc.adicionales || []).includes(id))
     }, [adicionalesSel, gc])
+    const montoExtrasFueraGc = useMemo(
+        () => calcularTotalAdicionales(adicionalesExtra),
+        [adicionalesExtra]
+    )
 
     const handleConfirmar = async (e: React.FormEvent) => {
         e.preventDefault()
@@ -277,6 +286,7 @@ export default function CanjearGiftCardPage() {
         const fechaNacimiento =
             nacDia && nacMes && nacAnio ? `${nacAnio}-${nacMes}-${nacDia}` : ''
 
+        enviandoRef.current = true
         setEnviando(true)
         try {
             const res = await fetch('/api/reservas', {
@@ -298,11 +308,13 @@ export default function CanjearGiftCardPage() {
             })
             const data = await res.json()
             if (!res.ok) {
+                enviandoRef.current = false
                 toast.error(data.error || 'No se pudo confirmar tu turno.')
                 setEnviando(false)
                 return
             }
 
+            turnoCreadoRef.current = true
             setTurnoCreado({
                 id: data.id,
                 codigo: data.codigo,
@@ -312,8 +324,10 @@ export default function CanjearGiftCardPage() {
             })
             toast.success('¡Tu turno con Gift Card fue agendado con éxito! 🎁💅')
         } catch {
+            enviandoRef.current = false
             toast.error('Error de conexión al agendar tu turno.')
         } finally {
+            enviandoRef.current = false
             setEnviando(false)
         }
     }
@@ -332,7 +346,7 @@ export default function CanjearGiftCardPage() {
         const labelsExtra = obtenerLabelsAdicionales(adicionalesExtra)
         const notaExtra =
             labelsExtra.length > 0
-                ? ` (extras fuera del regalo a acordar en salón: ${labelsExtra.join(', ')})`
+                ? ` · Extras fuera del regalo a abonar en salón: ${labelsExtra.join(', ')} ($${montoExtrasFueraGc.toLocaleString('es-AR')})`
                 : ''
         const linkSeg = turnoCreado?.codigo
             ? `\n📲 *Ver o gestionar mi turno:* ${origin}/mi-turno/${turnoCreado.codigo}`
@@ -422,11 +436,16 @@ export default function CanjearGiftCardPage() {
                                 <strong>📍 Salón:</strong> {direccionSalon}
                             </p>
                             {adicionalesExtra.length > 0 && (
-                                <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5 mt-2">
-                                    💡 <strong>Extras seleccionados:</strong>{' '}
-                                    {obtenerLabelsAdicionales(adicionalesExtra).join(', ')}. Su valor
-                                    se acuerda y abona directamente en el salón al asistir.
-                                </p>
+                                <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-3 mt-2 space-y-1">
+                                    <p className="font-bold">
+                                        ✨ Extras fuera de tu Gift Card:{' '}
+                                        {obtenerLabelsAdicionales(adicionalesExtra).join(', ')}
+                                    </p>
+                                    <p className="font-black text-amber-950">
+                                        💰 Total extras a abonar en el salón: $
+                                        {montoExtrasFueraGc.toLocaleString('es-AR')}
+                                    </p>
+                                </div>
                             )}
                         </div>
 
@@ -588,7 +607,7 @@ export default function CanjearGiftCardPage() {
                                         <Clock className="w-4 h-4 text-rose-500" />
                                         Horarios disponibles (turnos de{' '}
                                         {formatearDuracionLegible(
-                                            Number(config?.intervalo_minutos || 120)
+                                            Number(config?.intervalo_minutos || 90)
                                         )}
                                         )
                                     </h3>
@@ -680,48 +699,113 @@ export default function CanjearGiftCardPage() {
                                     )}
                                 </div>
 
-                                {/* Adicionales opcionales */}
+                                {/* Adicionales opcionales (Select desplegable compacto + chips removibles + importe extra) */}
                                 <div>
-                                    <label className="block text-xs font-bold uppercase tracking-wider text-stone-600 mb-1.5">
-                                        Adicionales / Nail Art (Opcional)
-                                    </label>
-                                    <div className="flex flex-wrap gap-1.5">
-                                        {ADICIONALES_CATALOGO.map(a => {
-                                            const incluidoEnGc = (gc?.adicionales || []).includes(
-                                                a.id
-                                            )
-                                            const activo = adicionalesSel.includes(a.id)
-                                            return (
-                                                <button
-                                                    key={a.id}
-                                                    type="button"
-                                                    onClick={() => {
-                                                        if (incluidoEnGc) return
-                                                        setAdicionalesSel(prev =>
-                                                            prev.includes(a.id)
-                                                                ? prev.filter(x => x !== a.id)
-                                                                : [...prev, a.id]
-                                                        )
-                                                    }}
-                                                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
-                                                        incluidoEnGc
-                                                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300 cursor-default'
-                                                            : activo
-                                                              ? 'bg-rose-600 text-white border-rose-600'
-                                                              : 'bg-stone-50 text-stone-700 border-stone-200 hover:border-rose-300'
-                                                    }`}
-                                                >
-                                                    {a.label}
-                                                    {incluidoEnGc ? ' ✓ Incluido' : ''}
-                                                </button>
-                                            )
-                                        })}
+                                    <div className="flex items-center justify-between mb-1.5">
+                                        <label className="block text-xs font-bold uppercase tracking-wider text-stone-600">
+                                            Adicionales / Nail Art (Opcional)
+                                        </label>
+                                        {montoExtrasFueraGc > 0 && (
+                                            <span className="text-xs font-black text-rose-600">
+                                                Extras: +${montoExtrasFueraGc.toLocaleString('es-AR')}
+                                            </span>
+                                        )}
                                     </div>
-                                    <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-2">
-                                        💡 Si elegís algún servicio o adicional extra fuera de tu
-                                        Gift Card, su valor se acuerda y abona directamente en el
-                                        salón al momento de asistir.
-                                    </p>
+
+                                    {(gc?.adicionales || []).length > 0 && (
+                                        <div className="flex flex-wrap gap-1.5 mb-2">
+                                            {(gc?.adicionales || []).map(id => {
+                                                const adic = ADICIONALES_CATALOGO.find(a => a.id === id)
+                                                if (!adic) return null
+                                                return (
+                                                    <span
+                                                        key={`gc-inc-${id}`}
+                                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold"
+                                                    >
+                                                        ✓ {adic.label} (Incluido)
+                                                    </span>
+                                                )
+                                            })}
+                                        </div>
+                                    )}
+
+                                    <select
+                                        value=""
+                                        onChange={e => {
+                                            const val = e.target.value
+                                            if (val && !adicionalesSel.includes(val)) {
+                                                setAdicionalesSel(prev => [...prev, val])
+                                            }
+                                        }}
+                                        className="w-full p-3 text-sm bg-white border border-rose-200 rounded-xl font-semibold text-stone-800 focus:outline-none focus:ring-2 focus:ring-rose-400 cursor-pointer"
+                                    >
+                                        <option value="">
+                                            {adicionalesExtra.length === 0
+                                                ? '— Agregar adicional o decoración extra (opcional) —'
+                                                : '+ Agregar otro adicional extra...'}
+                                        </option>
+                                        {ADICIONALES_CATALOGO.filter(
+                                            a => !adicionalesSel.includes(a.id)
+                                        ).map(adic => (
+                                            <option key={adic.id} value={adic.id}>
+                                                {adic.label} (+${adic.precio.toLocaleString('es-AR')})
+                                            </option>
+                                        ))}
+                                    </select>
+
+                                    {adicionalesExtra.length > 0 && (
+                                        <div className="flex flex-wrap gap-1.5 mt-2">
+                                            {adicionalesExtra.map(id => {
+                                                const adic = ADICIONALES_CATALOGO.find(a => a.id === id)
+                                                if (!adic) return null
+                                                return (
+                                                    <span
+                                                        key={`extra-${id}`}
+                                                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold"
+                                                    >
+                                                        <span>
+                                                            {adic.label} (+$
+                                                            {adic.precio.toLocaleString('es-AR')})
+                                                        </span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                setAdicionalesSel(prev =>
+                                                                    prev.filter(x => x !== id)
+                                                                )
+                                                            }
+                                                            aria-label={`Quitar ${adic.label}`}
+                                                            className="text-rose-500 hover:text-rose-800 font-black cursor-pointer leading-none"
+                                                        >
+                                                            ×
+                                                        </button>
+                                                    </span>
+                                                )
+                                            })}
+                                        </div>
+                                    )}
+
+                                    {montoExtrasFueraGc > 0 ? (
+                                        <div className="mt-2.5 rounded-xl bg-amber-50 border border-amber-300 px-3.5 py-2.5 text-xs text-amber-950 flex items-center justify-between gap-2">
+                                            <div>
+                                                <p className="font-bold">
+                                                    Extras fuera de tu Gift Card
+                                                </p>
+                                                <p className="text-[11px] text-amber-800">
+                                                    Se abona directamente en el salón al asistir.
+                                                </p>
+                                            </div>
+                                            <span className="text-base font-black text-amber-950 shrink-0">
+                                                ${montoExtrasFueraGc.toLocaleString('es-AR')}
+                                            </span>
+                                        </div>
+                                    ) : (
+                                        <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-2">
+                                            💡 Si agregás algún adicional extra fuera de tu Gift
+                                            Card, te mostraremos aquí su importe a abonar en el
+                                            salón al momento de asistir.
+                                        </p>
+                                    )}
                                 </div>
 
                                 {/* Datos personales */}

@@ -510,61 +510,79 @@ export const TRANSICIONES_ESTADO: Record<SubEstadoReserva, ReglaTransicionEstado
         }
     },
     completado: {
-        permitidos: ['confirmado'],
+        permitidos: [],
         motivoBloqueo: {
-            completado: 'El turno ya está Completado y cerrado.',
+            completado: 'El turno ya está Completado y cerrado definitivamente.',
             pendiente: 'No se puede retroceder a pendiente un turno que ya fue atendido y finalizado.',
+            confirmado: 'Un turno Completado es definitivo y no puede retroceder a Confirmado.',
             reprogramar: 'El servicio ya fue realizado con éxito.',
             ausente: 'El servicio ya fue realizado con éxito.',
             cancelado: 'El servicio ya fue realizado con éxito.'
         }
     },
     reprogramar: {
-        permitidos: ['confirmado', 'cancelado'],
+        permitidos: ['cancelado'],
         motivoBloqueo: {
             reprogramar: 'El turno ya se encuentra en espera de Reprogramación.',
             pendiente: 'Un turno en reprogramación no puede retroceder a pendiente.',
-            completado: 'El turno debe tener día y horario asignado antes de completarse.',
+            confirmado:
+                'Para confirmar una reprogramación, asigná el nuevo día y horario en la Sección 2 o enviá el link a la clienta.',
+            completado: 'El turno debe tener nuevo día y horario confirmado antes de completarse.',
             ausente: 'El turno está pendiente de reasignación.'
         }
     },
     ausente: {
-        permitidos: ['reprogramar', 'cancelado'],
+        permitidos: [],
         motivoBloqueo: {
-            ausente: 'El turno ya está marcado como Ausente.',
+            ausente: 'El turno ya está marcado como Ausente (estado final).',
             pendiente: 'No se puede retroceder a pendiente una inasistencia.',
-            confirmado: 'Para reactivar una cita ausente, seleccione "A Reprogramar" para asignar nueva fecha.',
-            completado: 'No se puede completar un turno en el que la clienta no se presentó.'
+            confirmado: 'El turno figura como Ausente (estado final). Agendá un turno nuevo si la clienta vuelve a reservar.',
+            reprogramar: 'Un turno marcado como Ausente es definitivo. Si la clienta reprograma o usa su Gift Card, agendá un nuevo turno.',
+            completado: 'No se puede completar un turno en el que la clienta no se presentó.',
+            cancelado: 'El turno ya fue cerrado como Ausente.'
         }
     },
     cancelado: {
-        permitidos: ['reprogramar'],
+        permitidos: [],
         motivoBloqueo: {
-            cancelado: 'El turno ya se encuentra Cancelado.',
+            cancelado: 'El turno ya se encuentra Cancelado (estado final).',
             pendiente: 'Un turno cancelado no puede retroceder a pendiente.',
-            confirmado: 'Para volver a agendar un turno cancelado, elija "A Reprogramar".',
+            confirmado: 'Un turno cancelado es definitivo. Si la clienta desea venir otro día, agendá un turno nuevo.',
+            reprogramar: 'Un turno cancelado es definitivo y no puede reactivarse. Agendá un turno nuevo.',
             completado: 'No se puede completar un turno cancelado.',
-            ausente: 'El turno fue cancelado.'
+            ausente: 'El turno ya fue cancelado.'
         }
     },
     rechazado: {
-        permitidos: ['reprogramar'],
+        permitidos: [],
         motivoBloqueo: {
-            rechazado: 'El turno ya se encuentra Rechazado.',
+            rechazado: 'El turno ya se encuentra Rechazado (estado final).',
             pendiente: 'Un turno rechazado no puede retroceder a pendiente.',
-            confirmado: 'Para volver a agendar un turno rechazado, elija "A Reprogramar".',
+            confirmado: 'Un turno rechazado es definitivo. Agendá un turno nuevo si corresponde.',
+            reprogramar: 'Un turno rechazado es definitivo y no puede reactivarse.',
             completado: 'No se puede completar un turno rechazado.',
-            ausente: 'El turno fue rechazado.'
+            ausente: 'El turno ya fue rechazado.'
         }
     }
 }
 
+export function esEstadoTerminalReserva(estado?: string | null): boolean {
+    return ['completado', 'ausente', 'cancelado', 'rechazado'].includes(estado || '')
+}
+
 export function validarTransicionEstado(
     estadoActual: SubEstadoReserva,
-    nuevoEstado: SubEstadoReserva
+    nuevoEstado: SubEstadoReserva,
+    opciones?: { yaReprogramado?: boolean }
 ): { permitida: boolean; motivo?: string } {
     if (estadoActual === nuevoEstado) {
         return { permitida: false, motivo: `El turno ya está en estado ${estadoActual}.` }
+    }
+    if (nuevoEstado === 'reprogramar' && opciones?.yaReprogramado) {
+        return {
+            permitida: false,
+            motivo: 'Este turno ya fue reprogramado anteriormente. Si surgió un imprevisto, elegí el nuevo día y horario directamente en la Sección 2.'
+        }
     }
     const regla = TRANSICIONES_ESTADO[estadoActual]
     if (!regla) {

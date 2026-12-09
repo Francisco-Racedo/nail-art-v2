@@ -50,7 +50,8 @@ import {
     calcularDesgloseReserva,
     formatMetodoPagoLabel,
     obtenerDesglosePagosReserva,
-    esGiftCardEleccionPendienteCobro
+    esGiftCardEleccionPendienteCobro,
+    esEstadoTerminalReserva
 } from '@/lib/utils'
 import {
     PlanillaSaludCliente,
@@ -1128,18 +1129,21 @@ export default function TurnoModal({
     const actualizarEstado = async (nuevoEstado: EstadoReserva) => {
         if (!modalData) return
 
-        // 1. Validar si la transición entre estados es legal
-        const validacion = validarTransicionEstado(modalData.estado, nuevoEstado)
+        // 1. Validar si la transición entre estados es legal (estrictamente evolutiva)
+        const validacion = validarTransicionEstado(modalData.estado, nuevoEstado, {
+            yaReprogramado: Boolean(modalData.reprogramado)
+        })
         if (!validacion.permitida) {
             toast.error(validacion.motivo || 'Transición de estado no permitida.')
             return
         }
 
-        // 2. Confirmaciones preventivas en modal slide-up según el tipo de estado
+        // 2. Confirmaciones preventivas en modal slide-up para acciones irreversibles o que liberan horario
         if (
+            nuevoEstado === 'completado' ||
+            nuevoEstado === 'reprogramar' ||
             nuevoEstado === 'cancelado' ||
-            nuevoEstado === 'ausente' ||
-            (modalData.estado === 'completado' && nuevoEstado === 'confirmado')
+            nuevoEstado === 'ausente'
         ) {
             setEstadoPorConfirmar(nuevoEstado)
             return
@@ -1325,22 +1329,30 @@ export default function TurnoModal({
                                 📅 {modalData.fecha.split('-').reverse().join('/')} • 🕒{' '}
                                 {modalData.hora} hs (ARG)
                             </span>
-                            {modalData.reprogramado && (() => {
-                                const metaRep = parseReservaMeta(
-                                    modalData.mp_preference_id,
-                                    modalData.id
-                                )
-                                const fAnt = metaRep.fechaOriginal
-                                    ? metaRep.fechaOriginal.split('-').reverse().join('/')
-                                    : ''
-                                const hAnt = (metaRep.horarioOriginal || '').substring(0, 5)
-                                return (
-                                    <span className="bg-indigo-100 text-indigo-800 border border-indigo-300 px-2.5 py-1 rounded-full text-xs font-bold">
-                                        🔄 Reprogramado
-                                        {fAnt ? ` (antes: ${fAnt}${hAnt ? ` · ${hAnt} hs` : ''})` : ''}
-                                    </span>
-                                )
-                            })()}
+                            {modalData.reprogramado &&
+                                modalData.estado !== 'reprogramar' &&
+                                (() => {
+                                    const metaRep = parseReservaMeta(
+                                        modalData.mp_preference_id,
+                                        modalData.id
+                                    )
+                                    const fOrigRaw = metaRep.fechaOriginal || ''
+                                    const hOrigRaw = (metaRep.horarioOriginal || '').substring(0, 5)
+                                    const difiereDeActual =
+                                        (Boolean(fOrigRaw) && fOrigRaw !== modalData.fecha) ||
+                                        (Boolean(hOrigRaw) && hOrigRaw !== (modalData.hora || '').substring(0, 5))
+                                    const fAnt = fOrigRaw
+                                        ? fOrigRaw.split('-').reverse().join('/')
+                                        : ''
+                                    return (
+                                        <span className="bg-indigo-100 text-indigo-800 border border-indigo-300 px-2.5 py-1 rounded-full text-xs font-bold">
+                                            🔄 Reprogramado
+                                            {difiereDeActual && fAnt
+                                                ? ` (antes: ${fAnt}${hOrigRaw ? ` · ${hOrigRaw} hs` : ''})`
+                                                : ''}
+                                        </span>
+                                    )
+                                })()}
                             {historialCliente && (
                                 <span className="bg-white text-stone-700 border border-stone-200 px-2.5 py-1 rounded-full text-xs font-semibold">
                                     ⭐ {historialCliente.completados} servicios realizados
@@ -1622,10 +1634,11 @@ export default function TurnoModal({
                                         </button>
                                     ))}
 
-                                {/* 3. LINK PARA REPROGRAMAR: Visible en PENDIENTE, CONFIRMADO y REPROGRAMAR */}
-                                {(modalData.estado === 'pendiente' ||
-                                    modalData.estado === 'confirmado' ||
-                                    modalData.estado === 'reprogramar') &&
+                                {/* 3. LINK PARA REPROGRAMAR: Visible en REPROGRAMAR (para reenviar) y en PENDIENTE/CONFIRMADO solo si aún no fue reprogramado */}
+                                {(modalData.estado === 'reprogramar' ||
+                                    ((modalData.estado === 'pendiente' ||
+                                        modalData.estado === 'confirmado') &&
+                                        !modalData.reprogramado)) &&
                                     (modalData.estado === 'reprogramar' ? (
                                         <div className="flex-1 min-w-[220px] flex items-center gap-1.5">
                                             <button
@@ -2317,6 +2330,20 @@ export default function TurnoModal({
                             </div>
                         </div>
 
+                        {esEstadoTerminalReserva(modalData.estado) ? (
+                            <div className="bg-stone-50 border border-stone-200 rounded-2xl p-4 text-xs text-stone-600 flex items-start gap-2.5">
+                                <Lock className="w-4 h-4 text-stone-400 shrink-0 mt-0.5" />
+                                <div>
+                                    <p className="font-bold text-stone-800">
+                                        Día y horario bloqueados ({estadoCfg.label})
+                                    </p>
+                                    <p className="mt-0.5">
+                                        Este turno ya cerró su ciclo de atención. Si la clienta necesita una nueva fecha, agendá un turno nuevo desde la grilla.
+                                    </p>
+                                </div>
+                            </div>
+                        ) : (
+                        <>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
                             <div>
                                 <label className="block text-xs font-bold uppercase tracking-wider text-stone-600 mb-1.5">
@@ -2486,6 +2513,8 @@ export default function TurnoModal({
                                   ? 'Sin cambios en fecha u horario'
                                   : 'Guardar Día y Horario del Turno'}
                         </button>
+                        </>
+                        )}
                     </div>
                 </div>
 
@@ -2756,7 +2785,9 @@ export default function TurnoModal({
                             ).map(e => {
                                 const cfg = ESTADO_CONFIG[e]
                                 const isCurrent = modalData.estado === e
-                                const validacion = validarTransicionEstado(modalData.estado, e)
+                                const validacion = validarTransicionEstado(modalData.estado, e, {
+                                    yaReprogramado: Boolean(modalData.reprogramado)
+                                })
                                 const isAllowed = isCurrent || validacion.permitida
 
                                 return (
@@ -2800,6 +2831,25 @@ export default function TurnoModal({
                             })}
                         </div>
 
+                        {esEstadoTerminalReserva(modalData.estado) && (
+                            <div className="mb-4 bg-stone-50 border border-stone-200 rounded-xl px-3 py-2.5 text-[11px] font-semibold text-stone-600 flex items-center gap-2">
+                                <Lock className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+                                <span>
+                                    Ciclo finalizado: este turno está cerrado en estado{' '}
+                                    <strong>{estadoCfg.label}</strong> y no admite retrocesos ni nuevos cambios de estado.
+                                </span>
+                            </div>
+                        )}
+
+                        {modalData.estado === 'reprogramar' && (
+                            <div className="mb-4 bg-indigo-50/80 border border-indigo-200 rounded-xl px-3 py-2.5 text-[11px] font-semibold text-indigo-900 flex items-start gap-2">
+                                <RefreshCw className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5" />
+                                <span>
+                                    Para confirmar la reprogramación, elegí un nuevo día y horario en la <strong>Sección 2</strong> o aguardá a que la clienta seleccione desde su link.
+                                </span>
+                            </div>
+                        )}
+
                         {/* Historial rápido de eventos del turno */}
                         {modalData.historial_eventos &&
                             modalData.historial_eventos.length > 0 && (
@@ -2828,13 +2878,25 @@ export default function TurnoModal({
 
                         {/* Eliminar registro y liberar horario */}
                         <div className="pt-3 border-t border-stone-100">
-                            <button
-                                type="button"
-                                onClick={() => setConfirmDelete(true)}
-                                className="w-full flex items-center justify-center gap-2 bg-white text-stone-500 border border-stone-200 hover:bg-red-50 hover:text-red-700 hover:border-red-300 font-bold py-2.5 rounded-xl transition text-xs cursor-pointer"
-                            >
-                                <Trash2 className="w-4 h-4" /> Eliminar turno y liberar horario
-                            </button>
+                            {modalData.estado === 'completado' ||
+                            calculoGuardado.estadoPago !== 'pendiente' ? (
+                                <div className="w-full flex items-center justify-center gap-2 bg-stone-50 text-stone-400 border border-stone-200/80 font-semibold py-2.5 px-3 rounded-xl text-[11px] select-none">
+                                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                                    <span>
+                                        {modalData.estado === 'completado'
+                                            ? 'Turno completado: protegido para el historial y la contabilidad'
+                                            : 'Turno con pago registrado: no puede eliminarse físicamente'}
+                                    </span>
+                                </div>
+                            ) : (
+                                <button
+                                    type="button"
+                                    onClick={() => setConfirmDelete(true)}
+                                    className="w-full flex items-center justify-center gap-2 bg-white text-stone-500 border border-stone-200 hover:bg-red-50 hover:text-red-700 hover:border-red-300 font-bold py-2.5 rounded-xl transition text-xs cursor-pointer"
+                                >
+                                    <Trash2 className="w-4 h-4" /> Eliminar turno y liberar horario
+                                </button>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -2851,24 +2913,30 @@ export default function TurnoModal({
                 }}
                 title={
                     estadoPorConfirmar === 'cancelado'
-                        ? '¿Cancelar este turno?'
+                        ? '¿Cancelar este turno definitivamente?'
                         : estadoPorConfirmar === 'ausente'
                           ? '¿Registrar inasistencia (Ausente)?'
-                          : '¿Rectificar estado a Confirmado?'
+                          : estadoPorConfirmar === 'reprogramar'
+                            ? '¿Pasar turno a estado A Reprogramar?'
+                            : '¿Marcar turno como Completado?'
                 }
                 description={
                     estadoPorConfirmar === 'cancelado'
-                        ? 'El turno pasará a estado Cancelado y el horario quedará liberado en la agenda para otra clienta.'
+                        ? 'El turno quedará cerrado como Cancelado (estado final irreversible) y el horario se liberará en la agenda para otra clienta.'
                         : estadoPorConfirmar === 'ausente'
-                          ? 'Se registrará que la clienta no asistió a su turno en su ficha de historial.'
-                          : 'Este turno ya figuraba como Completado. ¿Seguro que deseás rectificarlo y volver a marcarlo como Confirmado?'
+                          ? 'El turno quedará cerrado como Ausente (estado final irreversible) y se registrará en el historial de la clienta.'
+                          : estadoPorConfirmar === 'reprogramar'
+                            ? 'Se liberará el horario actual para otra clienta hasta que elijas un nuevo día y horario en la Sección 2 o la clienta elija desde su link.'
+                            : 'El turno quedará cerrado definitivamente como Completado y se registrará el servicio como pagado total. No podrá revertirse.'
                 }
                 confirmLabel={
                     estadoPorConfirmar === 'cancelado'
                         ? 'Sí, Cancelar Turno'
                         : estadoPorConfirmar === 'ausente'
                           ? 'Sí, Marcar Ausente'
-                          : 'Sí, Rectificar'
+                          : estadoPorConfirmar === 'reprogramar'
+                            ? 'Sí, Pasar a Reprogramar'
+                            : 'Sí, Completar Turno'
                 }
                 cancelLabel="Volver"
                 variant={estadoPorConfirmar === 'cancelado' ? 'danger' : 'warning'}

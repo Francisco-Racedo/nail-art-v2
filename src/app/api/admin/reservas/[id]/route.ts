@@ -11,6 +11,7 @@ import {
     esTurnoActivoEnGrilla,
     normalizarCelular,
     getEstadoEfectivo,
+    esEstadoTerminalReserva,
     validarTransicionEstado,
     calcularDesgloseReserva,
     esFechaCalendarioValida,
@@ -102,12 +103,21 @@ export async function DELETE(
         const supabaseAdmin = createServiceClient()
         const { data: existente } = await supabaseAdmin
             .from('reservas')
-            .select('id, estado_pago, monto_sena')
+            .select('id, estado, mp_preference_id, estado_pago, monto_sena')
             .eq('id', id)
             .maybeSingle()
 
         if (!existente) {
             return NextResponse.json({ error: 'Reserva no encontrada' }, { status: 404 })
+        }
+
+        if (getEstadoEfectivo(existente) === 'completado') {
+            return NextResponse.json(
+                {
+                    error: 'No se puede eliminar un turno Completado porque forma parte del historial y la contabilidad del salón.'
+                },
+                { status: 400 }
+            )
         }
 
         if (
@@ -174,6 +184,7 @@ export async function PATCH(
 
         const d = parsed.data
         const meta = parseReservaMeta(actual.mp_preference_id, actual.id)
+        const estadoActualTurno = getEstadoEfectivo(actual)
         const nowIso = new Date().toISOString()
         const updatePayload: Record<string, unknown> = {}
         const cambiosDetalle: string[] = []
@@ -185,6 +196,15 @@ export async function PATCH(
             (!!d.fecha && d.fecha !== actual.fecha) ||
             (!!d.horario &&
                 d.horario !== (actual.horario || '').replace(/^~/, '').split('#')[0].substring(0, 5))
+
+        if (cambioFechaOHora && esEstadoTerminalReserva(estadoActualTurno)) {
+            return NextResponse.json(
+                {
+                    error: `No se puede modificar el día ni el horario de un turno cerrado (${estadoActualTurno.toUpperCase()}).`
+                },
+                { status: 400 }
+            )
+        }
         const ocupaBloqueFinal =
             d.ocupa_bloque_siguiente !== undefined
                 ? d.ocupa_bloque_siguiente
@@ -306,11 +326,13 @@ export async function PATCH(
         }
 
         if (d.estado !== undefined) {
-            const estadoActual = getEstadoEfectivo(actual)
+            const estadoActual = estadoActualTurno
             const nuevoEstado = d.estado as SubEstadoReserva
 
             if (estadoActual !== nuevoEstado) {
-                const validacion = validarTransicionEstado(estadoActual, nuevoEstado)
+                const validacion = validarTransicionEstado(estadoActual, nuevoEstado, {
+                    yaReprogramado: Boolean(actual.reprogramado)
+                })
                 if (!validacion.permitida) {
                     return NextResponse.json(
                         { error: validacion.motivo || 'Transición de estado no permitida.' },
@@ -342,7 +364,6 @@ export async function PATCH(
                     if (d.motivo_reprogramacion) {
                         meta.motivoReprogramacion = d.motivo_reprogramacion
                     }
-                    updatePayload.reprogramado = true
                 }
             }
             cambiosDetalle.push(`Estado → ${nuevoEstado}`)

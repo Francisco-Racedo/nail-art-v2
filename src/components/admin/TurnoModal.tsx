@@ -50,6 +50,7 @@ import {
     calcularDesgloseReserva,
     formatMetodoPagoLabel,
     obtenerDesglosePagosReserva,
+    obtenerInfoGiftCardReserva,
     esGiftCardEleccionPendienteCobro,
     esEstadoTerminalReserva
 } from '@/lib/utils'
@@ -573,6 +574,17 @@ export default function TurnoModal({
     const codigoPublico = modalData.codigo || `T${modalData.id}`
     const linkSeguimiento = `${getOrigin()}/mi-turno/${codigoPublico}`
 
+    const infoGiftCardTurno = useMemo(
+        () =>
+            obtenerInfoGiftCardReserva({
+                id: modalData.id,
+                metodo_pago: modalData.metodo_pago || metodoPago,
+                mp_preference_id: modalData.mp_preference_id,
+                notas_turno: modalData.notas_turno || notasTurno
+            }),
+        [modalData.id, modalData.metodo_pago, metodoPago, modalData.mp_preference_id, modalData.notas_turno, notasTurno]
+    )
+
     const getWppPayload = (
         tipo:
             | 'confirmacion'
@@ -600,14 +612,17 @@ export default function TurnoModal({
             DIRECCION_SALON_DEFAULT
         const firma = obtenerFirmaSalon(nombreNegocio)
         const urlReserva = getOrigin() || 'https://pintaditas-nails.vercel.app'
-        const pagoInfo =
-            estadoPago === 'pagado_total'
-                ? '\n✅ *Estado de pago:* Abonado en su totalidad'
-                : estadoPago === 'pagado_sena'
-                  ? `\n💳 *Estado de pago:* Seña abonada ($${calculoPrecio.montoAbonado.toLocaleString('es-AR')}) · Saldo en salón: $${calculoPrecio.saldoRestante.toLocaleString('es-AR')}`
-                  : metodoPago === 'voucher'
-                    ? '\n🎁 *Medio de pago:* Gift Card / Voucher de Regalo'
-                    : ''
+        const pagoInfo = infoGiftCardTurno.esGiftCard
+            ? calculoPrecio.saldoRestante > 0 && estadoPago === 'pagado_sena'
+                ? `\n🎁 *Gift Card:* ${infoGiftCardTurno.codigo || 'Regalo'} (Servicio cubierto) · Extras a abonar en salón: $${calculoPrecio.saldoRestante.toLocaleString('es-AR')}`
+                : infoGiftCardTurno.montoExtrasFueraGc > 0
+                  ? `\n🎁 *Gift Card:* ${infoGiftCardTurno.codigo || 'Regalo'} (Servicio cubierto) · Extras a abonar en salón: $${infoGiftCardTurno.montoExtrasFueraGc.toLocaleString('es-AR')}`
+                  : `\n🎁 *Gift Card:* ${infoGiftCardTurno.codigo ? `${infoGiftCardTurno.codigo} (Cubierto por regalo)` : 'Cubierto por regalo'}`
+            : estadoPago === 'pagado_total'
+              ? '\n✅ *Estado de pago:* Abonado en su totalidad'
+              : estadoPago === 'pagado_sena'
+                ? `\n💳 *Estado de pago:* Seña abonada ($${calculoPrecio.montoAbonado.toLocaleString('es-AR')}) · Saldo en salón: $${calculoPrecio.saldoRestante.toLocaleString('es-AR')}`
+                : ''
 
         if (tipo === 'reprogramar') {
             const fechaAntLatam = (modalData.fecha || '').split('-').reverse().join('/')
@@ -1283,6 +1298,11 @@ export default function TurnoModal({
                                 <CircleDot className="w-3.5 h-3.5" />
                                 {estadoCfg.label}
                             </span>
+                            {infoGiftCardTurno.esGiftCard && (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black bg-gradient-to-r from-rose-500 to-pink-600 text-white shadow-xs">
+                                    🎁 Gift Card{infoGiftCardTurno.codigo ? ` · ${infoGiftCardTurno.codigo}` : ''}
+                                </span>
+                            )}
                             {(() => {
                                 const estadoGuardado = calculoGuardado.estadoPago
                                 const mpLabel = resumenPagosGuardado.labelCorto
@@ -1302,7 +1322,9 @@ export default function TurnoModal({
                                             title={resumenPagosGuardado.detalleCompleto}
                                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black bg-violet-100 text-violet-800 border border-violet-300"
                                         >
-                                            ✨ Seña abonada · {mpLabel}
+                                            {infoGiftCardTurno.esGiftCard
+                                                ? '🎁 Gift Card cubierta · Restan extras'
+                                                : `✨ Seña abonada · ${mpLabel}`}
                                         </span>
                                     )
                                 }
@@ -1421,7 +1443,9 @@ export default function TurnoModal({
                                         className="bg-emerald-50 text-emerald-800 border border-emerald-300 px-2.5 py-1 rounded-full text-xs font-bold inline-flex items-center gap-1"
                                     >
                                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                                        Política y Seña aceptada
+                                        {infoGiftCardTurno.esGiftCard
+                                            ? 'Condiciones de Gift Card aceptadas'
+                                            : 'Política y Seña aceptada'}
                                         {fechaAcept ? ` (${fechaAcept} hs)` : ''}
                                     </span>
                                 )
@@ -1559,7 +1583,9 @@ export default function TurnoModal({
                                         Total: ${calculoGuardado.totalFinal.toLocaleString('es-AR')}
                                     </span>
                                     <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                        Seña ({resumenPagosGuardado.labelCorto}): -${calculoGuardado.montoAbonado.toLocaleString('es-AR')}
+                                        {infoGiftCardTurno.esGiftCard
+                                            ? `Gift Card: -$${calculoGuardado.montoAbonado.toLocaleString('es-AR')}`
+                                            : `Seña (${resumenPagosGuardado.labelCorto}): -$${calculoGuardado.montoAbonado.toLocaleString('es-AR')}`}
                                     </span>
                                 </>
                             ) : (
@@ -1593,7 +1619,9 @@ export default function TurnoModal({
                                                 'confirmacion',
                                                 modalData.reprogramado
                                                     ? 'Confirmar Reprogramación'
-                                                    : 'Confirmar Turno'
+                                                    : infoGiftCardTurno.esGiftCard
+                                                      ? 'Confirmar Turno de Gift Card'
+                                                      : 'Confirmar Turno'
                                             )
                                         }
                                         className="flex-1 min-w-[180px] flex items-center justify-center gap-2 bg-[#25D366] hover:bg-[#20b857] text-white font-bold py-2.5 px-4 rounded-xl text-xs shadow-sm transition cursor-pointer"
@@ -1601,7 +1629,9 @@ export default function TurnoModal({
                                         <Send className="w-3.5 h-3.5" />
                                         {modalData.reprogramado
                                             ? 'Confirmar Reprogramación'
-                                            : 'Confirmar Turno'}
+                                            : infoGiftCardTurno.esGiftCard
+                                              ? '🎁 Confirmar Turno de Gift Card'
+                                              : 'Confirmar Turno'}
                                     </button>
                                 )}
 

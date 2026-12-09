@@ -39,6 +39,7 @@ import {
     celularParaWhatsapp,
     calcularDesgloseReserva,
     obtenerDesglosePagosReserva,
+    obtenerInfoGiftCardReserva,
     obtenerLabelsAdicionales,
     normalizarCelular,
     formatMetodoPagoLabel,
@@ -259,14 +260,18 @@ export default function RecordatoriosMananaPanel({
             ? `mañana *${diaSemana} ${fechaLatam}*`
             : `el día *${diaSemana} ${fechaLatam}*`
 
-        const pagoInfo =
-            r.estado_pago === 'pagado_total'
-                ? '\n✅ *Estado de pago:* Abonado en su totalidad'
-                : r.estado_pago === 'pagado_sena'
-                  ? `\n💳 *Estado de pago:* Seña abonada ($${desglose.montoAbonado.toLocaleString('es-AR')}) · Saldo en salón: $${desglose.saldoRestante.toLocaleString('es-AR')}`
-                  : r.metodo_pago === 'voucher'
-                    ? '\n🎁 *Medio de pago:* Gift Card / Voucher de Regalo'
-                    : ''
+        const infoGcRec = obtenerInfoGiftCardReserva(r)
+        const pagoInfo = infoGcRec.esGiftCard
+            ? desglose.saldoRestante > 0 && r.estado_pago === 'pagado_sena'
+                ? `\n🎁 *Gift Card:* ${infoGcRec.codigo || 'Regalo'} (Servicio cubierto) · Extras a abonar en salón: $${desglose.saldoRestante.toLocaleString('es-AR')}`
+                : infoGcRec.montoExtrasFueraGc > 0
+                  ? `\n🎁 *Gift Card:* ${infoGcRec.codigo || 'Regalo'} (Servicio cubierto) · Extras a abonar en salón: $${infoGcRec.montoExtrasFueraGc.toLocaleString('es-AR')}`
+                  : `\n🎁 *Gift Card:* ${infoGcRec.codigo ? `${infoGcRec.codigo} (Cubierto por regalo)` : 'Cubierto por regalo'}`
+            : r.estado_pago === 'pagado_total'
+              ? '\n✅ *Estado de pago:* Abonado en su totalidad'
+              : r.estado_pago === 'pagado_sena'
+                ? `\n💳 *Estado de pago:* Seña abonada ($${desglose.montoAbonado.toLocaleString('es-AR')}) · Saldo en salón: $${desglose.saldoRestante.toLocaleString('es-AR')}`
+                : ''
 
         const msg = renderizarPlantillaWhatsApp(
             'recordatorio_24h',
@@ -276,10 +281,9 @@ export default function RecordatoriosMananaPanel({
                 fecha: `${diaSemana} ${fechaLatam}`,
                 horario: horaLimpia,
                 servicio: `${srvLimpio}${adicTxt}${descTxt}`,
-                total:
-                    r.metodo_pago === 'voucher'
-                        ? 'Cubierto por Gift Card 🎁'
-                        : `$${desglose.totalFinal.toLocaleString('es-AR')}`,
+                total: infoGcRec.esGiftCard
+                    ? `Cubierto por Gift Card${infoGcRec.codigo ? ` ${infoGcRec.codigo}` : ''} 🎁`
+                    : `$${desglose.totalFinal.toLocaleString('es-AR')}`,
                 pago_info: pagoInfo,
                 direccion: direccionSalon,
                 link: linkTurno,
@@ -704,7 +708,18 @@ export default function RecordatoriosMananaPanel({
                                                 </span>
 
                                                 {(() => {
+                                                    const infoGc = obtenerInfoGiftCardReserva(r)
+                                                    if (!infoGc.esGiftCard) return null
+                                                    return (
+                                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-gradient-to-r from-rose-500 to-pink-600 text-white shadow-2xs">
+                                                            🎁 Gift Card{infoGc.codigo ? ` · ${infoGc.codigo}` : ''}
+                                                        </span>
+                                                    )
+                                                })()}
+
+                                                {(() => {
                                                     const pagosRec = obtenerDesglosePagosReserva(r)
+                                                    const infoGc = obtenerInfoGiftCardReserva(r)
                                                     if (r.estado_pago === 'pagado_total') {
                                                         return (
                                                             <span
@@ -721,7 +736,9 @@ export default function RecordatoriosMananaPanel({
                                                                 title={pagosRec.detalleCompleto}
                                                                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-100 text-violet-800 border border-violet-300"
                                                             >
-                                                                ✨ Seña ${desglose.montoAbonado.toLocaleString('es-AR')} ({pagosRec.labelCorto}) • Resta ${desglose.saldoRestante.toLocaleString('es-AR')}
+                                                                {infoGc.esGiftCard
+                                                                    ? `🎁 Gift Card cubierta • Extras en salón: $${desglose.saldoRestante.toLocaleString('es-AR')}`
+                                                                    : `✨ Seña $${desglose.montoAbonado.toLocaleString('es-AR')} (${pagosRec.labelCorto}) • Resta $${desglose.saldoRestante.toLocaleString('es-AR')}`}
                                                             </span>
                                                         )
                                                     }

@@ -1020,6 +1020,41 @@ export function obtenerDesglosePagosReserva(reserva: {
 }
 
 /**
+ * Identifica de forma unificada si una reserva corresponde a una Gift Card / Voucher de Regalo
+ * y extrae su código y monto de extras fuera del regalo (para UI y mensajes WhatsApp sin revelar el precio del regalo).
+ */
+export function obtenerInfoGiftCardReserva(reserva: {
+    id?: number
+    metodo_pago?: string | null
+    mp_preference_id?: string | null
+    notas_turno?: string | null
+}): {
+    esGiftCard: boolean
+    codigo?: string
+    montoExtrasFueraGc: number
+    extrasLabels: string[]
+} {
+    const meta = parseReservaMeta(reserva.mp_preference_id, reserva.id)
+    const notas = (meta.notasTurno || reserva.notas_turno || '').trim()
+    const matchCodigo = notas.match(/GC-[A-Z0-9]{4,12}/i)
+    const codigo = (meta.giftCardCodigo || matchCodigo?.[0] || '').toUpperCase() || undefined
+    const metodoNorm = (reserva.metodo_pago || '').trim().toLowerCase()
+    const esGiftCard =
+        Boolean(codigo) ||
+        metodoNorm === 'voucher' ||
+        notas.toLowerCase().includes('gift card') ||
+        notas.toLowerCase().includes('voucher')
+    const extrasIds = Array.isArray(meta.adicionalesExtrasGc) ? meta.adicionalesExtrasGc : []
+    const montoExtrasFueraGc = Number(meta.montoExtrasFueraGc || 0)
+    return {
+        esGiftCard,
+        codigo,
+        montoExtrasFueraGc,
+        extrasLabels: obtenerLabelsAdicionales(extrasIds)
+    }
+}
+
+/**
  * Detecta si un turno corresponde a una Gift Card "Servicio de Manicuría a Elección"
  * cuyo precio/cobro todavía está pendiente de definir o informar al cliente.
  */

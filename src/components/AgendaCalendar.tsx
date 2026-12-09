@@ -65,6 +65,7 @@ import {
     calcularDesgloseReserva,
     calcularTotalAdicionales,
     esTurnoActivoEnGrilla,
+    obtenerInfoGiftCardReserva,
     obtenerLabelsAdicionales,
     parsePrecioServicioBase
 } from '@/lib/utils'
@@ -1288,6 +1289,7 @@ export default function AgendaCalendar({
                         {pendientesFuturos.slice(0, 5).map(p => {
                             const meta = parseReservaMeta(p.mp_preference_id, p.id)
                             const desglosePend = calcularDesgloseReserva(p)
+                            const infoGcPend = obtenerInfoGiftCardReserva(p)
                             const origin =
                                 typeof window !== 'undefined' ? window.location.origin : ''
                             const nombreNeg = config?.nombre_negocio || 'Pintaditas Nails'
@@ -1296,12 +1298,17 @@ export default function AgendaCalendar({
                                 config?.cms?.footer?.direccion ||
                                 config?.direccion ||
                                 DIRECCION_SALON_DEFAULT
-                            const pagoInfoPend =
-                                p.estado_pago === 'pagado_total'
-                                    ? '\n✅ *Estado de pago:* Abonado en su totalidad'
-                                    : p.estado_pago === 'pagado_sena'
-                                      ? `\n💳 *Estado de pago:* Seña abonada ($${desglosePend.montoAbonado.toLocaleString('es-AR')}) · Saldo en salón: $${desglosePend.saldoRestante.toLocaleString('es-AR')}`
-                                      : ''
+                            const pagoInfoPend = infoGcPend.esGiftCard
+                                ? desglosePend.saldoRestante > 0 && p.estado_pago === 'pagado_sena'
+                                    ? `\n🎁 *Gift Card:* ${infoGcPend.codigo || 'Regalo'} (Servicio cubierto) · Extras a abonar en salón: $${desglosePend.saldoRestante.toLocaleString('es-AR')}`
+                                    : infoGcPend.montoExtrasFueraGc > 0
+                                      ? `\n🎁 *Gift Card:* ${infoGcPend.codigo || 'Regalo'} (Servicio cubierto) · Extras a abonar en salón: $${infoGcPend.montoExtrasFueraGc.toLocaleString('es-AR')}`
+                                      : `\n🎁 *Gift Card:* ${infoGcPend.codigo ? `${infoGcPend.codigo} (Cubierto por regalo)` : 'Cubierto por regalo'}`
+                                : p.estado_pago === 'pagado_total'
+                                  ? '\n✅ *Estado de pago:* Abonado en su totalidad'
+                                  : p.estado_pago === 'pagado_sena'
+                                    ? `\n💳 *Estado de pago:* Seña abonada ($${desglosePend.montoAbonado.toLocaleString('es-AR')}) · Saldo en salón: $${desglosePend.saldoRestante.toLocaleString('es-AR')}`
+                                    : ''
                             const labelsAdicPend = obtenerLabelsAdicionales(
                                 desglosePend.adicionalesIds
                             )
@@ -1318,10 +1325,9 @@ export default function AgendaCalendar({
                                     horario: p.horario.substring(0, 5),
                                     servicio: p.servicio.split('(')[0].trim(),
                                     adicionales: adicPendTxt,
-                                    total:
-                                        p.metodo_pago === 'voucher'
-                                            ? 'Cubierto por Gift Card 🎁'
-                                            : `$${desglosePend.totalFinal.toLocaleString('es-AR')}`,
+                                    total: infoGcPend.esGiftCard
+                                        ? `Cubierto por Gift Card${infoGcPend.codigo ? ` ${infoGcPend.codigo}` : ''} 🎁`
+                                        : `$${desglosePend.totalFinal.toLocaleString('es-AR')}`,
                                     pago_info: pagoInfoPend,
                                     direccion: direccionSalon,
                                     link: `${origin}/mi-turno/${meta.codigo}`,
@@ -1338,8 +1344,13 @@ export default function AgendaCalendar({
                                     className="bg-white rounded-xl p-3 border border-amber-200 flex flex-wrap items-center justify-between gap-2"
                                 >
                                     <div className="min-w-0">
-                                        <p className="text-sm font-bold text-stone-900 truncate">
-                                            {p.nombre}{' '}
+                                        <p className="text-sm font-bold text-stone-900 flex flex-wrap items-center gap-1.5">
+                                            <span className="truncate">{p.nombre}</span>
+                                            {infoGcPend.esGiftCard && (
+                                                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-gradient-to-r from-rose-500 to-pink-600 text-white shrink-0">
+                                                    🎁 Gift Card{infoGcPend.codigo ? ` · ${infoGcPend.codigo}` : ''}
+                                                </span>
+                                            )}
                                             <span className="text-xs font-normal text-stone-500">
                                                 • {p.servicio.split('(')[0]}
                                             </span>

@@ -18,6 +18,7 @@ import {
     obtenerLabelsAdicionales,
     formatMetodoPagoLabel,
     obtenerDesglosePagosReserva,
+    obtenerInfoGiftCardReserva,
     esTurnoActivoEnGrilla,
     esGiftCardEleccionPendienteCobro
 } from '@/lib/utils'
@@ -240,8 +241,18 @@ export default function EventGrid({
                                                         </span>
                                                     )}
                                                     {(() => {
+                                                        const infoGc = obtenerInfoGiftCardReserva(reserva)
+                                                        if (!infoGc.esGiftCard) return null
+                                                        return (
+                                                            <span className="bg-gradient-to-r from-rose-500 to-pink-600 text-white text-[10px] px-2 py-0.5 rounded-full font-black shrink-0 shadow-2xs">
+                                                                🎁 Gift Card{infoGc.codigo ? ` · ${infoGc.codigo}` : ''}
+                                                            </span>
+                                                        )
+                                                    })()}
+                                                    {(() => {
                                                         const pagosRes =
                                                             obtenerDesglosePagosReserva(reserva)
+                                                        const infoGc = obtenerInfoGiftCardReserva(reserva)
                                                         if (reserva.estado_pago === 'pagado_total') {
                                                             return (
                                                                 <span
@@ -258,7 +269,9 @@ export default function EventGrid({
                                                                     title={pagosRes.detalleCompleto}
                                                                     className="bg-violet-100 text-violet-800 border border-violet-300 text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0"
                                                                 >
-                                                                    ✨ Seña -${desglose.montoAbonado.toLocaleString('es-AR')} ({pagosRes.labelCorto}) • Resta ${desglose.saldoRestante.toLocaleString('es-AR')}
+                                                                    {infoGc.esGiftCard
+                                                                        ? `🎁 Gift Card cubierta • Extras en salón: $${desglose.saldoRestante.toLocaleString('es-AR')}`
+                                                                        : `✨ Seña -$${desglose.montoAbonado.toLocaleString('es-AR')} (${pagosRes.labelCorto}) • Resta $${desglose.saldoRestante.toLocaleString('es-AR')}`}
                                                                 </span>
                                                             )
                                                         }

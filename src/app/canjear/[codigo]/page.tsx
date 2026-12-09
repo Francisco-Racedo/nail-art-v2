@@ -91,13 +91,14 @@ export default function CanjearGiftCardPage() {
     const enviandoRef = useRef(false)
     const turnoCreadoRef = useRef(false)
 
-    // Confirmación
+    // Confirmación (con seguimiento en vivo del estado: pendiente -> confirmado)
     const [turnoCreado, setTurnoCreado] = useState<{
         id: number
         codigo: string
         fecha: string
         horario: string
         servicio: string
+        estado: 'pendiente' | 'confirmado'
     } | null>(null)
     const [wppPromptOpen, setWppPromptOpen] = useState(false)
     const [wppBloqueado, setWppBloqueado] = useState(false)
@@ -253,6 +254,47 @@ export default function CanjearGiftCardPage() {
         return () => unsub()
     }, [valida, turnoCreado, hoyArg, maxFechaEfectiva, fecha, horario])
 
+    // Sincronizar en tiempo real cuando la dueña confirma (o se auto-confirma) el turno recién solicitado
+    useEffect(() => {
+        if (!turnoCreado || turnoCreado.estado === 'confirmado') return
+        let activo = true
+        const consultarEstado = async () => {
+            try {
+                const res = await fetch(
+                    `/api/mi-turno/${encodeURIComponent(turnoCreado.codigo)}?t=${Date.now()}`,
+                    { cache: 'no-store' }
+                )
+                if (!res.ok || !activo) return
+                const data = await res.json()
+                if (data?.turno?.estado === 'confirmado') {
+                    setTurnoCreado(prev =>
+                        prev ? { ...prev, estado: 'confirmado' } : null
+                    )
+                    toast.success('✅ ¡El salón confirmó tu turno de Gift Card!')
+                }
+            } catch {}
+        }
+        const unsub = suscribirCambiosRealtime(evento => {
+            if (
+                ['reservas', 'reserva_actualizada', 'gift_card_actualizada'].includes(
+                    evento.tipo
+                )
+            ) {
+                consultarEstado()
+            }
+        })
+        const poll = setInterval(() => {
+            if (typeof document !== 'undefined' && !document.hidden) {
+                consultarEstado()
+            }
+        }, 12000)
+        return () => {
+            activo = false
+            unsub()
+            clearInterval(poll)
+        }
+    }, [turnoCreado?.codigo, turnoCreado?.estado])
+
     const infoDia = fecha ? disponibilidad[fecha] : undefined
     const adicionalesExtra = useMemo(() => {
         if (!gc) return adicionalesSel
@@ -320,9 +362,10 @@ export default function CanjearGiftCardPage() {
                 codigo: data.codigo,
                 fecha,
                 horario,
-                servicio: servicioElegido.replace(/\s*\(\$[\d.,]+\)\s*$/, '').trim()
+                servicio: servicioElegido.replace(/\s*\(\$[\d.,]+\)\s*$/, '').trim(),
+                estado: data.estado === 'confirmado' ? 'confirmado' : 'pendiente'
             })
-            toast.success('¡Tu turno con Gift Card fue agendado con éxito! 🎁💅')
+            toast.success('¡Solicitud de turno con Gift Card enviada! Aguardá la confirmación del salón 🎁')
         } catch {
             enviandoRef.current = false
             toast.error('Error de conexión al agendar tu turno.')
@@ -402,18 +445,59 @@ export default function CanjearGiftCardPage() {
                     </span>
                 </div>
 
-                {/* Estado: Turno recién confirmado */}
+                {/* Estado: Solicitud enviada / Confirmada en tiempo real */}
                 {turnoCreado ? (
-                    <div className="bg-white/95 rounded-[2rem] p-7 sm:p-10 shadow-xl border border-emerald-200 text-center max-w-xl mx-auto space-y-5">
-                        <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-200">
-                            <CheckCircle2 className="w-9 h-9" />
+                    <div
+                        className={`bg-white/95 rounded-[2rem] p-7 sm:p-10 shadow-xl border text-center max-w-xl mx-auto space-y-5 ${
+                            turnoCreado.estado === 'confirmado'
+                                ? 'border-emerald-200'
+                                : 'border-amber-200'
+                        }`}
+                    >
+                        <div
+                            className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto border ${
+                                turnoCreado.estado === 'confirmado'
+                                    ? 'bg-emerald-100 text-emerald-600 border-emerald-200'
+                                    : 'bg-amber-100 text-amber-600 border-amber-200'
+                            }`}
+                        >
+                            {turnoCreado.estado === 'confirmado' ? (
+                                <CheckCircle2 className="w-9 h-9" />
+                            ) : (
+                                <Clock className="w-9 h-9" />
+                            )}
                         </div>
                         <div>
+                            <span
+                                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider border mb-2 ${
+                                    turnoCreado.estado === 'confirmado'
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                        : 'bg-amber-50 text-amber-800 border-amber-300'
+                                }`}
+                            >
+                                {turnoCreado.estado === 'confirmado'
+                                    ? '✅ Turno de Gift Card Confirmado'
+                                    : '⏳ Pendiente de confirmación del salón'}
+                            </span>
                             <h1 className="font-editorial text-3xl font-bold text-stone-900">
-                                ¡Tu turno de regalo está reservado!
+                                {turnoCreado.estado === 'confirmado'
+                                    ? '¡Tu turno de regalo está confirmado!'
+                                    : '¡Recibimos tu solicitud de turno con Gift Card!'}
                             </h1>
                             <p className="text-sm text-stone-600 mt-1">
-                                Te esperamos en <strong>{nombreNegocio}</strong> para mimarte 🌸
+                                {turnoCreado.estado === 'confirmado' ? (
+                                    <>
+                                        Te esperamos en <strong>{nombreNegocio}</strong> para
+                                        mimarte 🌸
+                                    </>
+                                ) : (
+                                    <>
+                                        Tu horario quedó reservado temporalmente en{' '}
+                                        <strong>{nombreNegocio}</strong>. Aguardá la confirmación de
+                                        la profesional (esta pantalla se actualizará
+                                        automáticamente).
+                                    </>
+                                )}
                             </p>
                         </div>
 
